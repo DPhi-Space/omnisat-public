@@ -1,0 +1,78 @@
+# Call OmniCloud APIs from a Workload
+
+**Pilot status: supported runtime authentication pattern. Individual service
+APIs retain the maturity shown in the [capability catalog](../concepts/capabilities.md).**
+
+Your login password belongs only in your local `cc-cli` session. Never put it
+in workload YAML, source code, or a container image.
+
+:::info
+This section describes the flow for fetching the tokens from within a Workload component, running on the OmniCloud.
+:::
+
+OmniCloud gives a workload component a non-human machine identity through these
+environment variables unless the manifest overrides a reserved name:
+
+- `OMNISAT_CLIENT_ID`
+- `OMNISAT_CLIENT_SECRET`
+- `OMNISAT_TOKEN_URL`
+- `OMNISAT_GATEWAY_CLUSTER_IP`, when required by the deployment
+
+:::danger
+Do not define or override these names in your workload specification. An
+override prevents platform injection and can start your workload with invalid
+or incomplete credentials.
+
+The flatsat restricts workload egress to its in-cluster gateway. When
+`OMNISAT_GATEWAY_CLUSTER_IP` is present, connect to that address on port `10443`
+while retaining `api.dphi.space` as the TLS hostname. The telemetry and imaging
+examples include a standard-library resolver helper that does this without
+disabling certificate verification. Do not call the injected IP directly with
+TLS verification disabled.
+:::
+
+## Request a short-lived token
+
+The following Python function obtains a token using the injected identity:
+
+```python
+import os
+
+import httpx
+
+
+def omnisat_token() -> str:
+    response = httpx.post(
+        os.environ["OMNISAT_TOKEN_URL"],
+        data={
+            "grant_type": "client_credentials",
+            "client_id": os.environ["OMNISAT_CLIENT_ID"],
+            "client_secret": os.environ["OMNISAT_CLIENT_SECRET"],
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()["access_token"]
+```
+
+Use the returned token as a bearer token when calling the platform gateway:
+
+```python
+headers = {"Authorization": f"Bearer {omnisat_token()}"}
+response = httpx.get(
+    "https://api.dphi.space/customer-controller/api/v1/storage/pvcs",
+    headers=headers,
+    timeout=30,
+)
+response.raise_for_status()
+print(response.json())
+```
+
+Request a new token when an API returns `401`. Do not log the token, client
+secret, or full environment.
+
+When platform-managed credentials are unavailable and reserved names were not
+overridden, the affected component remains `Pending` with a credential
+diagnostic. Workload network access is restricted. Use the platform gateway for
+documented capabilities and include Python packages such as `httpx` in your
+image instead of trying to install them from the internet at runtime.

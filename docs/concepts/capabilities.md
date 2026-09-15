@@ -1,9 +1,26 @@
-# Capabilities
+# Pilot capabilities
 
-Capabilities are tenant entitlements approved outside this client. Request them from your OmniCloud contact before using the associated service.
+OmniCloud capabilities are features your tenant is permitted to use. Pilot
+access can differ between tenants. The documentation uses feature names rather
+than internal authorization-role strings.
 
-`ai.inference.invoke` is the default capability expected for AI inference. It authorizes `cc-cli ai models` and `cc-cli ai chat`, plus workload calls to the inference API.
+| Feature | Pilot maturity | How you use it |
+| --- | --- | --- |
+| Workload runs | Available | Submit and observe jobs or services with `cc-cli`. Run records are retained for seven days. |
+| Image builds and registry | Available; validated | Build from live stored source and use the tenant-qualified image in a workload. Do not change source during a build. |
+| Storage | Available; validated | Exchange files through the 5 GiB `default` volume. There is no customer delete command, and retention is defined by the pilot agreement. |
+| AI inference | CLI validated | List models and use chat through `cc-cli`; workload API integration still requires validation. |
+| GPU workloads | Validation pending | A runnable request example is published, but usable GPU execution still requires flatsat validation. |
+| Imaging | Single-tenant experimental | A complete flatsat example is available for synthetic capture and best-effort callback; multi-tenant use is prohibited. |
+| Historical telemetry | Experimental; example available | A finite workload queries retained metrics and logs for analysis, never current control. |
+| Relay downlink | Not available pending validation | Tenant isolation and session correctness must be validated before customer use. |
 
-`telemetry.read` is optional. It permits reading historical telemetry when your workload needs to describe or audit an event. It is not required for normal workload lifecycle observation.
+“Validation pending” means the documented workflow has not yet passed its
+required flatsat test. “Not available pending validation” means you must not
+call the interface. “Single-tenant experimental” permits only the isolated
+flatsat workflow described in its guide. “Experimental” means the interface can
+change and has user-visible limitations.
 
-An authorization failure is visible as a request error or workload diagnostic. Do not treat a missing optional capability as a reason to repeat an accepted workload request with a new idempotency key.
+If a required feature is unavailable, do not create another idempotency key or
+resubmit the workload repeatedly. Keep the resource ID and error details, then
+contact [software@dphispace.com](mailto:software@dphispace.com).

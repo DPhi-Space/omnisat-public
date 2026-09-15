@@ -1,5 +1,4 @@
-# Replace only with a base image approved for your tenant by the Platform team.
-FROM <platform-approved-python-base-image>
+FROM registry.dphi.space/base/pytorch:25.08-py3
 WORKDIR /app
 COPY app.py /app/app.py
 CMD ["python", "/app/app.py"]

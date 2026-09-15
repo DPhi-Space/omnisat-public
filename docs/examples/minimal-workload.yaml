@@ -2,6 +2,6 @@ spec:
   components:
     - name: hello
       mode: job
-      # Replace with an image reference approved for your tenant by the Platform team.
-      image: <platform-approved-image>
+      # This base image is approved for flatsat pilot tenants.
+      image: registry.dphi.space/base/pytorch:25.08-py3
       command: ["sh", "-c", "echo OmniCloud workload completed"]

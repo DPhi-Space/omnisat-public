@@ -2,4 +2,5 @@ spec:
   components:
     - name: artifact-demo
       mode: job
-      image: <tenant-registry-image-from-build-result>
+      # Example for tenant-a. Replace the complete value with build.image.
+      image: registry.dphi.space/tenant-a/demo/hello:v1

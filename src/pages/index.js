@@ -2,9 +2,9 @@ import Link from "@docusaurus/Link";
 import Layout from "@theme/Layout";
 
 const paths = [
-  ["Start", "Get a Tenant User connected and submit a first finite workload.", "/docs/getting-started"],
-  ["Understand", "Learn the workload, build, storage, capability, and telemetry model.", "/docs/concepts"],
-  ["Operate", "Use practical guides, reference material, and troubleshooting steps.", "/docs/guides/workloads"]
+  ["Start from zero", "Install cc-cli, connect to the pilot, and complete your first workload.", "/docs/getting-started"],
+  ["Build and run", "Package your program, submit work, and understand every lifecycle phase.", "/docs/guides/workloads"],
+  ["Explore capabilities", "See what is available, what is experimental, and which limits apply.", "/docs/concepts/capabilities"]
 ];
 
 export default function Home() {
@@ -16,10 +16,10 @@ export default function Home() {
       <main>
         <section className="hero">
           <div className="hero__grid">
-            <p className="eyebrow">OMNICLOUD / CUSTOMER PLATFORM</p>
-            <h1>Run workloads closer to the mission.</h1>
+            <p className="eyebrow">OMNICLOUD / CONTROLLED PILOT</p>
+            <h1>Build for OmniSat.</h1>
             <p className="hero__copy">
-              Build, run, observe, and retrieve tenant workloads through one customer gateway.
+              Learn how to package, run, and observe your software on the OmniSat flatsat environment. Start with no previous OmniCloud knowledge.
             </p>
             <div className="hero__actions">
               <Link className="button button--primary button--lg" to="/docs/getting-started">
@@ -30,6 +30,16 @@ export default function Home() {
               </a>
             </div>
           </div>
+        </section>
+        <section className="why container">
+          <p className="eyebrow">CURRENT ENVIRONMENT</p>
+            <h2>Prove the workflow on the ground.</h2>
+            <p>
+              The controlled pilot runs on a ground-based flatsat that represents OmniSat compute and service interfaces. A pilot run is not evidence of in-orbit execution.
+            </p>
+            <p>
+              The documentation marks workflows that still require flatsat validation, so release-candidate instructions are not mistaken for proven pilot behavior.
+            </p>
         </section>
         <section className="paths container">
           {paths.map(([title, copy, to], index) => (

@@ -1,0 +1,14 @@
+spec:
+  components:
+    - name: gpu-check
+      mode: job
+      image: registry.dphi.space/base/pytorch:25.08-py3
+      gpuRequest: 1
+      command:
+        - python
+        - -c
+        - |
+          import torch
+
+          assert torch.cuda.is_available(), "CUDA is unavailable"
+          print(f"CUDA device: {torch.cuda.get_device_name(0)}")

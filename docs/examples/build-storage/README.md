@@ -1,15 +1,18 @@
-# Build And Storage Artifact Workflow
+# Build and storage example
 
-This supported starter template needs a Platform-approved base image before it can be built. The included Dockerfile intentionally contains an explicit placeholder, so it is not runnable as checked in.
+This directory contains the files used by
+[Build an image and retrieve an artifact](../../guides/image-builds-storage.md):
 
-After the Platform team supplies an approved base-image reference, replace the placeholder in `Dockerfile`, upload the two source files to the `default` volume, submit the build, wait for its digest, then submit the workload using the tenant-qualified image value returned by the build.
+- `Dockerfile` builds from the pilot-approved PyTorch base image.
+- `app.py` writes a small result to `/data/results/build-demo.txt`.
+- `image-build.yaml` describes the storage paths and registry destination.
+- `workload.yaml` shows the fully qualified image for the example `tenant-a`.
+  Replace its complete image value with the `image` field returned by your
+  successful build.
 
-```bash
-cc-cli <user> <tenant> storage uplink default docs/examples/build-storage/Dockerfile builds/demo/Dockerfile
-cc-cli <user> <tenant> storage uplink default docs/examples/build-storage/app.py builds/demo/app.py
-cc-cli <user> <tenant> build create docs/examples/build-storage/image-build.yaml --idempotency-key demo-v1
-cc-cli <user> <tenant> build wait <build-id>
-cc-cli <user> <tenant> image list --repository demo/hello
-```
+The build destination `demo/hello` is tenant-relative. OmniCloud publishes it
+as `registry.dphi.space/<tenant-id>/demo/hello:v1`; workload specifications use
+that fully qualified value.
 
-Copy the returned image reference into `workload.yaml` or use the approved reference supplied by your build result. Change image tags for source changes. The YAML does not contain credentials or secrets.
+Follow the linked guide from the repository root. The example is not submitted
+automatically and contains no credentials.

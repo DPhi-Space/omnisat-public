@@ -1,8 +1,0 @@
-# Documentation template only. Do not submit until the full scenario passes public review.
-# The reviewed Dockerfile will be uploaded to conops-imaging/Dockerfile.
-volume: default
-dockerfilePath: conops-imaging/Dockerfile
-contextPath: conops-imaging
-image:
-  repository: <tenant-approved-repository>
-  tag: <reviewed-scenario-tag>

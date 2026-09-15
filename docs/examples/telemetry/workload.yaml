@@ -1,0 +1,6 @@
+spec:
+  components:
+    - name: telemetry-query
+      mode: job
+      image: registry.dphi.space/base/pytorch:25.08-py3
+      command: ["python", "/data/examples/telemetry/query.py"]

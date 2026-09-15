@@ -1,0 +1,37 @@
+# Images and builds
+
+A **container image** packages a program, its runtime, and its dependencies.
+Each workload component starts from an image so that it receives the same files
+and software each time it runs.
+
+OmniCloud can build an image from a Dockerfile and source files in your storage
+volume. The builder publishes the result in your tenant's registry area.
+
+The build request uses a **tenant-relative repository**, such as `demo/hello`.
+Do not include the registry host or Tenant ID in that field. OmniCloud prepends
+both when it publishes the image:
+
+```text
+Build repository:  demo/hello
+Published image:   registry.dphi.space/tenant-a/demo/hello:v1
+```
+
+Workload specifications use the fully qualified published image. Copy the
+build response's `image` field instead of constructing the path yourself.
+
+```mermaid
+flowchart LR
+    S[Source in storage] --> B[Image build]
+    B --> R[Tenant registry]
+    R --> W[Workload component]
+```
+
+Builds are asynchronous and have their own Build ID, status, and logs. A
+successful build returns an immutable **digest**, such as `sha256:...`, which
+identifies exact image content. Prefer the confirmed digest when reproducibility
+matters; a mutable tag alone does not prove which content was executed.
+
+The build reads the live storage volume when the builder starts. Do not modify
+its Dockerfile or context until the build finishes. Build arguments are visible
+configuration, not secrets. OmniCloud rejects argument names that resemble
+passwords, tokens, credentials, or secrets.

@@ -1,11 +1,90 @@
-# Workload Lifecycle
+# Workload lifecycle
 
-Creating a definition with its first run, starting a definition, and creating an ad hoc run are asynchronous acceptance operations. A successful `202 Accepted` means OmniCloud durably accepted the intent and assigned a Run ID; scheduling and materialization happen later.
+## Workloads and runs
 
-Runs progress through `Pending`, `Running`, and possibly `Completing`, then one terminal phase: `Succeeded`, `Failed`, or `Canceled`. `Completing` is active: useful work is done, but finite job endpoint cleanup is still being confirmed. `run wait` waits through it.
+A workload describes software you want OmniCloud to run. Its YAML specification
+contains one to ten **components**. Each component selects a container image and
+can provide a command, arguments, environment variables, network ports, and a
+GPU request.
 
-A named Workload Definition stores the latest revision only. Updating it affects later runs, never an already accepted run. An ad hoc run has no durable definition.
+You can submit the specification directly for one ad hoc run, or save it as a
+named **Workload Definition** for reuse. A **Workload Run** is one independently
+tracked execution. Updating a definition changes only future runs.
 
-Port-bearing job components can receive a finite component-name endpoint while they run. Component names can collide, so wait for a prior run to become terminal before reusing a callback component name.
+## Component modes
 
-Terminal runs are retained for 7 days, which is current Platform policy. Retrieve required logs and artifacts before that retention period expires.
+Each component in a workload is either a `job` or a `service`:
+
+| Mode | Runs as | Use it for |
+| --- | --- | --- |
+| `job` | A finite process | Batch processing, data analysis, or any task that exits when finished. OmniCloud does not automatically retry a failed job. |
+| `service` | A long-running process | An API, callback receiver, or worker that remains active until you cancel the run. A service does not normally reach `Succeeded` by itself. |
+
+You can combine both modes in one workload. For example, a `service` can receive a callback while a `job` processes the received data.
+
+### TCP ports
+
+Declare a named port when a component needs to expose a TCP endpoint for other workloads:
+
+```yaml
+spec:
+  components:
+    - name: callback
+      mode: service
+      image: registry.dphi.space/base/pytorch:25.08-py3
+      ports:
+        - name: http
+          port: 8080
+```
+
+OmniCloud creates an internal endpoint named after the component. Declaring a
+port does not publish it to the network or to another tenant. Endpoint names
+are shared across your tenant, so two active runs must not use the same name for
+port-bearing components. A job endpoint is temporary; a service endpoint lasts
+until the service is stopped.
+
+### Workload Definitions and Repeating work
+
+A **Workload Definition** is a reusable blueprint, not a calendar schedule. OmniCloud does
+not currently provide periodic or cron execution. Start the definition again
+whenever you need another run.
+
+## From request to result
+
+Creating a **Workload Definition** with its first run, starting an existing definition, and
+creating an ad hoc run are asynchronous. The returned Run ID means OmniCloud
+accepted the request; it does not mean a component has started.
+
+```mermaid
+flowchart LR
+    P[Pending] --> R[Running]
+    P --> C1[Canceling]
+    R --> CP[Completing]
+    R --> F1[Failing]
+    R --> C1
+    CP --> S[Succeeded]
+    F1 --> F[Failed]
+    C1 --> C[Canceled]
+```
+
+`Unknown` can temporarily replace an active phase when OmniCloud cannot safely
+determine the current state. It is not terminal; continue observing the run.
+
+| Phase | Meaning | What you should do |
+| --- | --- | --- |
+| `Pending` | The run is accepted but one or more components cannot start yet. | Wait or inspect diagnostics such as missing credentials or GPU capacity. |
+| `Running` | At least one component is active. | Read logs or continue waiting. |
+| `Failing` | A component failed and OmniCloud is stopping remaining work. | Wait for `Failed`, then inspect component diagnostics and logs. |
+| `Completing` | Jobs finished and temporary endpoints are being removed. | Continue waiting. |
+| `Canceling` | Cancellation was accepted and components are stopping. | Continue waiting. |
+| `Succeeded` | All finite work and cleanup completed successfully. | Retrieve logs and artifacts. |
+| `Failed` | The run cannot recover. | Inspect `run get` and `run logs`. |
+| `Canceled` | Cancellation completed. | Confirm whether partial output is useful. |
+| `Unknown` | Current state cannot be established safely. | Continue observing; contact support if it persists. |
+
+Runs containing a service can remain `Running` until you cancel them, even if
+job components have finished.
+
+Terminal run records are retained for seven days under current pilot policy.
+This is separate from storage retention. Retrieve required logs promptly and
+manage stored artifacts according to your pilot agreement.

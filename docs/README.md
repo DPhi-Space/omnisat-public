@@ -1,16 +1,29 @@
-# OmniCloud Customer Client
+# OmniCloud customer tools and documentation
 
-`omnicloud-cli` is the Linux-first customer CLI for submitting and observing OmniCloud workloads, image builds, tenant storage, and AI inference through the customer gateway: `https://api.dphi.space`.
+This repository contains the customer documentation and `cc-cli` command-line
+client for the OmniCloud controlled pilot.
 
-It is for existing customer tenants. It does not provision tenants, manage entitlements, expose administrative commands, or require cluster access. Documentation intentionally contains no internal addresses, credentials, or infrastructure instructions.
+OmniSat is DPhi Space's satellite platform. OmniCloud is the application
+platform used to build and run containerized workloads on OmniSat-compatible
+compute. The current pilot runs on the ground-based flatsat, which represents
+the interfaces intended for later flight environments.
 
-Start with [Getting Started](getting-started.md), then read the [concepts](concepts/README.md), use the [workload guides](guides/workloads.md), and consult the [`cc-cli` reference](reference/cc-cli.md). Runnable, finite examples are in [examples](examples/README.md). Common questions are collected in the [FAQ](faq.md).
+If you have received pilot access, begin with [Getting started](getting-started.md).
+It explains how to install the client, connect, run a small workload, and read
+the result without assuming previous OmniCloud knowledge.
 
-## Install
+## Local installation
+
+From the repository root, create an isolated Python environment and install the
+client:
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -e .
 cc-cli --help
 ```
 
-Run this from the `omnisat-public` repository root. `omnicloud-cli` is distributed from this repository and is not published to PyPI. Python 3.12+ and a Linux shell are supported. Your OmniCloud contact provides the approved network path and Platform CA certificate; your system trust store must trust that certificate chain.
+The client requires Python 3.12 or newer and is not published to PyPI. See the
+[complete installation instructions](getting-started.md#install-cc-cli) before
+connecting.

@@ -2,6 +2,7 @@
   "name": "omnisat-public-site",
   "private": true,
   "scripts": {
+    "api:generate": "python scripts/generate_openapi.py",
     "docs:start": "docusaurus start",
     "docs:build": "docusaurus build",
     "docs:serve": "docusaurus serve"

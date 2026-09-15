@@ -80,6 +80,25 @@ body,
   margin-top: 2.25rem;
 }
 
+.why {
+  border-bottom: 1px solid #282828;
+  padding-bottom: 3rem;
+  padding-top: 4rem;
+}
+
+.why h2 {
+  font-size: clamp(2rem, 4vw, 3.5rem);
+  letter-spacing: -0.04em;
+  margin: 0.8rem 0;
+}
+
+.why p:not(.eyebrow) {
+  color: #b7b7b7;
+  font-size: 1.05rem;
+  line-height: 1.6;
+  max-width: 720px;
+}
+
 .button--outline {
   border-color: #9bb4c2;
   color: #f8fafc;

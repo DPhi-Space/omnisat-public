@@ -1,17 +1,47 @@
-# OmniCloud Platform Capabilities
+# OmniSat and OmniCloud
 
-OmniCloud is one tenant-scoped platform. Its capabilities compose into a customer workflow rather than operating as separate customer products.
+OmniSat is DPhi Space's satellite platform. OmniCloud is the application
+platform that lets customers run their own software on OmniSat-compatible
+compute without receiving access to the underlying Kubernetes cluster.
 
-| Capability | Customer use |
-| --- | --- |
-| Workloads | Submit an ad hoc Workload Run or start a reusable Workload Definition. |
-| Image Builds and registry | Build a container image from Tenant storage and use its confirmed digest. |
-| Tenant storage | Upload build inputs, exchange workload artifacts, and retrieve results. |
-| AI inference | Use the Platform's approved model through `cc-cli` or workload code. |
-| Imaging | Plan a camera access window, task an acquisition, and observe its status from workload code. |
-| Historical telemetry | Query retained measurements and logs to characterize a completed activity. |
-| Relay downlink | Request relay transmission and observe its tracking session from workload code. |
+The controlled pilot currently targets a ground-based **flatsat**: hardware and
+services used to represent the satellite environment on the ground. The pilot
+is intended to make applications portable to a later flight environment, but
+the documentation does not claim that flatsat runs execute in orbit.
 
-Every interactive customer operation goes through `cc-cli` as a Tenant User. Workload code can make advanced calls through `https://api.dphi.space` with the Default Workload Machine Account supplied by OmniCloud. It must not embed a Tenant User password or manage workload credentials.
+## The basic workflow
 
-Satellite control, Platform provisioning, and infrastructure operations are not customer capabilities.
+```mermaid
+flowchart LR
+    A[Prepare an image] --> B[Describe a workload]
+    B --> C[Submit a run]
+    C --> D[Observe status and logs]
+    D --> E[Retrieve results]
+```
+
+An **image** packages your program and its dependencies. A **workload** says
+which image to start and what resources it needs. A **run** is one execution of
+that workload. Runs are asynchronous: submitting one creates an observable Run
+ID, and execution happens afterward.
+
+Use `cc-cli` to build images, manage files, submit workloads, and observe runs.
+A running workload can also call selected OmniCloud APIs with credentials that
+the platform injects at runtime.
+
+## Isolation and networking
+
+Your **Tenant ID** identifies your organization's isolated OmniCloud workspace.
+Workload definitions, runs, storage, registry images, and runtime credentials
+belong to that tenant.
+
+Workloads do not have unrestricted network access. They can resolve DNS, sign
+in using their machine identity, call the platform gateway, and communicate
+with permitted workloads in the same tenant. Do not design a workload that
+downloads arbitrary internet dependencies while it runs; include dependencies
+in the image instead.
+
+## What the platform does not provide
+
+The current pilot does not provide calendar or cron scheduling. You start each
+run when it is needed. A customer dashboard and raw RF sensor access are also
+not available; use `cc-cli` and the documented APIs instead.

@@ -1,7 +1,35 @@
-# Observability
+# Observe work and diagnose problems
 
-Use run/build status and logs to observe current OmniCloud control state. Status conditions, component diagnostics, HTTP error details, and correlation IDs where supplied are the primary error surface.
+Every accepted run and build receives an identifier. Keep that identifier until
+you have collected the result: it connects status, logs, cancellation, and
+support evidence.
 
-Historical telemetry is eventually available and can lag the event it describes. It is appropriate for characterization, reports, and audit artifacts, not for a control decision such as whether to point an instrument or consider a capture complete. Use the owning service's current state for control.
+Use status for the platform's current understanding of a resource:
 
-Downlink acceptance is not delivery. Infer completion only from the downlink session's explicit `completed` state, with a bounded wait. Record an unavailable or timed-out optional telemetry/AI step as an artifact or log entry rather than claiming it confirms current state.
+```text
+cc-cli> run get YOUR_RUN_ID
+cc-cli> build get YOUR_BUILD_ID
+```
+
+Use logs to understand what a program or builder reported:
+
+```text
+cc-cli> run logs YOUR_RUN_ID
+cc-cli> run logs YOUR_RUN_ID --component-name worker
+cc-cli> build logs YOUR_BUILD_ID
+```
+
+Status conditions and component diagnostics can include a reason, message,
+suggested remediation, and exit code. Preserve these fields, the resource ID,
+and any correlation ID when contacting support.
+
+## Current state and historical telemetry
+
+Historical telemetry is retained measurement and log data. It can arrive late
+or contain duplicate samples, and it does not represent authoritative current
+spacecraft state. Use it for analysis, reports, and audits, never as the source
+for a live control decision.
+
+Likewise, request acceptance is not completion. A Run ID means a run was
+accepted, and a downlink session marked `completed` currently represents
+inferred service tracking rather than proof of physical delivery.

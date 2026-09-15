@@ -2,13 +2,31 @@
 
 | Symptom | What to do |
 | --- | --- |
-| DNS or TLS failure before sign-in | Check public DNS, outbound HTTPS, and the system trust store. Do not add private host mappings. |
-| `401` after a long operation | The client refreshes once where supported. Sign in again if refresh fails. |
-| `403` from AI or telemetry | Confirm the tenant has `ai.inference.invoke` or optional `telemetry.read`; customers request changes through OmniCloud. |
+| DNS failure before sign-in | Confirm that you are using the pilot network path supplied during onboarding. VPN details are still being finalized; do not invent a host mapping. |
+| TLS failure before sign-in | Verify the [platform CA](../getting-started.md#install-the-platform-ca), refresh the trust store, and restart `cc-cli`. Do not use `--insecure` for normal access. |
+| `401` | Sign in again. Controller and storage requests can refresh once; AI requests currently do not. |
+| `403` | The feature is not enabled for your tenant. Preserve the response and contact support. |
 | `409` on an accepting request | Reuse the original idempotency key for the original intent. A key cannot represent changed intent. |
 | `Pending` with `GPUUnavailable` | Capacity is temporarily unavailable. Observe, wait with a bounded timeout, or cancel; changing a retry key does not reserve a GPU. |
 | `Completing` run | Wait for finite endpoint cleanup; it is not terminal yet. |
-| Downlink accepted but no artifact | Poll the session's completion state. Acceptance alone does not establish delivery. |
+| Downlink accepted but no result | Poll the individual session with a bounded deadline. Sessions are lost on restart, and completion is not delivery proof. |
 | A workload failed | Use `run get` for conditions and component diagnostics, then `run logs` with a component filter. Preserve the Run ID and correlation ID for support. |
 
-For an uncertain create response, first repeat the exact request with the same idempotency key. Creating a new key can create independent work. Terminal run history is retained for 7 days under current Platform policy, so collect evidence promptly.
+For an uncertain create response, first repeat the exact request with the same
+idempotency key. Creating a new key can create independent work. Terminal run
+records are retained for seven days, so collect evidence promptly.
+
+After a platform CA rotation, install the replacement root before cutover and
+keep the previous root until OmniCloud confirms it can be removed. Restart
+`cc-cli` after refreshing the trust store.
+
+## Contact support
+
+Email [software@dphispace.com](mailto:software@dphispace.com) with:
+
+- your Tenant ID, but never your password or token;
+- the Run ID, Build ID, or downlink session ID;
+- the command or workflow step that failed;
+- the phase, diagnostic reason, and remediation shown by `get`;
+- relevant logs and timestamps; and
+- any HTTP error code, `error_code`, or correlation ID.

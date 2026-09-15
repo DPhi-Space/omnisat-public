@@ -1,21 +1,54 @@
 # Glossary
 
-**Tenant**: The customer isolation boundary. A customer token is scoped to one tenant.
+**API**: An interface that software uses to communicate with another service.
+OmniCloud APIs use HTTPS and JSON.
 
-**Tenant User**: The human identity that signs into `cc-cli` and makes interactive customer API calls for one Tenant.
+**Build ID**: The identifier returned when an image build is accepted.
 
-**Default Workload Machine Account**: The non-human identity that OmniCloud supplies to workload code. It obtains short-lived tokens without exposing customer-managed client credentials.
+**Component**: One program inside a workload. Components in the same workload
+are submitted and observed as one run.
 
-**Workload Definition**: A durable named specification and its current revision. It is not execution history.
+**Container image**: A packaged filesystem containing a program, runtime, and
+dependencies.
 
-**Workload Run**: One independently observable execution of a definition or an ad hoc specification. Its accepted intent is immutable.
+**Current state**: The latest state used by the service that owns an operation.
+It is distinct from historical telemetry.
 
-**Run ID**: The opaque identifier returned when a run is accepted. Save it for observation, logs, and cancellation.
+**Digest**: A content-derived identifier for an exact container image, normally
+written as `sha256:...`.
 
-**Image Build**: A one-shot operation that reads a tenant volume and publishes a container image. It has a Build ID and independent lifecycle.
+**Flatsat**: Ground-based hardware and services that represent the satellite
+environment for development and testing.
 
-**Capability**: A platform-approved entitlement attached to a tenant by OmniCloud. Customers consume, but do not administer, capabilities.
+**Historical telemetry**: Retained measurements and logs used for analysis. It
+can lag or contain duplicates and must not drive current control decisions.
 
-**Idempotency key**: A caller-supplied retry identity for an accepting request. Reusing it after an uncertain response avoids duplicate work.
+**Idempotency key**: A caller-supplied identifier for one accepting request.
+Reusing it after an uncertain response prevents duplicate work while the
+request claim is retained. Current claims expire seven days after terminal
+completion.
 
-**Current control state**: The live state a service uses to make a control decision. It is distinct from historical telemetry.
+**Image Build**: A finite operation that reads source from storage and publishes
+a container image.
+
+**Job**: A workload component intended to finish successfully or fail.
+
+**OmniCloud**: The application platform used to build and run customer
+workloads on OmniSat-compatible compute.
+
+**OmniSat**: DPhi Space's satellite platform.
+
+**Run ID**: The opaque identifier returned when a run is accepted. Keep it for
+status, logs, cancellation, and support.
+
+**Service**: A long-running workload component that remains active until its run
+is canceled.
+
+**Tenant**: Your organization's isolated OmniCloud workspace. Its Tenant ID is
+supplied during onboarding and used when signing in.
+
+**Workload Definition**: A durable, named workload specification. It stores the
+latest revision, not execution history.
+
+**Workload Run**: One independently observable execution of a definition or an
+ad hoc specification.

@@ -1,14 +1,74 @@
-# AI And GPU
+# AI inference and GPU workloads
 
-AI inference requires `ai.inference.invoke`, the default OmniCloud AI entitlement. Verify the live model catalog before selecting a model:
+**AI CLI status: validated on the flatsat. GPU workload status: validation
+pending.**
 
-```bash
-cc-cli <user> <tenant> ai models
-cc-cli <user> <tenant> ai chat "Summarize these observations"
+AI inference and GPU execution are separate capabilities:
+
+- **AI inference** sends a request to a model already served by OmniCloud.
+- **GPU execution** starts your own workload component with requested GPU
+  capacity.
+
+## Inspect and call an AI model
+
+List the live model catalog instead of assuming that a particular model is
+installed:
+
+```text
+cc-cli> ai models
+cc-cli> ai chat "Summarize these observations" --model MODEL_FROM_THE_LIST
 ```
 
-The CLI uses the OpenAI-compatible inference route at `https://api.dphi.space/vllm/v1`. AI output is a service response, not workload completion evidence.
+`ai chat` defaults to deterministic output and 128 maximum tokens. Although the
+client has a default model name, that model might not be available in the
+connected environment. Select a value returned by `ai models`. Use
+`help ai chat` to inspect system-prompt, temperature, and token-limit options.
 
-Set `gpuRequest` to a positive integer in a component specification only when the workload needs GPU capacity. It is scheduler-visible intent, not a reservation or guarantee of immediate execution. A valid run can remain `Pending` with `GPUUnavailable` while suitable capacity is unavailable. Keep polling status or use a sufficiently long bounded `run wait`; cancel when the work is no longer useful.
+An AI response proves only that the inference request completed. It does not
+prove that a workload or mission activity completed.
 
-The [GPU/AI placeholder](../examples/gpu-ai.md) is intentionally a starting point, not a promise of a particular accelerator, model, or capacity level.
+## Request GPU capacity
+
+The runnable candidate in `docs/examples/gpu-workload.yaml` requests one GPU
+capacity unit and verifies that PyTorch can see a CUDA device:
+
+```yaml
+spec:
+  components:
+    - name: gpu-check
+      mode: job
+      image: registry.dphi.space/base/pytorch:25.08-py3
+      gpuRequest: 1
+      command:
+        - python
+        - -c
+        - |
+          import torch
+
+          assert torch.cuda.is_available(), "CUDA is unavailable"
+          print(f"CUDA device: {torch.cuda.get_device_name(0)}")
+```
+
+Submit it from the repository root in an interactive `cc-cli` session:
+
+```text
+cc-cli> run create docs/examples/gpu-workload.yaml --idempotency-key gpu-check-001
+cc-cli> run get YOUR_RUN_ID
+cc-cli> run wait YOUR_RUN_ID --timeout 900
+cc-cli> run logs YOUR_RUN_ID --component-name gpu-check
+```
+
+A successful log contains `CUDA device:` followed by the accelerator name. The
+Run must reach `Succeeded`; request acceptance alone does not prove that GPU
+capacity was allocated or CUDA was available.
+
+A positive request is placement intent, not a reservation or a promise of an
+exclusive physical GPU. A valid run can remain `Pending` with
+`GPUUnavailable`. Continue observing within your operational deadline or
+cancel the run; resubmitting with another idempotency key does not create
+capacity:
+
+```text
+cc-cli> run cancel YOUR_RUN_ID
+cc-cli> run wait YOUR_RUN_ID
+```

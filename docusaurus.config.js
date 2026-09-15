@@ -3,7 +3,7 @@
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: "OmniCloud",
-  tagline: "Customer documentation and command-line tools for satellite workloads.",
+  tagline: "Customer documentation and command-line tools for the OmniCloud controlled pilot.",
   favicon: "img/favicon.svg",
   url: "https://dphi-space.github.io",
   baseUrl: "/omnisat-public/",
@@ -71,13 +71,18 @@ const config = {
           title: "Learn",
           items: [
             { label: "Getting Started", to: "/docs/getting-started" },
+            { label: "Capabilities", to: "/docs/concepts/capabilities" },
             { label: "Examples", to: "/docs/examples" },
             { label: "FAQ", to: "/docs/faq" }
           ]
         },
         {
-          title: "Project",
+          title: "Support",
           items: [
+            {
+              label: "software@dphispace.com",
+              href: "mailto:software@dphispace.com"
+            },
             {
               label: "Source",
               href: "https://github.com/DPhi-Space/omnisat-public"
