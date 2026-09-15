@@ -1,0 +1,1592 @@
+# PYTHON_ARGCOMPLETE_OK
+
+import argparse
+import asyncio
+import getpass
+import json
+import os
+import readline
+import shlex
+import socket
+import ssl
+import sys
+import time
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from hashlib import sha256
+from pathlib import Path, PurePosixPath
+from urllib.parse import urlparse
+from uuid import uuid4
+
+import argcomplete
+import httpx
+import yaml
+from argcomplete.completers import FilesCompleter
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
+from rich.tree import Tree
+
+from omnicloud_cli.customer_controller import CustomerControllerClient
+from omnicloud_cli.keycloak_auth import KeycloakAuthenticator
+
+console = Console()
+_DEFAULT_CONTROLLER_URL = "https://api.dphi.space/customer-controller"
+_DEFAULT_SATELLITE_URL = "https://api.dphi.space/satellite"
+_DEFAULT_VLLM_URL = "https://api.dphi.space/vllm"
+_DEFAULT_KEYCLOAK_URL = "https://keycloak.dphi.space"
+_BOLD = "\033[1m"
+_RESET = "\033[0m"
+_PLATFORM_SETUP_GUIDANCE = (
+    f"{_BOLD}Setup steps{_RESET}\n\n"
+    "Ask your OmniCloud contact for the approved network path and Platform CA certificate.\n"
+    "Install that certificate in your operating system trust store using your Linux "
+    "distribution's documented procedure, then restart the CLI."
+)
+_COMPONENT_COLORS = ("cyan", "magenta", "green", "yellow", "blue", "red")
+_COMMANDS = (
+    "ai",
+    "storage",
+    "s",
+    "workload",
+    "wl",
+    "run",
+    "r",
+    "build",
+    "b",
+    "image",
+    "i",
+    "clear",
+    "help",
+    "quit",
+)
+_RUN_PHASES = (
+    "Pending",
+    "Running",
+    "Failing",
+    "Completing",
+    "Succeeded",
+    "Failed",
+    "Canceling",
+    "Canceled",
+    "Unknown",
+)
+_BUILD_PHASES = (
+    "Pending",
+    "Running",
+    "Canceling",
+    "Succeeded",
+    "Failed",
+    "Canceled",
+    "Unknown",
+)
+_COMPONENT_PHASES = (
+    "Pending",
+    "Running",
+    "Failing",
+    "Succeeded",
+    "Failed",
+    "Canceling",
+    "Canceled",
+    "Unknown",
+)
+_TERMINAL_PHASES = frozenset({"Succeeded", "Failed", "Canceled"})
+_RESOURCES = frozenset(
+    {"ai", "storage", "s", "workload", "wl", "run", "r", "build", "b", "image", "i"}
+)
+_ACTIONS_REQUIRING_ARGUMENTS = frozenset(
+    {
+        ("ai", "chat"),
+        ("storage", "uplink"),
+        ("storage", "downlink"),
+        ("storage", "files"),
+        ("run", "create"),
+        ("run", "get"),
+        ("run", "logs"),
+        ("run", "cancel"),
+        ("run", "wait"),
+        ("build", "create"),
+        ("build", "get"),
+        ("build", "logs"),
+        ("build", "cancel"),
+        ("build", "wait"),
+    }
+)
+_ACTIONS_REQUIRING_ARGUMENTS |= {
+    (resource, action)
+    for resource in ("workload", "wl")
+    for action in ("get", "create", "update", "start")
+}
+_ACTIONS_REQUIRING_ARGUMENTS |= {
+    ("r", action) for action in ("create", "get", "logs", "cancel", "wait")
+}
+_ACTIONS_REQUIRING_ARGUMENTS |= {
+    ("b", action) for action in ("create", "get", "logs", "cancel", "wait")
+}
+
+
+def _setting(name: str, default: str) -> str:
+    return os.environ.get(name, default)
+
+
+def _tls_context(insecure: bool) -> ssl.SSLContext:
+    context = ssl.create_default_context()
+    if insecure:
+        print(
+            "Warning: TLS certificate verification disabled (--insecure).",
+            file=sys.stderr,
+        )
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    return context
+
+
+def _keycloak_token_url() -> str:
+    keycloak_url = os.environ.get("KEYCLOAK_URL", _DEFAULT_KEYCLOAK_URL).rstrip("/")
+    realm = _setting("KEYCLOAK_REALM", "omnisat")
+    return _setting(
+        "KEYCLOAK_TOKEN_URL",
+        f"{keycloak_url}/realms/{realm}/protocol/openid-connect/token",
+    )
+
+
+def _format_error(error: Exception) -> str:
+    message = str(error) or "<no details>"
+    context: list[str] = []
+    if isinstance(error, httpx.HTTPStatusError):
+        try:
+            payload = error.response.json()
+        except ValueError:
+            payload = None
+        detail = payload.get("detail") if isinstance(payload, dict) else None
+        if isinstance(detail, str):
+            message = detail
+        elif isinstance(detail, list):
+            details = []
+            for item in detail:
+                if not isinstance(item, dict):
+                    continue
+                location = item.get("loc")
+                item_message = item.get("msg")
+                if not isinstance(item_message, str):
+                    continue
+                path = ".".join(
+                    str(part) for part in (location or []) if part != "body"
+                )
+                details.append(f"{path}: {item_message}" if path else item_message)
+            if details:
+                message = "; ".join(details)
+        elif error.response.text:
+            message = error.response.text
+        context = [
+            f"Request: {error.request.method} {error.request.url}",
+            f"Response: {error.response.status_code} {error.response.reason_phrase}",
+        ]
+        if isinstance(payload, dict):
+            if error_code := payload.get("error_code"):
+                context.append(f"Error code: {error_code}")
+            if correlation_id := payload.get("correlation_id"):
+                context.append(f"Correlation ID: {correlation_id}")
+        elif correlation_id := error.response.headers.get("x-correlation-id"):
+            context.append(f"Correlation ID: {correlation_id}")
+    summary = f"Error [{type(error).__name__}]: {message}"
+    return "\n".join([summary, *context])
+
+
+def _bounded_int(minimum: int, maximum: int):
+    def parse(value: str) -> int:
+        try:
+            number = int(value)
+        except ValueError as error:
+            raise argparse.ArgumentTypeError(
+                f"must be an integer from {minimum} to {maximum}"
+            ) from error
+        if not minimum <= number <= maximum:
+            raise argparse.ArgumentTypeError(f"must be between {minimum} and {maximum}")
+        return number
+
+    return parse
+
+
+def _positive_float(value: str) -> float:
+    try:
+        number = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be a positive number") from error
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be a positive number")
+    return number
+
+
+def _interactive_help_arguments(words: list[str]) -> list[str] | None:
+    if len(words) == 1 and words[0] in _RESOURCES:
+        return [words[0], "--help"]
+    if len(words) == 2 and words[0] in _RESOURCES:
+        if words[1] == "help":
+            return [words[0], "--help"]
+        if (words[0], words[1]) in _ACTIONS_REQUIRING_ARGUMENTS:
+            return [words[0], words[1], "--help"]
+    return None
+
+
+def _add_yaml_argument(
+    parser: argparse.ArgumentParser, name: str, *, metavar: str, help: str
+) -> None:
+    action = parser.add_argument(name, type=Path, metavar=metavar, help=help)
+    action.completer = FilesCompleter(allowednames=("yaml", "yml"))
+
+
+def _id_cache_path() -> Path:
+    cache_home = os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")
+    return Path(cache_home) / "omnicloud-cli" / "ids.json"
+
+
+def _cached_ids(tenant: str | None, kind: str) -> list[str]:
+    if not tenant:
+        return []
+    try:
+        payload = json.loads(_id_cache_path().read_text())
+    except (OSError, ValueError):
+        return []
+    tenant_cache = payload.get(tenant) if isinstance(payload, dict) else None
+    if not isinstance(tenant_cache, dict):
+        return []
+    ids = tenant_cache.get(f"{kind}Ids", [])
+    return (
+        [item for item in ids if isinstance(item, str)] if isinstance(ids, list) else []
+    )
+
+
+def _cache_ids(tenant: str | None, kind: str, ids: set[str]) -> None:
+    if not tenant or not ids:
+        return
+    path = _id_cache_path()
+    try:
+        payload = json.loads(path.read_text())
+    except (OSError, ValueError):
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    tenant_cache = payload.setdefault(tenant, {})
+    if not isinstance(tenant_cache, dict):
+        tenant_cache = {}
+        payload[tenant] = tenant_cache
+    existing = tenant_cache.get(f"{kind}Ids", [])
+    if not isinstance(existing, list):
+        existing = []
+    tenant_cache[f"{kind}Ids"] = sorted(
+        {item for item in existing if isinstance(item, str)} | ids
+    )[-100:]
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(json.dumps(payload))
+        temporary.replace(path)
+    except OSError:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+
+
+def _cached_id_completer(kind: str):
+    def complete(
+        prefix: str, *, parsed_args: argparse.Namespace, **_: object
+    ) -> list[str]:
+        return [
+            item
+            for item in _cached_ids(getattr(parsed_args, "tenant", None), kind)
+            if item.startswith(prefix)
+        ]
+
+    return complete
+
+
+def _cached_resource_id_completer(
+    prefix: str, *, parsed_args: argparse.Namespace, **_: object
+) -> list[str]:
+    resource = getattr(parsed_args, "resource", None)
+    return (
+        [
+            item
+            for item in _cached_ids(getattr(parsed_args, "tenant", None), resource)
+            if item.startswith(prefix)
+        ]
+        if resource in {"run", "build"}
+        else []
+    )
+
+
+def _add_command_parsers(
+    parser: argparse.ArgumentParser, *, required: bool
+) -> argparse._SubParsersAction:
+    commands = parser.add_subparsers(
+        dest="command",
+        required=required,
+        title="commands",
+        metavar="COMMAND",
+    )
+    ai = commands.add_parser("ai", help="Interact with the platform AI service")
+    ai_commands = ai.add_subparsers(dest="ai_command", required=True, metavar="ACTION")
+    ai_commands.add_parser("models", help="List available AI models")
+    chat = ai_commands.add_parser("chat", help="Send a chat completion request")
+    chat.add_argument("prompt", help="User prompt")
+    chat.add_argument("--model", default="qwen2.5-0.5b-instruct", help="Model ID")
+    chat.add_argument("--system", help="Optional system prompt")
+    chat.add_argument(
+        "--temperature", type=float, default=0.0, help="Sampling temperature"
+    )
+    chat.add_argument("--max-tokens", type=_bounded_int(1, 4096), default=128)
+    storage = commands.add_parser(
+        "storage", aliases=["s"], help="Manage tenant storage"
+    )
+    storage.set_defaults(command="storage")
+    storage_commands = storage.add_subparsers(
+        dest="storage_command", required=True, metavar="ACTION"
+    )
+    storage_commands.add_parser("list", help="List eligible tenant PVCs")
+    files = storage_commands.add_parser("files", help="List files in tenant storage")
+    files.add_argument("pvc_name", metavar="PVC", help="Storage volume to inspect")
+    files.add_argument(
+        "path", nargs="?", metavar="PATH", help="Optional path within the volume"
+    )
+    files.add_argument(
+        "--depth",
+        type=_bounded_int(0, 32),
+        default=3,
+        metavar="0..32",
+        help="Maximum traversal depth (default: 3)",
+    )
+    traversal = files.add_mutually_exclusive_group()
+    traversal.add_argument(
+        "--breadth-first",
+        dest="breadth_first",
+        action="store_true",
+        help="Traverse directories breadth-first (default)",
+    )
+    traversal.add_argument(
+        "--depth-first",
+        dest="breadth_first",
+        action="store_false",
+        help="Traverse directories depth-first",
+    )
+    files.set_defaults(breadth_first=True)
+    uplink = storage_commands.add_parser(
+        "uplink", help="Upload a file to tenant storage"
+    )
+    uplink.add_argument("pvc_name", metavar="PVC", help="Destination PVC name")
+    local_path = uplink.add_argument(
+        "local_path", type=Path, metavar="LOCAL-PATH", help="Local file to upload"
+    )
+    local_path.completer = FilesCompleter()
+    uplink.add_argument(
+        "remote_path", metavar="REMOTE-PATH", help="Destination path in the PVC"
+    )
+    downlink = storage_commands.add_parser(
+        "downlink", help="Download a file or directory from tenant storage"
+    )
+    downlink.add_argument("pvc_name", metavar="PVC", help="Source PVC name")
+    downlink.add_argument(
+        "remote_path", metavar="REMOTE-PATH", help="Source path in the PVC"
+    )
+    local_path = downlink.add_argument(
+        "local_path", type=Path, metavar="LOCAL-PATH", help="Local destination path"
+    )
+    local_path.completer = FilesCompleter()
+    leaf_parsers = list(ai_commands.choices.values()) + list(
+        storage_commands.choices.values()
+    )
+    workload = commands.add_parser("workload", aliases=["wl"], help="Manage Workloads")
+    workload_actions = workload.add_subparsers(
+        dest="workload_action", required=True, metavar="ACTION"
+    )
+    definition_list = workload_actions.add_parser("list", help="List Workloads")
+    definition_list.set_defaults(command="list")
+    definition_get = workload_actions.add_parser("get", help="Inspect one Workload")
+    definition_get.set_defaults(command="get")
+    definition_get.add_argument(
+        "definition_name", metavar="WORKLOAD-NAME", help="Workload to inspect"
+    )
+    definition_create = workload_actions.add_parser(
+        "create", help="Create a Workload and accept its first Run"
+    )
+    definition_create.set_defaults(command="create")
+    definition_create.add_argument(
+        "definition_name", metavar="WORKLOAD-NAME", help="Name for the Workload"
+    )
+    _add_yaml_argument(
+        definition_create,
+        "workload",
+        metavar="WORKLOAD-YAML",
+        help="YAML file containing a top-level spec",
+    )
+    definition_create.add_argument(
+        "--idempotency-key", metavar="KEY", help="Retry key; generated when omitted"
+    )
+    definition_update = workload_actions.add_parser(
+        "update", help="Replace a Workload specification"
+    )
+    definition_update.set_defaults(command="update")
+    definition_update.add_argument(
+        "definition_name", metavar="WORKLOAD-NAME", help="Workload to replace"
+    )
+    _add_yaml_argument(
+        definition_update,
+        "workload",
+        metavar="WORKLOAD-YAML",
+        help="YAML file containing a top-level spec",
+    )
+    definition_start = workload_actions.add_parser(
+        "start", help="Accept a Workload Run"
+    )
+    definition_start.set_defaults(command="start")
+    definition_start.add_argument(
+        "definition_name", metavar="WORKLOAD-NAME", help="Workload to run"
+    )
+    definition_start.add_argument(
+        "--idempotency-key", metavar="KEY", help="Retry key; generated when omitted"
+    )
+
+    run = commands.add_parser("run", aliases=["r"], help="Manage Workload Runs")
+    run_actions = run.add_subparsers(dest="run_action", required=True, metavar="ACTION")
+    run_list = run_actions.add_parser("list", help="List active Workload Runs")
+    run_list.set_defaults(command="runs")
+    run_list.add_argument(
+        "--limit",
+        type=_bounded_int(1, 10),
+        metavar="1..10",
+        help="Number of runs to return (default: server-defined)",
+    )
+    run_list.add_argument(
+        "--cursor", metavar="CURSOR", help="Opaque cursor from the previous page"
+    )
+    run_list.add_argument(
+        "--phase",
+        action="append",
+        choices=_RUN_PHASES,
+        metavar="PHASE",
+        help="Filter by phase; repeat to include multiple phases",
+    )
+    run_history = run_actions.add_parser(
+        "history", help="List retained terminal Workload Runs"
+    )
+    run_history.set_defaults(command="history")
+    run_history.add_argument(
+        "--limit",
+        type=_bounded_int(1, 10),
+        metavar="1..10",
+        help="Number of runs to return (default: server-defined)",
+    )
+    run_history.add_argument(
+        "--cursor", metavar="CURSOR", help="Opaque cursor from the previous page"
+    )
+    run_history.add_argument(
+        "--phase",
+        action="append",
+        choices=_RUN_PHASES,
+        metavar="PHASE",
+        help="Filter by phase; repeat to include multiple phases",
+    )
+    run_create = run_actions.add_parser("create", help="Accept an ad hoc Workload Run")
+    run_create.set_defaults(command="run")
+    _add_yaml_argument(
+        run_create,
+        "workload",
+        metavar="WORKLOAD-YAML",
+        help="YAML file containing a top-level spec",
+    )
+    run_create.add_argument(
+        "--idempotency-key", metavar="KEY", help="Retry key; generated when omitted"
+    )
+    run_get = run_actions.add_parser("get", help="Inspect a Workload Run")
+    run_get.set_defaults(command="inspect")
+    run_id = run_get.add_argument("run_id", metavar="RUN-ID", help="Run to inspect")
+    run_id.completer = _cached_id_completer("run")
+    run_logs = run_actions.add_parser("logs", help="Read retained Workload Run logs")
+    run_logs.set_defaults(command="logs")
+    run_id = run_logs.add_argument(
+        "run_id", metavar="RUN-ID", help="Run whose logs to read"
+    )
+    run_id.completer = _cached_id_completer("run")
+    run_logs.add_argument(
+        "--component-name", metavar="NAME", help="Show logs for one declared component"
+    )
+    run_logs.add_argument(
+        "--limit",
+        type=_bounded_int(1, 1000),
+        metavar="1..1000",
+        help="Number of log entries to return (default: server-defined)",
+    )
+    run_logs.add_argument(
+        "--cursor", metavar="CURSOR", help="Opaque cursor from the previous page"
+    )
+    run_cancel = run_actions.add_parser(
+        "cancel", help="Request Workload Run cancellation"
+    )
+    run_cancel.set_defaults(command="cancel")
+    run_id = run_cancel.add_argument("run_id", metavar="RUN-ID", help="Run to cancel")
+    run_id.completer = _cached_id_completer("run")
+    run_wait = run_actions.add_parser("wait", help="Wait for a Workload Run to finish")
+    run_wait.set_defaults(command="wait", resource="run")
+    run_id = run_wait.add_argument(
+        "resource_id", metavar="RUN-ID", help="Run ID to observe"
+    )
+    run_id.completer = _cached_id_completer("run")
+    run_wait.add_argument(
+        "--timeout",
+        type=_positive_float,
+        default=300.0,
+        metavar="SECONDS",
+        help="Maximum time to wait (default: 300)",
+    )
+    run_wait.add_argument(
+        "--interval",
+        type=_positive_float,
+        default=5.0,
+        metavar="SECONDS",
+        help="Delay between checks (default: 5)",
+    )
+
+    build = commands.add_parser("build", aliases=["b"], help="Manage Image Builds")
+    build_actions = build.add_subparsers(
+        dest="build_action", required=True, metavar="ACTION"
+    )
+    build_create = build_actions.add_parser(
+        "create", help="Accept a one-shot Image Build"
+    )
+    build_create.set_defaults(command="build")
+    _add_yaml_argument(
+        build_create,
+        "request",
+        metavar="IMAGE-BUILD-YAML",
+        help="YAML file containing the build request",
+    )
+    build_create.add_argument(
+        "--idempotency-key", metavar="KEY", help="Retry key; generated when omitted"
+    )
+    build_list = build_actions.add_parser("list", help="List active Image Builds")
+    build_list.set_defaults(command="builds")
+    build_list.add_argument(
+        "--limit",
+        type=_bounded_int(1, 10),
+        metavar="1..10",
+        help="Number of builds to return (default: server-defined)",
+    )
+    build_list.add_argument(
+        "--cursor", metavar="CURSOR", help="Opaque cursor from the previous page"
+    )
+    build_list.add_argument(
+        "--phase",
+        action="append",
+        choices=_BUILD_PHASES,
+        metavar="PHASE",
+        help="Filter by phase; repeat to include multiple phases",
+    )
+    build_history = build_actions.add_parser(
+        "history", help="List retained terminal Image Builds"
+    )
+    build_history.set_defaults(command="build-history")
+    build_history.add_argument(
+        "--limit",
+        type=_bounded_int(1, 10),
+        metavar="1..10",
+        help="Number of builds to return (default: server-defined)",
+    )
+    build_history.add_argument(
+        "--cursor", metavar="CURSOR", help="Opaque cursor from the previous page"
+    )
+    build_history.add_argument(
+        "--phase",
+        action="append",
+        choices=_BUILD_PHASES,
+        metavar="PHASE",
+        help="Filter by phase; repeat to include multiple phases",
+    )
+    build_get = build_actions.add_parser("get", help="Inspect an Image Build")
+    build_get.set_defaults(command="inspect-build")
+    build_id = build_get.add_argument(
+        "build_id", metavar="BUILD-ID", help="Build to inspect"
+    )
+    build_id.completer = _cached_id_completer("build")
+    build_logs = build_actions.add_parser("logs", help="Read retained Image Build logs")
+    build_logs.set_defaults(command="build-logs")
+    build_id = build_logs.add_argument(
+        "build_id", metavar="BUILD-ID", help="Build whose logs to read"
+    )
+    build_id.completer = _cached_id_completer("build")
+    build_logs.add_argument(
+        "--limit",
+        type=_bounded_int(1, 1000),
+        metavar="1..1000",
+        help="Number of log entries to return (default: server-defined)",
+    )
+    build_logs.add_argument(
+        "--cursor", metavar="CURSOR", help="Opaque cursor from the previous page"
+    )
+    build_cancel = build_actions.add_parser(
+        "cancel", help="Request Image Build cancellation"
+    )
+    build_cancel.set_defaults(command="cancel-build")
+    build_id = build_cancel.add_argument(
+        "build_id", metavar="BUILD-ID", help="Build to cancel"
+    )
+    build_id.completer = _cached_id_completer("build")
+    build_wait = build_actions.add_parser(
+        "wait", help="Wait for an Image Build to finish"
+    )
+    build_wait.set_defaults(command="wait", resource="build")
+    build_id = build_wait.add_argument(
+        "resource_id", metavar="BUILD-ID", help="Build ID to observe"
+    )
+    build_id.completer = _cached_id_completer("build")
+    build_wait.add_argument(
+        "--timeout",
+        type=_positive_float,
+        default=300.0,
+        metavar="SECONDS",
+        help="Maximum time to wait (default: 300)",
+    )
+    build_wait.add_argument(
+        "--interval",
+        type=_positive_float,
+        default=5.0,
+        metavar="SECONDS",
+        help="Delay between checks (default: 5)",
+    )
+
+    image = commands.add_parser(
+        "image", aliases=["i"], help="Discover tagged Tenant registry images"
+    )
+    image_actions = image.add_subparsers(
+        dest="image_action", required=True, metavar="ACTION"
+    )
+    image_list = image_actions.add_parser(
+        "list", help="List tagged images in the Tenant registry"
+    )
+    image_list.set_defaults(command="images")
+    image_list.add_argument(
+        "--repository",
+        metavar="REPOSITORY",
+        help="Filter by Tenant-relative repository",
+    )
+    image_list.add_argument(
+        "--limit",
+        type=_bounded_int(1, 100),
+        metavar="1..100",
+        help="Number of images to return (default: 25)",
+    )
+    leaf_parsers.extend(
+        [
+            *workload_actions.choices.values(),
+            *run_actions.choices.values(),
+            *build_actions.choices.values(),
+            *image_actions.choices.values(),
+        ]
+    )
+    for command_parser in leaf_parsers:
+        command_parser.add_argument(
+            "--json",
+            action="store_true",
+            default=argparse.SUPPRESS,
+            help=argparse.SUPPRESS,
+        )
+    return commands
+
+
+class WaitTimeoutError(RuntimeError):
+    pass
+
+
+async def _wait_for_terminal(
+    client: CustomerControllerClient,
+    *,
+    resource: str,
+    resource_id: str,
+    timeout: float,
+    interval: float,
+    progress: Callable[[str], None] | None,
+) -> dict:
+    started = time.monotonic()
+    previous_phase = None
+    label = "Run" if resource == "run" else "Build"
+    while True:
+        result = (
+            await client.get_run(resource_id)
+            if resource == "run"
+            else await client.get_build(resource_id)
+        )
+        phase = result.get("phase")
+        if not isinstance(phase, str):
+            raise ValueError(f"{label} {resource_id} response did not include a phase")
+        if phase != previous_phase:
+            if progress is not None:
+                progress(f"{label} {resource_id}: {phase}")
+            previous_phase = phase
+        if phase in _TERMINAL_PHASES:
+            return result
+        remaining = timeout - (time.monotonic() - started)
+        if remaining <= 0:
+            raise WaitTimeoutError(
+                f"Timed out waiting for {label} {resource_id} after {timeout:g} seconds"
+            )
+        await asyncio.sleep(min(interval, remaining))
+
+
+def _command_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="cc-cli",
+        description="Commands available in the authenticated OmniCloud shell.",
+        epilog="Interactive shell commands: help [COMMAND], clear, quit, exit.",
+    )
+    _add_command_parsers(parser, required=True)
+    return parser
+
+
+@asynccontextmanager
+async def _session(username: str, tenant: str, *, insecure: bool = False):
+    password = os.environ.get("KEYCLOAK_PASSWORD") or getpass.getpass("Password: ")
+    controller_url = (
+        os.environ.get("CUSTOMER_CONTROLLER_URL", _DEFAULT_CONTROLLER_URL).rstrip("/")
+        + "/"
+    )
+    token_url = _keycloak_token_url()
+    tls_context = _tls_context(insecure)
+    async with httpx.AsyncClient(
+        base_url=controller_url, verify=tls_context
+    ) as controller_http:
+        async with httpx.AsyncClient(verify=tls_context) as keycloak_http:
+            authenticator = KeycloakAuthenticator(
+                keycloak_http, token_url=token_url, tenant_id=tenant
+            )
+            client_id = _setting("CLIENT_ID", "customer-cli")
+            tokens = await authenticator.password_grant(
+                username=username, password=password, client_id=client_id
+            )
+
+            async def refresh_access_token() -> str:
+                return (await authenticator.refresh(client_id=client_id)).access_token
+
+            yield CustomerControllerClient(
+                controller_http,
+                access_token=tokens.access_token,
+                refresh_access_token=refresh_access_token,
+                ai_base_url=os.environ.get("VLLM_BASE_URL", _DEFAULT_VLLM_URL),
+                satellite_base_url=os.environ.get(
+                    "SATELLITE_MANAGER_URL", _DEFAULT_SATELLITE_URL
+                ),
+            )
+
+
+def _check_controller_dns(controller_url: str) -> None:
+    parsed = urlparse(controller_url)
+    if parsed.hostname is None:
+        return
+    try:
+        socket.getaddrinfo(parsed.hostname, parsed.port or 443, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        if parsed.hostname == "api.dphi.space":
+            raise RuntimeError(
+                "Cannot resolve api.dphi.space. Check your public DNS and network connection, "
+                "or set CUSTOMER_CONTROLLER_URL only when intentionally targeting another endpoint."
+            ) from exc
+        raise RuntimeError(f"Cannot resolve OmniCloud host {parsed.hostname}.") from exc
+
+
+def _check_keycloak_dns(token_url: str) -> None:
+    parsed = urlparse(token_url)
+    if parsed.hostname is None:
+        return
+    try:
+        socket.getaddrinfo(parsed.hostname, parsed.port or 443, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        if parsed.hostname == "keycloak.dphi.space":
+            raise RuntimeError(
+                "Cannot resolve keycloak.dphi.space. Check your public DNS and network connection, "
+                "or set KEYCLOAK_URL or KEYCLOAK_TOKEN_URL only when intentionally targeting another endpoint."
+            ) from exc
+        raise RuntimeError(f"Cannot resolve Keycloak host {parsed.hostname}.") from exc
+
+
+async def _execute(
+    client: CustomerControllerClient,
+    args: argparse.Namespace,
+    *,
+    progress: Callable[[str], None] | None = None,
+) -> object:
+    if args.command == "ai":
+        if args.ai_command == "models":
+            return await client.ai_models()
+        messages = []
+        if args.system:
+            messages.append({"role": "system", "content": args.system})
+        messages.append({"role": "user", "content": args.prompt})
+        return await client.ai_chat(
+            model=args.model,
+            messages=messages,
+            temperature=args.temperature,
+            max_tokens=args.max_tokens,
+        )
+    if args.command == "list":
+        return await client.list_definitions()
+    if args.command == "storage":
+        if args.storage_command == "list":
+            return await client.list_storage_pvcs()
+        if args.storage_command == "files":
+            return await client.list_files(
+                args.pvc_name,
+                path=args.path,
+                depth=args.depth,
+                breadth_first=args.breadth_first,
+            )
+        if args.storage_command == "uplink":
+            return await client.uplink_file(
+                args.pvc_name, args.local_path, args.remote_path
+            )
+        if args.storage_command == "downlink":
+            return await client.downlink_file(
+                args.pvc_name, args.remote_path, args.local_path
+            )
+        raise ValueError(f"unsupported storage action: {args.storage_command}")
+    if args.command == "get":
+        return await client.get_definition(args.definition_name)
+    if args.command == "runs":
+        return await client.list_active_runs(
+            limit=args.limit,
+            cursor=args.cursor,
+            phases=args.phase,
+        )
+    if args.command == "history":
+        return await client.list_active_runs(
+            limit=args.limit,
+            cursor=args.cursor,
+            phases=args.phase or ["Succeeded", "Failed", "Canceled"],
+        )
+    if args.command == "create":
+        key = args.idempotency_key or uuid4().hex
+        return {
+            "idempotencyKey": key,
+            **(
+                await client.create_definition(
+                    args.definition_name,
+                    spec=_workload_spec(args.workload),
+                    idempotency_key=key,
+                )
+            ),
+        }
+    if args.command == "update":
+        return await client.update_definition(
+            args.definition_name, spec=_workload_spec(args.workload)
+        )
+    if args.command == "run":
+        key = args.idempotency_key or uuid4().hex
+        return {
+            "idempotencyKey": key,
+            "run": await client.start_ad_hoc_run(
+                spec=_workload_spec(args.workload), idempotency_key=key
+            ),
+        }
+    if args.command == "build":
+        key = args.idempotency_key or uuid4().hex
+        return {
+            "idempotencyKey": key,
+            "build": await client.create_build(
+                request=_build_request(args.request), idempotency_key=key
+            ),
+        }
+    if args.command == "builds":
+        return await client.list_builds(
+            limit=args.limit, cursor=args.cursor, phases=args.phase
+        )
+    if args.command == "images":
+        return await client.list_images(repository=args.repository, limit=args.limit)
+    if args.command == "build-history":
+        return await client.list_builds(
+            limit=args.limit,
+            cursor=args.cursor,
+            phases=args.phase or ["Succeeded", "Failed", "Canceled"],
+        )
+    if args.command == "inspect-build":
+        return await client.get_build(args.build_id)
+    if args.command == "build-logs":
+        return await client.get_build_logs(
+            args.build_id, limit=args.limit, cursor=args.cursor
+        )
+    if args.command == "cancel-build":
+        return await client.cancel_build(args.build_id)
+    if args.command == "start":
+        key = args.idempotency_key or uuid4().hex
+        return {
+            "idempotencyKey": key,
+            "run": await client.start_run(args.definition_name, idempotency_key=key),
+        }
+    if args.command == "inspect":
+        return await client.get_run(args.run_id)
+    if args.command == "logs":
+        return await client.get_logs(
+            args.run_id,
+            component_name=args.component_name,
+            limit=args.limit,
+            cursor=args.cursor,
+        )
+    if args.command == "wait":
+        return await _wait_for_terminal(
+            client,
+            resource=args.resource,
+            resource_id=args.resource_id,
+            timeout=args.timeout,
+            interval=args.interval,
+            progress=progress,
+        )
+    return await client.cancel_run(args.run_id)
+
+
+def _workload_spec(path: Path) -> dict:
+    try:
+        document = yaml.safe_load(path.read_text())
+    except OSError as error:
+        raise ValueError(f"Could not read workload file {path}: {error}") from error
+    except yaml.YAMLError as error:
+        raise ValueError(f"Could not parse workload file {path}: {error}") from error
+    if not isinstance(document, dict) or not isinstance(document.get("spec"), dict):
+        raise ValueError(f"Workload file {path} must contain a top-level spec object")
+    return document["spec"]
+
+
+def _build_request(path: Path) -> dict:
+    try:
+        document = yaml.safe_load(path.read_text())
+    except OSError as error:
+        raise ValueError(f"Could not read image build file {path}: {error}") from error
+    except yaml.YAMLError as error:
+        raise ValueError(f"Could not parse image build file {path}: {error}") from error
+    if not isinstance(document, dict):
+        raise ValueError(f"Image build file {path} must contain a top-level object")
+    return document
+
+
+def _completion_candidates(
+    line: str,
+    text: str,
+    known_run_ids: set[str],
+    known_build_ids: set[str] | None = None,
+) -> list[str]:
+    words = line.split()
+    if not words or (len(words) == 1 and not line.endswith(" ")):
+        return [command for command in _COMMANDS if command.startswith(text)]
+    actions = {
+        "ai": ("models", "chat"),
+        "workload": ("list", "get", "create", "update", "start"),
+        "wl": ("list", "get", "create", "update", "start"),
+        "run": ("list", "history", "create", "get", "logs", "cancel", "wait"),
+        "r": ("list", "history", "create", "get", "logs", "cancel", "wait"),
+        "build": ("list", "history", "create", "get", "logs", "cancel", "wait"),
+        "b": ("list", "history", "create", "get", "logs", "cancel", "wait"),
+        "image": ("list",),
+        "i": ("list",),
+        "storage": ("list", "files", "uplink", "downlink"),
+        "s": ("list", "files", "uplink", "downlink"),
+    }
+    if words[0] in actions and (
+        len(words) == 1 or (len(words) == 2 and not line.endswith(" "))
+    ):
+        return [action for action in actions[words[0]] if action.startswith(text)]
+    if (
+        words[0] == "run"
+        and len(words) >= 2
+        and words[1] in {"get", "logs", "cancel", "wait"}
+    ):
+        return [run_id for run_id in sorted(known_run_ids) if run_id.startswith(text)]
+    if (
+        words[0] == "build"
+        and len(words) >= 2
+        and words[1] in {"get", "logs", "cancel", "wait"}
+    ):
+        return [
+            build_id
+            for build_id in sorted(known_build_ids or set())
+            if build_id.startswith(text)
+        ]
+    return []
+
+
+def _remember_run_ids(
+    result: object, known_run_ids: set[str], *, tenant: str | None = None
+) -> None:
+    if not isinstance(result, dict):
+        return
+    observed_ids: set[str] = set()
+    run = result.get("run")
+    if isinstance(run, dict) and isinstance(run.get("runId"), str):
+        known_run_ids.add(run["runId"])
+        observed_ids.add(run["runId"])
+    if isinstance(result.get("runId"), str):
+        known_run_ids.add(result["runId"])
+        observed_ids.add(result["runId"])
+    runs = result.get("runs")
+    if isinstance(runs, list):
+        observed_ids.update(
+            run["runId"]
+            for run in runs
+            if isinstance(run, dict) and isinstance(run.get("runId"), str)
+        )
+        known_run_ids.update(observed_ids)
+    _cache_ids(tenant, "run", observed_ids)
+
+
+def _remember_build_ids(
+    result: object, known_build_ids: set[str], *, tenant: str | None = None
+) -> None:
+    if not isinstance(result, dict):
+        return
+    observed_ids: set[str] = set()
+    build = result.get("build")
+    if isinstance(build, dict) and isinstance(build.get("buildId"), str):
+        known_build_ids.add(build["buildId"])
+        observed_ids.add(build["buildId"])
+    if isinstance(result.get("buildId"), str):
+        known_build_ids.add(result["buildId"])
+        observed_ids.add(result["buildId"])
+    builds = result.get("builds")
+    if isinstance(builds, list):
+        observed_ids.update(
+            build["buildId"]
+            for build in builds
+            if isinstance(build, dict) and isinstance(build.get("buildId"), str)
+        )
+        known_build_ids.update(observed_ids)
+    _cache_ids(tenant, "build", observed_ids)
+
+
+def _render(
+    result: object,
+    *,
+    as_json: bool,
+    detail: bool = False,
+    history: bool = False,
+    file_tree_root: str | None = None,
+) -> None:
+    if as_json:
+        console.print_json(json.dumps(result))
+        return
+    if (
+        isinstance(result, dict)
+        and isinstance(result.get("idempotencyKey"), str)
+        and isinstance(result.get("run"), dict)
+    ):
+        result = {**result["run"], "idempotencyKey": result["idempotencyKey"]}
+    elif (
+        isinstance(result, dict)
+        and isinstance(result.get("idempotencyKey"), str)
+        and isinstance(result.get("build"), dict)
+    ):
+        result = {**result["build"], "idempotencyKey": result["idempotencyKey"]}
+    if (
+        isinstance(result, dict)
+        and isinstance(result.get("buildId"), str)
+        and isinstance(result.get("phase"), str)
+        and isinstance(result.get("image"), str)
+    ):
+        lines = [
+            f"Build {result['buildId']}: {result['phase']}",
+            f"Image: {result['image']}",
+            f"Accepted: {result.get('acceptedAt', '')}",
+        ]
+        if isinstance(result.get("digest"), str):
+            lines.append(f"Digest: {result['digest']}")
+        if isinstance(result.get("idempotencyKey"), str):
+            lines.append(f"Idempotency key: {result['idempotencyKey']}")
+        console.print(Panel.fit("\n".join(lines), title="OmniCloud"))
+        return
+    if isinstance(result, list):
+        table = Table("Workload", "Revision", "Components")
+        for definition in result:
+            table.add_row(
+                definition["name"],
+                str(definition["revision"]),
+                str(len(definition["spec"]["components"])),
+            )
+        console.print(table)
+        return
+    if isinstance(result, dict) and "files" in result:
+        files = result["files"]
+        if not files:
+            console.print("No files found in tenant storage.")
+            return
+        _render_file_tree(files, root_label=file_tree_root or ".")
+        return
+    if isinstance(result, dict) and "items" in result:
+        items = result["items"]
+        if not items:
+            console.print("No eligible tenant storage volumes found.")
+            return
+        table = Table("PVC", "Directory", title="Tenant Storage")
+        for item in items:
+            table.add_row(item["name"], item["directory_name"])
+        console.print(table)
+        return
+    if (
+        isinstance(result, dict)
+        and isinstance(result.get("name"), str)
+        and isinstance(result.get("revision"), int)
+        and isinstance(result.get("spec"), dict)
+        and isinstance(result["spec"].get("components"), list)
+    ):
+        table = Table("Workload", "Revision", "Components")
+        table.add_row(
+            result["name"],
+            str(result["revision"]),
+            str(len(result["spec"]["components"])),
+        )
+        console.print(table)
+        return
+    if (
+        isinstance(result, dict)
+        and isinstance(result.get("runId"), str)
+        and isinstance(result.get("phase"), str)
+        and isinstance(result.get("components"), list)
+    ):
+        if detail:
+            _render_run_detail(result)
+            return
+        lines = [f"Run {result['runId']}: {result['phase']}"] + [
+            f"{component['name']}: {component['phase']}"
+            for component in result["components"]
+            if isinstance(component, dict)
+            and isinstance(component.get("name"), str)
+            and isinstance(component.get("phase"), str)
+        ]
+        if isinstance(result.get("idempotencyKey"), str):
+            lines.append(f"Idempotency key: {result['idempotencyKey']}")
+        console.print(Panel.fit("\n".join(lines), title="OmniCloud"))
+        return
+    if isinstance(result, dict) and "runs" in result:
+        runs = result["runs"]
+        if not runs:
+            console.print(
+                "No retained terminal Workload Runs found."
+                if history
+                else "No active Workload Runs found."
+            )
+            return
+        table = (
+            Table("Run ID", "Phase", "Details", title="Run History")
+            if history
+            else Table("Run ID", "Source", "Accepted At", "Phase", "Components")
+        )
+        for run in runs:
+            definition = run.get("definition")
+            source = (
+                f"{definition['name']} (revision {definition['revision']})"
+                if definition is not None
+                else "Ad hoc"
+            )
+            components = _format_component_summary(run["components"])
+            if history:
+                table.add_row(
+                    run["runId"],
+                    run["phase"],
+                    "\n".join(
+                        [
+                            f"Source: {source}",
+                            f"Accepted: {run['acceptedAt']}",
+                            f"Finished: {run.get('finishedAt', '')}",
+                            f"Components: {components}",
+                        ]
+                    ),
+                )
+            else:
+                table.add_row(
+                    run["runId"], source, run["acceptedAt"], run["phase"], components
+                )
+        console.print(table)
+        if next_cursor := result.get("nextCursor"):
+            console.print(f"Next cursor: {next_cursor}")
+        return
+    if isinstance(result, dict) and "builds" in result:
+        builds = result["builds"]
+        if not builds:
+            console.print(
+                "No retained terminal Image Builds found."
+                if history
+                else "No active Image Builds found."
+            )
+            return
+        table = (
+            Table("Build ID", "Phase", "Details", title="Image Build History")
+            if history
+            else Table("Build ID", "Image", "Accepted At", "Phase")
+        )
+        for build in builds:
+            if history:
+                details = [
+                    f"Image: {build['image']}",
+                    f"Accepted: {build['acceptedAt']}",
+                    f"Finished: {build.get('finishedAt', '')}",
+                ]
+                if digest := build.get("digest"):
+                    details.append(f"Digest: {digest}")
+                table.add_row(build["buildId"], build["phase"], "\n".join(details))
+            else:
+                table.add_row(
+                    build["buildId"],
+                    build["image"],
+                    build["acceptedAt"],
+                    build["phase"],
+                )
+        console.print(table)
+        if next_cursor := result.get("nextCursor"):
+            console.print(f"Next cursor: {next_cursor}")
+        return
+    if isinstance(result, dict) and "artifacts" in result:
+        artifacts = result["artifacts"]
+        if not artifacts:
+            console.print("No tagged registry images found.")
+            return
+        table = Table(
+            "Repository",
+            "Tag",
+            "Digest",
+            "Size",
+            "Pushed At",
+            title="Tenant Registry Images",
+        )
+        for artifact in artifacts:
+            table.add_row(
+                artifact["repository"],
+                artifact["tag"],
+                artifact["digest"],
+                str(artifact["size"]),
+                artifact["pushedAt"],
+            )
+        console.print(table)
+        if result.get("truncated") is True:
+            console.print(
+                "Results are truncated; refine --repository or increase --limit."
+            )
+        return
+    if isinstance(result, dict) and "logs" in result:
+        for entry in result["logs"]:
+            component_name = entry["componentName"]
+            color = _COMPONENT_COLORS[
+                int(sha256(component_name.encode()).hexdigest(), 16)
+                % len(_COMPONENT_COLORS)
+            ]
+            line = Text()
+            line.append(entry["timestamp"], style="dim")
+            line.append(" ")
+            line.append(component_name, style=color)
+            line.append(": ")
+            line.append(entry["line"].rstrip("\r\n"))
+            console.print(line)
+        if next_cursor := result.get("nextCursor"):
+            console.print(f"Next cursor: {next_cursor}")
+        return
+    console.print(Panel.fit(json.dumps(result, indent=2), title="OmniCloud"))
+
+
+def _render_file_tree(files: object, *, root_label: str) -> None:
+    root = {"directories": {}, "files": {}}
+    root_parts = (
+        PurePosixPath(root_label.rstrip("/")).parts if root_label != "." else ()
+    )
+    for file in files if isinstance(files, list) else []:
+        if not isinstance(file, dict):
+            continue
+        path = file.get("path")
+        if not isinstance(path, str) or not path:
+            continue
+        size = file.get("size")
+        parts = PurePosixPath(path).parts
+        if root_parts and parts[: len(root_parts)] == root_parts:
+            parts = parts[len(root_parts) :]
+        if not parts:
+            continue
+        node = root
+        for part in parts[:-1]:
+            node = node["directories"].setdefault(
+                part, {"directories": {}, "files": {}}
+            )
+        node["files"][parts[-1]] = size
+
+    tree = Tree(Text(root_label))
+
+    def add_children(parent: Tree, node: dict) -> None:
+        for name in sorted(node["directories"]):
+            child = parent.add(Text(f"{name}/"))
+            add_children(child, node["directories"][name])
+        for name in sorted(node["files"]):
+            label = Text(name)
+            size = node["files"][name]
+            if isinstance(size, int) and size >= 0:
+                label.append(f" {_format_file_size(size)}", style="dim")
+            parent.add(label)
+
+    add_children(tree, root)
+    console.print(tree)
+
+
+def _format_file_size(size: int) -> str:
+    if size < 1024:
+        return f"{size} B"
+    value = float(size)
+    for unit in ("KB", "MB", "GB"):
+        value /= 1024
+        if value < 1024 or unit == "GB":
+            return f"{value:.1f} {unit}"
+    raise AssertionError("unreachable")
+
+
+def _file_tree_root(args: argparse.Namespace) -> str | None:
+    if (
+        getattr(args, "command", None) != "storage"
+        or getattr(args, "storage_command", None) != "files"
+    ):
+        return None
+    path = getattr(args, "path", None)
+    return f"{PurePosixPath(path).as_posix() if path else args.pvc_name}/"
+
+
+def _format_component_summary(components: object) -> str:
+    if not isinstance(components, list):
+        return "Components: none"
+    valid_components = [
+        component
+        for component in components
+        if isinstance(component, dict)
+        and isinstance(component.get("name"), str)
+        and isinstance(component.get("phase"), str)
+    ]
+    if not valid_components:
+        return "Components: none"
+    counts: dict[str, int] = {}
+    for component in valid_components:
+        phase = component["phase"]
+        counts[phase] = counts.get(phase, 0) + 1
+    summary = ", ".join(
+        f"{counts[phase]} {phase}" for phase in _COMPONENT_PHASES if phase in counts
+    )
+    lines = [f"Component summary: {summary}", "Components:"]
+    for component in valid_components:
+        phase = component["phase"]
+        lines.append(f"  {component['name']}: {phase}")
+        if phase == "Succeeded":
+            continue
+        diagnostics = []
+        if reason := component.get("reason"):
+            diagnostics.append(f"Reason: {reason}")
+        if (exit_code := component.get("exitCode")) is not None:
+            diagnostics.append(f"Exit code: {exit_code}")
+        if message := component.get("message"):
+            diagnostics.append(f"Message: {message}")
+        if remediation := component.get("remediation"):
+            diagnostics.append(f"Remediation: {remediation}")
+        lines.extend(f"    {diagnostic}" for diagnostic in diagnostics)
+    return "\n".join(lines)
+
+
+def _render_run_detail(run: dict) -> None:
+    metadata = Table.grid(padding=(0, 1))
+    metadata.add_column(style="bold")
+    metadata.add_column()
+    definition = run.get("definition")
+    source = (
+        f"{definition['name']} (revision {definition['revision']})"
+        if isinstance(definition, dict)
+        and isinstance(definition.get("name"), str)
+        and isinstance(definition.get("revision"), int)
+        else "Ad hoc"
+    )
+    metadata.add_row("Run ID", run["runId"])
+    metadata.add_row("Source", source)
+    if isinstance(accepted_at := run.get("acceptedAt"), str):
+        metadata.add_row("Accepted at", accepted_at)
+    if isinstance(finished_at := run.get("finishedAt"), str):
+        metadata.add_row("Finished at", finished_at)
+    console.print(Panel.fit(metadata, title=f"Run {run['runId']}: {run['phase']}"))
+
+    if isinstance(accepted_at, str) or isinstance(finished_at, str):
+        timeline = Table("Event", "At", title="Timeline")
+        if isinstance(accepted_at, str):
+            timeline.add_row("Accepted", accepted_at)
+        if isinstance(finished_at, str):
+            timeline.add_row(str(run["phase"]), finished_at)
+        console.print(timeline)
+
+    components = Table("Component", "Phase", "Diagnostics")
+    for component in run["components"]:
+        if isinstance(component, dict):
+            diagnostics = []
+            if reason := component.get("reason"):
+                diagnostics.append(f"Reason: {reason}")
+            if exit_code := component.get("exitCode"):
+                diagnostics.append(f"Exit code: {exit_code}")
+            if message := component.get("message"):
+                diagnostics.append(f"Message: {message}")
+            if remediation := component.get("remediation"):
+                diagnostics.append(f"Remediation: {remediation}")
+            components.add_row(
+                str(component.get("name", "")),
+                str(component.get("phase", "")),
+                "\n".join(diagnostics),
+            )
+    console.print(components)
+
+    conditions = run.get("conditions")
+    if not conditions:
+        console.print("Conditions: none")
+        return
+    condition_table = Table("Condition", "Status", "Diagnostics")
+    for condition in conditions:
+        if isinstance(condition, dict):
+            diagnostics = []
+            if reason := condition.get("reason"):
+                diagnostics.append(f"Reason: {reason}")
+            if message := condition.get("message"):
+                diagnostics.append(f"Message: {message}")
+            condition_table.add_row(
+                str(condition.get("type", "")),
+                str(condition.get("status", "")),
+                "\n".join(diagnostics),
+            )
+    console.print(condition_table)
+
+
+async def _prompt(client: CustomerControllerClient, tenant: str | None = None) -> None:
+    parser = _command_parser()
+    known_run_ids = set(_cached_ids(tenant, "run"))
+    known_build_ids = set(_cached_ids(tenant, "build"))
+
+    def complete(text: str, state: int) -> str | None:
+        candidates = _completion_candidates(
+            readline.get_line_buffer(), text, known_run_ids, known_build_ids
+        )
+        return candidates[state] if state < len(candidates) else None
+
+    readline.parse_and_bind("set enable-keypad on")
+    readline.parse_and_bind("tab: complete")
+    readline.set_completer(complete)
+    console.print("Connected. Type help for commands, or quit to exit.")
+    while True:
+        try:
+            line = await asyncio.to_thread(input, "cc-cli> ")
+        except (EOFError, asyncio.CancelledError):
+            return
+        command = line.strip()
+        if command:
+            readline.add_history(command)
+        if command in {"quit", "exit"}:
+            return
+        if command == "clear":
+            console.clear()
+            continue
+        if command == "help" or command.startswith("help "):
+            help_command = shlex.split(command)
+            if len(help_command) == 1:
+                parser.print_help()
+            elif 2 <= len(help_command) <= 3 and help_command[1] in _COMMANDS:
+                try:
+                    parser.parse_args([*help_command[1:], "--help"])
+                except SystemExit:
+                    pass
+            else:
+                console.print("Use: help [COMMAND]")
+            continue
+        try:
+            words = shlex.split(line)
+            if help_args := _interactive_help_arguments(words):
+                try:
+                    parser.parse_args(help_args)
+                except SystemExit:
+                    pass
+                continue
+            args = parser.parse_args(words)
+            result = await _execute(client, args, progress=console.print)
+            _remember_run_ids(result, known_run_ids, tenant=tenant)
+            _remember_build_ids(result, known_build_ids, tenant=tenant)
+            _render(
+                result,
+                as_json=False,
+                detail=args.command == "inspect",
+                history=args.command in {"history", "build-history"},
+                file_tree_root=_file_tree_root(args),
+            )
+        except (ValueError, RuntimeError, httpx.HTTPError) as error:
+            console.print(f"[red]{_format_error(error)}[/red]")
+        except SystemExit as error:
+            if error.code != 0:
+                console.print("Use: help [COMMAND]")
+
+
+async def _run(args: argparse.Namespace) -> int:
+    controller_url = os.environ.get("CUSTOMER_CONTROLLER_URL", _DEFAULT_CONTROLLER_URL)
+    _check_controller_dns(controller_url)
+    _check_keycloak_dns(_keycloak_token_url())
+    async with _session(args.username, args.tenant, insecure=args.insecure) as client:
+        if args.command is None:
+            await _prompt(client, args.tenant)
+            return 0
+        progress = (
+            (lambda message: print(message, file=sys.stderr))
+            if args.json
+            else console.print
+        )
+        result = await _execute(client, args, progress=progress)
+        _remember_run_ids(result, set(), tenant=args.tenant)
+        _remember_build_ids(result, set(), tenant=args.tenant)
+        _render(
+            result,
+            as_json=args.json,
+            detail=args.command == "inspect",
+            history=args.command in {"history", "build-history"},
+            file_tree_root=_file_tree_root(args),
+        )
+        return int(
+            args.command == "wait"
+            and isinstance(result, dict)
+            and result.get("phase") in {"Failed", "Canceled"}
+        )
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="OmniCloud customer command-line client",
+        epilog=(
+            "Examples:\n"
+            "  cc-cli USERNAME TENANT\n"
+            "  cc-cli USERNAME TENANT --json workload list\n"
+            "  cc-cli USERNAME TENANT run logs RUN-ID --limit 100\n\n"
+            "Interactive: omit COMMAND to keep one authenticated session.\n"
+            "Interactive shell commands: help [COMMAND], clear, quit, exit.\n"
+            "The client uses the OmniCloud customer gateway by default."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("username", help="Keycloak username")
+    parser.add_argument("tenant", help="Expected tenant_id claim")
+    parser.add_argument(
+        "--json", action="store_true", help="Print one-shot results as JSON"
+    )
+    parser.add_argument(
+        "--insecure",
+        action="store_true",
+        help="Disable TLS certificate verification (unsafe; for local/dev gateways only)",
+    )
+    _add_command_parsers(parser, required=False)
+    return parser
+
+
+def main() -> None:
+    parser = _parser()
+    argcomplete.autocomplete(parser)
+    parsed = parser.parse_args()
+    try:
+        exit_code = asyncio.run(_run(parsed))
+        if exit_code:
+            parser.exit(exit_code)
+    except (httpx.HTTPError, RuntimeError, ValueError) as error:
+        parser.exit(1, f"{_format_error(error)}\n")
+
+
+if __name__ == "__main__":
+    main()

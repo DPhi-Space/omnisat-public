@@ -1,0 +1,140 @@
+:root {
+  --ifm-color-primary: #f3c450;
+  --ifm-color-primary-dark: #d8a62f;
+  --ifm-color-primary-darker: #c49424;
+  --ifm-color-primary-darkest: #936d17;
+  --ifm-color-primary-light: #f7d276;
+  --ifm-color-primary-lighter: #fae19e;
+  --ifm-color-primary-lightest: #fff3ce;
+  --ifm-font-family-base: Inter, ui-sans-serif, system-ui, sans-serif;
+  --ifm-heading-font-family: "Arial Narrow", Inter, ui-sans-serif, sans-serif;
+  --ifm-heading-font-weight: 700;
+  --ifm-code-font-size: 92%;
+  --ifm-background-color: #000;
+  --ifm-background-surface-color: #0b0b0b;
+  --ifm-font-color-base: #f3f3f3;
+  --ifm-navbar-background-color: #000;
+  --ifm-navbar-link-color: #e9edf0;
+  --ifm-navbar-link-hover-color: #f2c65a;
+  --ifm-footer-background-color: #000;
+  --ifm-toc-border-color: #2a2a2a;
+  --ifm-hr-border-color: #2a2a2a;
+  --ifm-table-border-color: #2a2a2a;
+}
+
+html {
+  background: #000;
+}
+
+body,
+.main-wrapper,
+.navbar-sidebar,
+.footer {
+  background: #000;
+}
+
+.navbar__logo img {
+  max-height: 2rem;
+  width: auto;
+}
+
+.hero {
+  background: radial-gradient(circle at 78% 15%, #352b12 0, transparent 32%), #000;
+  color: #f8fafc;
+  overflow: hidden;
+}
+
+.hero__grid {
+  margin: 0 auto;
+  max-width: 980px;
+  padding: 8rem 2rem 7rem;
+}
+
+.eyebrow,
+.path-card__number {
+  color: #f2c65a;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+}
+
+.hero h1 {
+  font-size: clamp(3rem, 8vw, 6.4rem);
+  letter-spacing: -0.055em;
+  line-height: 0.92;
+  margin: 1.2rem 0;
+  max-width: 800px;
+}
+
+.hero__copy {
+  color: #c4d2da;
+  font-size: 1.25rem;
+  line-height: 1.55;
+  max-width: 570px;
+}
+
+.hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 2.25rem;
+}
+
+.button--outline {
+  border-color: #9bb4c2;
+  color: #f8fafc;
+}
+
+.paths {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(3, 1fr);
+  padding-bottom: 6rem;
+  padding-top: 3rem;
+}
+
+.path-card {
+  background: #0b0b0b;
+  border: 1px solid #282828;
+  color: inherit;
+  min-height: 230px;
+  padding: 1.5rem;
+  text-decoration: none;
+  transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.path-card:hover {
+  background: #15120a;
+  border-color: #f3c450;
+  color: inherit;
+  transform: translateY(-3px);
+}
+
+.path-card h2 {
+  font-size: 2rem;
+  margin: 1.5rem 0 0.5rem;
+}
+
+.path-card p {
+  color: #b7b7b7;
+  line-height: 1.5;
+}
+
+.path-card__link {
+  color: #f3c450;
+  display: block;
+  font-weight: 700;
+  margin-top: 1.5rem;
+}
+
+@media screen and (max-width: 768px) {
+  .hero__grid {
+    padding: 5rem 1.5rem 4.5rem;
+  }
+
+  .paths {
+    grid-template-columns: 1fr;
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+}

@@ -1,0 +1,7 @@
+spec:
+  components:
+    - name: hello
+      mode: job
+      # Replace with an image reference approved for your tenant by the Platform team.
+      image: <platform-approved-image>
+      command: ["sh", "-c", "echo OmniCloud workload completed"]

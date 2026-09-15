@@ -1,0 +1,5 @@
+spec:
+  components:
+    - name: artifact-demo
+      mode: job
+      image: <tenant-registry-image-from-build-result>

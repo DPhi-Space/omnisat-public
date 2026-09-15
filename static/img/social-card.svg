@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#071420"/>
+  <circle cx="1000" cy="110" r="280" fill="#1d5570" opacity=".7"/>
+  <text x="100" y="250" fill="#e3b341" font-family="Arial, sans-serif" font-size="32" font-weight="700" letter-spacing="8">OMNICLOUD</text>
+  <text x="100" y="360" fill="#f8fafc" font-family="Arial, sans-serif" font-size="88" font-weight="700">Customer Docs</text>
+</svg>

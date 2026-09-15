@@ -1,0 +1,7 @@
+# Documentation template only. Do not submit until the full scenario passes public review.
+spec:
+  components:
+    - name: conops-imaging
+      mode: job
+      image: <reviewed-scenario-image>
+      gpuRequest: 1
