@@ -16,20 +16,16 @@ environment variables unless the manifest overrides a reserved name:
 - `OMNISAT_CLIENT_ID`
 - `OMNISAT_CLIENT_SECRET`
 - `OMNISAT_TOKEN_URL`
-- `OMNISAT_GATEWAY_CLUSTER_IP`, when required by the deployment
 
 :::danger
 Do not define or override these names in your workload specification. An
 override prevents platform injection and can start your workload with invalid
 or incomplete credentials.
-
-The flatsat restricts workload egress to its in-cluster gateway. When
-`OMNISAT_GATEWAY_CLUSTER_IP` is present, connect to that address on port `10443`
-while retaining `api.dphi.space` as the TLS hostname. The telemetry and imaging
-examples include a standard-library resolver helper that does this without
-disabling certificate verification. Do not call the injected IP directly with
-TLS verification disabled.
 :::
+
+Call customer APIs through `https://api.dphi.space`. Normal cluster DNS and
+gateway routing preserve TLS verification; do not disable certificate checks or
+replace the hostname with an IP address.
 
 ## Request a short-lived token
 

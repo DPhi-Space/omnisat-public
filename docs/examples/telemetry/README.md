@@ -1,10 +1,9 @@
 # Historical telemetry example
 
-**Pilot status: experimental; flatsat validation pending.**
-
-This finite workload queries one historical battery measurement and recent
-Customer Controller logs. It writes the unmodified API responses and query
-strings to `/data/results/telemetry-query.json`.
+This finite workload queries one historical battery measurement and Customer
+Controller logs from the previous 15 minutes. It writes the unmodified API
+responses, query strings, and log time bounds to
+`/data/results/telemetry-query.json`.
 
 From the repository root, upload the application before starting `cc-cli`:
 

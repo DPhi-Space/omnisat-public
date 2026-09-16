@@ -12,14 +12,20 @@ than internal authorization-role strings.
 | AI inference | CLI validated | List models and use chat through `cc-cli`; workload API integration still requires validation. |
 | GPU workloads | Validation pending | A runnable request example is published, but usable GPU execution still requires flatsat validation. |
 | Imaging | Single-tenant experimental | A complete flatsat example is available for synthetic capture and best-effort callback; multi-tenant use is prohibited. |
-| Historical telemetry | Experimental; example available | A finite workload queries retained metrics and logs for analysis, never current control. |
+| Historical telemetry | Experimental; example validated | A finite workload queries retained metrics and logs for analysis, never current control. |
 | Relay downlink | Not available pending validation | Tenant isolation and session correctness must be validated before customer use. |
+| Full-pipeline imaging CONOPS | Advanced single-tenant experiment | Composes imaging, GPU segmentation, historical telemetry, AI inference, and relay downlink. Current end-to-end validation is pending. |
 
 “Validation pending” means the documented workflow has not yet passed its
 required flatsat test. “Not available pending validation” means you must not
 call the interface. “Single-tenant experimental” permits only the isolated
 flatsat workflow described in its guide. “Experimental” means the interface can
 change and has user-visible limitations.
+
+The [full-pipeline imaging CONOPS](../examples/conops-imaging/README.md) is an
+explicit exception to relay downlink's general availability status. Run it only
+when approved for an isolated single-tenant flatsat test; its result does not
+establish a supported multi-tenant contract.
 
 If a required feature is unavailable, do not create another idempotency key or
 resubmit the workload repeatedly. Keep the resource ID and error details, then

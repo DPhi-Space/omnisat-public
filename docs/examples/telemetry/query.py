@@ -1,31 +1,12 @@
 import json
 import os
-import socket
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-GATEWAY_HOST = "api.dphi.space"
+GATEWAY = "https://api.dphi.space"
 OUTPUT = Path("/data/results/telemetry-query.json")
-
-
-def configure_gateway() -> str:
-    cluster_ip = os.getenv("OMNISAT_GATEWAY_CLUSTER_IP")
-    if not cluster_ip:
-        return f"https://{GATEWAY_HOST}"
-
-    system_getaddrinfo = socket.getaddrinfo
-
-    def resolve_gateway(host: str, port: int, *args: object, **kwargs: object):
-        if host == GATEWAY_HOST:
-            host = cluster_ip
-        return system_getaddrinfo(host, port, *args, **kwargs)
-
-    socket.getaddrinfo = resolve_gateway
-    return f"https://{GATEWAY_HOST}:10443"
-
-
-GATEWAY = configure_gateway()
 
 
 def request_json(
@@ -73,6 +54,8 @@ def telemetry_query(path: str, query: str, token: str, **parameters: str) -> obj
 
 def main() -> None:
     token = workload_token()
+    log_end = datetime.now(UTC)
+    log_start = log_end - timedelta(minutes=15)
     result = {
         "metricQuery": 'telemetry_value{name="obc.satellite.eps.status.battery_percent"}',
         "metrics": telemetry_query(
@@ -81,10 +64,14 @@ def main() -> None:
             token,
         ),
         "logQuery": '{service="customer-controller"}',
+        "logStart": log_start.isoformat(),
+        "logEnd": log_end.isoformat(),
         "logs": telemetry_query(
-            "logs",
+            "logs/range",
             '{service="customer-controller"}',
             token,
+            start=str(int(log_start.timestamp())),
+            end=str(int(log_end.timestamp())),
             limit="20",
         ),
     }

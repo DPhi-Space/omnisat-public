@@ -15,8 +15,9 @@ interface.
 | AI inference | List models and invoke chat inference | Available through `cc-cli`; workload integration pending |
 | GPU workloads | Request GPU capacity for a workload component | Runnable example published; execution validation pending |
 | Imaging | Plan access, request capture, and observe camera state | Single-tenant flatsat example available; multi-tenant use prohibited |
-| Historical telemetry | Query retained metrics and logs | Experimental workload example available; validation pending |
+| Historical telemetry | Query retained metrics and logs | Experimental workload example validated on the flatsat |
 | Relay downlink | Submit and observe a relay message session | Not available pending tenant-isolation and correctness validation |
+| Full-pipeline imaging CONOPS | Compose imaging, GPU processing, telemetry, inference, and relay downlink | Advanced single-tenant flatsat exception; current validation pending |
 
 “Available” describes the intended controlled-pilot contract. Examples marked
 as release candidates still require a successful flatsat validation. If a

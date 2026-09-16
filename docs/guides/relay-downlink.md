@@ -1,7 +1,8 @@
 # Relay-downlink capability
 
 **Pilot status: not available pending validation. Do not call the relay
-downlink API from a customer workload.**
+downlink API from a customer workload except as part of an explicitly approved
+single-tenant flatsat test.**
 
 The intended workflow accepts a named message and callback URL, returns a
 session ID, and lets the workload observe that session through `accepted`,
@@ -17,5 +18,8 @@ session ID, and lets the workload observe that session through `accepted`,
 - A null pointing observation does not prove that the spacecraft is at nadir.
 
 Do not use the current interface as the sole delivery path for critical data.
-The request schema and runnable example will be published only after tenant
-isolation, session durability, and delivery semantics pass customer validation.
+The [full-pipeline imaging CONOPS](../examples/conops-imaging/README.md) exposes
+the current behavior for an isolated acceptance test, but keeps every artifact
+in tenant storage and does not treat `completed` as delivery proof. General-use
+request documentation will be published only after tenant isolation, session
+durability, and delivery semantics pass customer validation.

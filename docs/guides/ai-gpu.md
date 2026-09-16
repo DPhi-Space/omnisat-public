@@ -9,6 +9,10 @@ AI inference and GPU execution are separate capabilities:
 - **GPU execution** starts your own workload component with requested GPU
   capacity.
 
+The [full-pipeline imaging CONOPS](../examples/conops-imaging/README.md)
+combines both with imaging, telemetry, and relay downlink as an advanced
+single-tenant flatsat experiment.
+
 ## Inspect and call an AI model
 
 List the live model catalog instead of assuming that a particular model is

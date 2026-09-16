@@ -19,8 +19,8 @@ both responses to `/data`.
 | Legacy recent snapshot | `GET /telemetry/api/v1/telemetry/snapshot` |
 | Instant metric query | `GET /telemetry/api/v1/telemetry/metrics` |
 | Range metric query | `GET /telemetry/api/v1/telemetry/metrics/range` |
-| Recent log query | `GET /telemetry/api/v1/telemetry/logs` |
-| Range log query | `GET /telemetry/api/v1/telemetry/logs/range` |
+| Instant LogQL metric expression | `GET /telemetry/api/v1/telemetry/logs` |
+| Log stream over a time range | `GET /telemetry/api/v1/telemetry/logs/range` |
 
 Prefix these paths with `https://api.dphi.space`.
 
@@ -32,6 +32,8 @@ Prefix these paths with `https://api.dphi.space`.
   `user_type` matcher yourself.
 - Metric range queries require `start`, `end`, and `step`.
 - Log range queries require `start` and `end`; `step` is optional.
+- Raw log-stream selectors such as `{service="customer-controller"}` must use
+  the range endpoint. Loki does not accept them as instant queries.
 - Log limits range from 1 to 1000 and default to 100.
 - Empty results are valid.
 - Historical samples can arrive late or be duplicated.

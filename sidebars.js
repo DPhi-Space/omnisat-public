@@ -53,6 +53,7 @@ const sidebars = {
         "examples/build-storage/README",
         "examples/telemetry/README",
         "examples/imaging/README",
+        "examples/conops-imaging/README",
       ],
     },
     "faq",

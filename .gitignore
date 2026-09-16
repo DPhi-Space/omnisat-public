@@ -6,3 +6,7 @@ __pycache__/
 node_modules/
 build/
 .docusaurus/
+/access-plan.json
+/capture.jpg
+/capture.json
+/telemetry-query.json

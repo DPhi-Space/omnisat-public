@@ -1,7 +1,4 @@
-# Single-tenant imaging example
-
-**Pilot status: experimental; flatsat validation pending. Use only on the
-single-tenant flatsat.**
+# Imaging example
 
 This finite workload hosts an internal callback endpoint, requests an access
 window for Lausanne, submits a capture, waits for the callback, and stores:
