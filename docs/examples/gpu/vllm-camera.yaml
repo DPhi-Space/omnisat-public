@@ -1,0 +1,10 @@
+---
+# Single-tenant experimental smoke test. Upload the script to
+# examples/gpu-vllm-camera.py in the default volume before creating this run.
+spec:
+  components:
+    - name: gpu-vllm-camera
+      mode: job
+      image: registry.dphi.space/base/pytorch:25.08-py3
+      gpuRequest: 1
+      command: ["python", "/data/examples/gpu-vllm-camera.py"]

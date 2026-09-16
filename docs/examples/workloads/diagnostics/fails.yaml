@@ -1,0 +1,20 @@
+# Expected result: Failed. The fail component exits with code 13 so you can
+# inspect aggregate failure diagnostics and cleanup of the remaining service.
+spec:
+  components:
+    - name: ping
+      mode: job
+      image: busybox:1.36
+      command: ["sh", "-c", "echo ping > /data/cc-ping; echo ping"]
+    - name: pong
+      mode: job
+      image: busybox:1.36
+      command: ["sh", "-c", "cat /data/cc-ping; echo pong"]
+    - name: fail
+      mode: job
+      image: busybox:1.36
+      command: ["sh", "-c", "exit 13"]
+    - name: service
+      mode: service
+      image: busybox:1.36
+      command: ["sh", "-c", "while true; do sleep 10; done"]

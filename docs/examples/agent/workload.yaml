@@ -1,0 +1,232 @@
+---
+# Advanced single-tenant preview. Prepare the application, virtual environment,
+# and model cache in the default volume before submitting this workload.
+spec:
+  components:
+    - name: db
+      mode: service
+      image: postgres:17
+      env:
+        - name: POSTGRES_USER
+          value: agent
+        # This isolated example uses PostgreSQL trust authentication because the
+        # Workload API does not accept user-defined Secret references.
+        - name: POSTGRES_HOST_AUTH_METHOD
+          value: trust
+        - name: POSTGRES_DB
+          value: agent
+        - name: PGDATA
+          # The previous directory was corrupted by overlapping workload runs.
+          value: /data/agent-example/.workload/postgres-v2
+      ports:
+        - name: postgres
+          port: 5432
+
+    - name: models
+      mode: service
+      image: docker.io/vllm/vllm-openai@sha256:2cc49b81319f7a66a33dd8bd63a7bfddae079122b33ce51989b6828a1f038c37
+      gpuRequest: 1
+      command: ["bash", "-ec"]
+      args:
+        - |
+          if test -f /data/agent-example/pyproject.toml; then
+            app_dir=/data/agent-example
+          elif test -f /data/data/agent-example/pyproject.toml; then
+            app_dir=/data/data/agent-example
+          else
+            echo "agent-example/pyproject.toml is missing from the default PVC" >&2
+            exit 1
+          fi
+          export HF_HOME="$app_dir/.workload/huggingface"
+          export HF_HUB_OFFLINE=1
+          export TRANSFORMERS_OFFLINE=1
+          export HOME=/tmp
+          export XDG_CACHE_HOME=/tmp/.cache
+          export FLASHINFER_WORKSPACE_DIR=/tmp/.cache/flashinfer
+          mkdir -p "$FLASHINFER_WORKSPACE_DIR"
+          vllm serve nomic-ai/nomic-embed-text-v2-moe \
+            --host 0.0.0.0 \
+            --port 8001 \
+            --served-model-name nomic-ai/nomic-embed-text-v2-moe \
+            --runner pooling \
+            --gpu-memory-utilization 0.04 &
+          embedding_pid=$!
+          trap 'kill "$embedding_pid" 2>/dev/null || true' TERM INT
+          embedding_attempt=0
+          until /usr/bin/python3 -c \
+            "from urllib.request import urlopen; urlopen('http://localhost:8001/v1/models', timeout=5)" \
+            >/dev/null 2>&1; do
+            if ! kill -0 "$embedding_pid" 2>/dev/null; then
+              wait "$embedding_pid"
+              exit $?
+            fi
+            embedding_attempt=$((embedding_attempt + 1))
+            test "$embedding_attempt" -lt 120 || { echo "Embedding model did not become ready" >&2; exit 1; }
+            sleep 5
+          done
+          vllm serve Qwen/Qwen3.5-9B \
+            --host 0.0.0.0 \
+            --port 8000 \
+            --served-model-name Qwen/Qwen3.5-9B \
+            --enable-auto-tool-choice \
+            --tool-call-parser qwen3_xml \
+            --max-model-len 16384 \
+            --gpu-memory-utilization 0.24 &
+          agent_pid=$!
+          trap 'kill "$agent_pid" "$embedding_pid" 2>/dev/null || true' TERM INT
+          if wait -n "$agent_pid" "$embedding_pid"; then
+            status=0
+          else
+            status=$?
+          fi
+          kill "$agent_pid" "$embedding_pid" 2>/dev/null || true
+          wait || true
+          exit "$status"
+      ports:
+        - name: agent
+          port: 8000
+        - name: embedding
+          port: 8001
+
+    - name: initialize
+      mode: service
+      image: ghcr.io/astral-sh/uv:python3.14-bookworm-slim
+      command: ["sh", "-ec"]
+      args:
+        - |
+          if test -f /data/agent-example/pyproject.toml; then
+            app_dir=/data/agent-example
+          elif test -f /data/data/agent-example/pyproject.toml; then
+            app_dir=/data/data/agent-example
+          else
+            echo "agent-example/pyproject.toml is missing from the default PVC" >&2
+            exit 1
+          fi
+          site_packages="$app_dir/.venv/lib/python3.14/site-packages"
+          if ! test -d "$site_packages"; then
+            echo "agent-example Python 3.14 site-packages are missing" >&2
+            exit 1
+          fi
+          export PYTHONPATH="$app_dir:$site_packages"
+          python=/usr/local/bin/python3
+          cd "$app_dir"
+           db_attempt=0
+           until "$python" -c \
+              "import psycopg2; psycopg2.connect(dbname='agent', user='agent', host='db', connect_timeout=5).close()" \
+             >/tmp/postgres-check-error 2>&1; do
+              db_attempt=$((db_attempt + 1))
+              test "$db_attempt" -lt 120 || { echo "PostgreSQL did not become ready" >&2; exit 1; }
+             echo "[initialize] waiting for PostgreSQL (attempt $db_attempt)"
+             tr '\n' ' ' </tmp/postgres-check-error
+             echo
+             sleep 2
+           done
+           echo "[initialize] PostgreSQL is reachable"
+           embedding_attempt=0
+           until "$python" -c \
+              "from urllib.request import urlopen; urlopen('http://models:8001/v1/models', timeout=5)" \
+             >/dev/null 2>&1; do
+              embedding_attempt=$((embedding_attempt + 1))
+              test "$embedding_attempt" -lt 120 || { echo "Embedding model did not become ready" >&2; exit 1; }
+             echo "[initialize] waiting for embedding model (attempt $embedding_attempt)"
+             sleep 5
+           done
+           echo "[initialize] embedding model is reachable"
+           cd resources
+           echo "[initialize] loading CSV into PostgreSQL"
+           "$python" -u inject_csv_into_db.py
+           cd ..
+           echo "[initialize] generating schema embeddings"
+           "$python" -u embedding_generator.py
+           echo "[initialize] ready on port 8080"
+           exec "$python" -u -m http.server 8080 --directory /tmp
+      env:
+        - name: HOME
+          value: /tmp
+        - name: DB_NAME
+          value: agent
+        - name: DB_USER
+          value: agent
+        - name: DB_HOST
+          value: db
+        - name: DB_PORT
+          value: "5432"
+        - name: VLLM_API_KEY
+          value: local-no-auth
+        - name: VLLM_EMBEDDING_BASE_URL
+          value: http://models:8001/v1
+        - name: VLLM_EMBEDDING_MODEL
+          value: nomic-ai/nomic-embed-text-v2-moe
+        - name: PYTHONUNBUFFERED
+          value: "1"
+      ports:
+        - name: ready
+          port: 8080
+
+    - name: agent
+      mode: job
+      image: ghcr.io/astral-sh/uv:python3.14-bookworm-slim
+      command: ["sh", "-ec"]
+      args:
+        - |
+          if test -f /data/agent-example/pyproject.toml; then
+            app_dir=/data/agent-example
+          elif test -f /data/data/agent-example/pyproject.toml; then
+            app_dir=/data/data/agent-example
+          else
+            echo "agent-example/pyproject.toml is missing from the default PVC" >&2
+            exit 1
+          fi
+          site_packages="$app_dir/.venv/lib/python3.14/site-packages"
+          if ! test -d "$site_packages"; then
+            echo "agent-example Python 3.14 site-packages are missing" >&2
+            exit 1
+          fi
+          export PYTHONPATH="$app_dir:$site_packages"
+          python=/usr/local/bin/python3
+          cd "$app_dir"
+           initialize_attempt=0
+           until "$python" -c \
+             "from urllib.request import urlopen; urlopen('http://initialize:8080', timeout=5)" \
+             >/dev/null 2>&1; do
+              initialize_attempt=$((initialize_attempt + 1))
+              test "$initialize_attempt" -lt 120 || { echo "Initialization did not finish" >&2; exit 1; }
+             echo "[agent] waiting for initialization (attempt $initialize_attempt)"
+             sleep 5
+           done
+           echo "[agent] initialization endpoint is reachable"
+           model_attempt=0
+           until "$python" -c \
+              "from urllib.request import urlopen; urlopen('http://models:8000/v1/models', timeout=5)" \
+             >/dev/null 2>&1; do
+              model_attempt=$((model_attempt + 1))
+              test "$model_attempt" -lt 120 || { echo "Agent model did not become ready" >&2; exit 1; }
+             echo "[agent] waiting for agent model (attempt $model_attempt)"
+             sleep 5
+           done
+           echo "[agent] agent model is reachable"
+           echo "[agent] initialization is ready; starting agent"
+           "$python" -u main.py
+      env:
+        - name: HOME
+          value: /tmp
+        - name: DB_NAME
+          value: agent
+        - name: DB_USER
+          value: agent
+        - name: DB_HOST
+          value: db
+        - name: DB_PORT
+          value: "5432"
+        - name: VLLM_API_KEY
+          value: local-no-auth
+        - name: VLLM_AGENT_BASE_URL
+          value: http://models:8000/v1
+        - name: VLLM_EMBEDDING_BASE_URL
+          value: http://models:8001/v1
+        - name: VLLM_AGENT_MODEL
+          value: Qwen/Qwen3.5-9B
+        - name: VLLM_EMBEDDING_MODEL
+          value: nomic-ai/nomic-embed-text-v2-moe
+        - name: PYTHONUNBUFFERED
+          value: "1"

@@ -1,0 +1,21 @@
+# Expected result: Succeeded. The OmniCloud gateway is reachable with normal TLS,
+# while an arbitrary external destination is blocked by workload egress policy.
+spec:
+  components:
+    - name: egress-probe
+      mode: job
+      image: curlimages/curl:8.12.1
+      command: ["sh", "-ec"]
+      args:
+        - |
+          echo "checking allowed OmniCloud gateway egress"
+          curl -fsS --connect-timeout 10 --max-time 20 \
+            https://api.dphi.space/customer-controller/health/live
+
+          echo "checking denied arbitrary internet egress"
+          if curl -fsS --connect-timeout 5 --max-time 10 https://example.com/; then
+            echo "ERROR: arbitrary internet egress is allowed"
+            exit 1
+          fi
+
+          echo "egress policy verified"

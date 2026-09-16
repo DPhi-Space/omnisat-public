@@ -1,0 +1,20 @@
+# A job with a temporary tenant-local endpoint. It exits after 60 seconds.
+# The run may briefly report Completing while OmniCloud removes the endpoint.
+spec:
+  components:
+    - name: callback-job-demo
+      mode: job
+      image: busybox:1.36
+      command: ["sh", "-c"]
+      args:
+        - |
+          mkdir -p /tmp/www
+          printf 'finite Job endpoint is alive\n' > /tmp/www/index.html
+          httpd -f -p 8080 -h /tmp/www &
+          server_pid=$!
+          sleep 60
+          kill "$server_pid"
+          wait "$server_pid" || true
+      ports:
+        - name: http
+          port: 8080

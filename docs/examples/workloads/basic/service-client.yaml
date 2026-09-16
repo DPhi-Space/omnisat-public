@@ -1,0 +1,17 @@
+# Start service-server.yaml first. This job waits up to 60 seconds for its
+# tenant-local endpoint and saves the response in shared storage.
+spec:
+  components:
+    - name: writer
+      mode: job
+      image: busybox:1.36
+      command:
+        - sh
+        - -ec
+        - |
+          for attempt in $(seq 1 30); do
+            wget -qO /data/status-api.txt http://status-api:8080/ && break
+            sleep 2
+          done
+          test -s /data/status-api.txt
+          cat /data/status-api.txt

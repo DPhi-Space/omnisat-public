@@ -1,0 +1,10 @@
+# A long-running tenant-local HTTP service. Cancel its run when finished.
+spec:
+  components:
+    - name: status-api
+      mode: service
+      image: busybox:1.36
+      command: ["sh", "-c", "printf 'customer-controller service workload\n' > /data/index.html; exec httpd -f -vv -p 8080 -h /data"]
+      ports:
+        - name: http
+          port: 8080

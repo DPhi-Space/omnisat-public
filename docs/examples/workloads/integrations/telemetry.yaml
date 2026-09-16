@@ -1,0 +1,26 @@
+# Reads historical telemetry through the public gateway with normal TLS verification.
+spec:
+  components:
+    - name: telemetry-reader
+      mode: job
+      image: curlimages/curl:8.12.1
+      command: ["sh", "-ec"]
+      args:
+        - |
+          token="$(
+            curl -fsS \
+              -X POST \
+              --connect-timeout 15 \
+              --max-time 30 \
+              --data-urlencode 'grant_type=client_credentials' \
+              --data-urlencode "client_id=$OMNISAT_CLIENT_ID" \
+              --data-urlencode "client_secret=$OMNISAT_CLIENT_SECRET" \
+              "$OMNISAT_TOKEN_URL"
+          )"
+          token="$(printf '%s' "$token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
+          test -n "$token"
+          curl -fsS \
+            -H "Authorization: Bearer $token" \
+            --get \
+            --data-urlencode 'query=telemetry_value{}' \
+            'https://api.dphi.space/telemetry/api/v1/telemetry/metrics'

@@ -1,0 +1,8 @@
+volume: default
+dockerfilePath: examples/image-builds/long-running/Dockerfile
+contextPath: examples/image-builds/long-running
+image:
+  repository: examples/cancel-build
+  tag: v1
+buildArgs:
+  RELEASE_CHANNEL: stable

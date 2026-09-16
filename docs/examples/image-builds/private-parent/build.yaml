@@ -1,0 +1,9 @@
+volume: default
+dockerfilePath: examples/image-builds/private-parent/Dockerfile
+contextPath: examples/image-builds/private-parent
+image:
+  repository: examples/private-parent
+  tag: v1
+buildArgs:
+  # Replace tenant-a with your Tenant ID after building the smoke example.
+  PARENT_IMAGE: registry.dphi.space/tenant-a/examples/smoke:v1

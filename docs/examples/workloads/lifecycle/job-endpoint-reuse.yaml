@@ -1,0 +1,21 @@
+# Submit this only after job-endpoint.yaml reaches Succeeded. It uses the same
+# component name to prove that OmniCloud released the first temporary endpoint.
+# Use a new idempotency key for this second run.
+spec:
+  components:
+    - name: callback-job-demo
+      mode: job
+      image: busybox:1.36
+      command: ["sh", "-c"]
+      args:
+        - |
+          mkdir -p /tmp/www
+          printf 'finite Job endpoint was reused\n' > /tmp/www/index.html
+          httpd -f -p 8080 -h /tmp/www &
+          server_pid=$!
+          sleep 15
+          kill "$server_pid"
+          wait "$server_pid" || true
+      ports:
+        - name: http
+          port: 8080

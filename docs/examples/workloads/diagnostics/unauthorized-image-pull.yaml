@@ -1,0 +1,7 @@
+# Deliberately references a nonexistent Tenant registry image to exercise image-pull diagnostics.
+# Replace tenant-a with the Tenant submitting this workload.
+spec:
+  components:
+    - name: pull-check
+      mode: job
+      image: registry.dphi.space/tenant-a/does-not-exist:not-found

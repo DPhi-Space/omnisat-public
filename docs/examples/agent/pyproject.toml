@@ -1,0 +1,13 @@
+[project]
+name = "omnicloud-tool-agent-example"
+version = "0.1.0"
+description = "Read-only tool-calling agent over synthetic spacecraft observations"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "chromadb>=1.5.9",
+    "openai>=3.0.0",
+    "pandas>=3.0.5",
+    "psycopg2-binary>=2.9.12",
+    "sqlalchemy>=2.0.51",
+]

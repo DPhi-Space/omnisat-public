@@ -1,0 +1,79 @@
+---
+# Capacity test: five concurrent AI requests. Run only with platform approval.
+spec:
+  components:
+    - name: vllm-chat-01
+      mode: job
+      image: curlimages/curl:8.12.1
+      command: ["sh", "-ec"]
+      args:
+        - |
+          delay_seconds="$(( $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 5 + 1 ))"
+          printf 'component=vllm-chat-01 phase=delay seconds=%s\n' "$delay_seconds" >&2
+          sleep "$delay_seconds"
+          token="$({ curl -fsS -X POST --connect-timeout 10 --max-time 20 --data-urlencode 'grant_type=client_credentials' --data-urlencode "client_id=$OMNISAT_CLIENT_ID" --data-urlencode "client_secret=$OMNISAT_CLIENT_SECRET" "$OMNISAT_TOKEN_URL"; })"
+          token="$(printf '%s' "$token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
+          test -n "$token"
+          printf '%s\n' 'component=vllm-chat-01 phase=chat-request' >&2
+          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-0.5b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
+          printf '\n'
+    - name: vllm-chat-02
+      mode: job
+      image: curlimages/curl:8.12.1
+      command: ["sh", "-ec"]
+      args:
+        - |
+          delay_seconds="$(( $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 5 + 1 ))"
+          printf 'component=vllm-chat-02 phase=delay seconds=%s\n' "$delay_seconds" >&2
+          sleep "$delay_seconds"
+          token="$({ curl -fsS -X POST --connect-timeout 10 --max-time 20 --data-urlencode 'grant_type=client_credentials' --data-urlencode "client_id=$OMNISAT_CLIENT_ID" --data-urlencode "client_secret=$OMNISAT_CLIENT_SECRET" "$OMNISAT_TOKEN_URL"; })"
+          token="$(printf '%s' "$token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
+          test -n "$token"
+          printf '%s\n' 'component=vllm-chat-02 phase=chat-request' >&2
+          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-0.5b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
+          printf '\n'
+    - name: vllm-chat-03
+      mode: job
+      image: curlimages/curl:8.12.1
+      command: ["sh", "-ec"]
+      args:
+        - |
+          delay_seconds="$(( $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 5 + 1 ))"
+          printf 'component=vllm-chat-03 phase=delay seconds=%s\n' "$delay_seconds" >&2
+          sleep "$delay_seconds"
+          token="$({ curl -fsS -X POST --connect-timeout 10 --max-time 20 --data-urlencode 'grant_type=client_credentials' --data-urlencode "client_id=$OMNISAT_CLIENT_ID" --data-urlencode "client_secret=$OMNISAT_CLIENT_SECRET" "$OMNISAT_TOKEN_URL"; })"
+          token="$(printf '%s' "$token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
+          test -n "$token"
+          printf '%s\n' 'component=vllm-chat-03 phase=chat-request' >&2
+          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-0.5b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
+          printf '\n'
+    - name: vllm-chat-04
+      mode: job
+      image: curlimages/curl:8.12.1
+      command: ["sh", "-ec"]
+      args:
+        - |
+          delay_seconds="$(( $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 5 + 1 ))"
+          printf 'component=vllm-chat-04 phase=delay seconds=%s\n' "$delay_seconds" >&2
+          sleep "$delay_seconds"
+          token="$({ curl -fsS -X POST --connect-timeout 10 --max-time 20 --data-urlencode 'grant_type=client_credentials' --data-urlencode "client_id=$OMNISAT_CLIENT_ID" --data-urlencode "client_secret=$OMNISAT_CLIENT_SECRET" "$OMNISAT_TOKEN_URL"; })"
+          token="$(printf '%s' "$token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
+          test -n "$token"
+          printf '%s\n' 'component=vllm-chat-04 phase=chat-request' >&2
+          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-0.5b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
+          printf '\n'
+    - name: vllm-chat-05
+      mode: job
+      image: curlimages/curl:8.12.1
+      command: ["sh", "-ec"]
+      args:
+        - |
+          delay_seconds="$(( $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 5 + 1 ))"
+          printf 'component=vllm-chat-05 phase=delay seconds=%s\n' "$delay_seconds" >&2
+          sleep "$delay_seconds"
+          token="$({ curl -fsS -X POST --connect-timeout 10 --max-time 20 --data-urlencode 'grant_type=client_credentials' --data-urlencode "client_id=$OMNISAT_CLIENT_ID" --data-urlencode "client_secret=$OMNISAT_CLIENT_SECRET" "$OMNISAT_TOKEN_URL"; })"
+          token="$(printf '%s' "$token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
+          test -n "$token"
+          printf '%s\n' 'component=vllm-chat-05 phase=chat-request' >&2
+          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-0.5b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
+          printf '\n'
