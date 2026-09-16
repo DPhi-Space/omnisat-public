@@ -1,0 +1,10 @@
+volume: default
+dockerfilePath: examples/image-builds/offline-cache/Dockerfile
+contextPath: examples/image-builds/offline-cache
+image:
+  repository: examples/offline-cache
+  tag: v1
+buildArgs:
+  # Replace this with the approved HTTPS package-index URL supplied by the operator.
+  DEVPI_SIMPLE_URL: https://packages.example.invalid/simple/
+  PYTHON_PACKAGE: six==1.17.0

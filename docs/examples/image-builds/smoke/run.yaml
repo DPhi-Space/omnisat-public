@@ -1,0 +1,12 @@
+spec:
+  components:
+    - name: built-image-smoke
+      mode: job
+      # Replace tenant-a with your Tenant ID.
+      image: registry.dphi.space/tenant-a/examples/smoke:v1
+      command: ["/bin/sh", "-ec"]
+      args:
+        - |
+          test -f /workspace/cc-ping
+          python3 --version
+          echo "built image smoke passed"

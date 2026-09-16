@@ -1,0 +1,87 @@
+# Single-tenant experimental check of AI inference and read-only camera status.
+spec:
+  components:
+    - name: vllm-client
+      mode: job
+      image: curlimages/curl:8.12.1
+      command: ["sh", "-ec"]
+      args:
+        - |
+          printf '%s\n' 'phase=token-fetch' >&2
+          token="$({
+            curl -fsS \
+              -X POST \
+              --connect-timeout 10 \
+              --max-time 20 \
+              --data-urlencode 'grant_type=client_credentials' \
+              --data-urlencode "client_id=$OMNISAT_CLIENT_ID" \
+              --data-urlencode "client_secret=$OMNISAT_CLIENT_SECRET" \
+              "$OMNISAT_TOKEN_URL"
+          })"
+          token="$(printf '%s' "$token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
+          test -n "$token"
+          printf '%s\n' 'phase=token-fetch-complete' >&2
+
+          printf '%s\n' 'phase=chat-request' >&2
+          curl -fsS \
+            --connect-timeout 10 \
+            --max-time 300 \
+            -H "Authorization: Bearer $token" \
+            -H 'Content-Type: application/json' \
+            -d '{
+              "model": "qwen2.5-0.5b-instruct",
+              "messages": [
+                {"role": "user", "content": "Reply with exactly: vLLM is reachable"}
+              ],
+              "max_tokens": 32,
+              "temperature": 0
+            }' \
+            'https://api.dphi.space/vllm/v1/chat/completions'
+          printf '\n'
+
+    - name: camera-client
+      mode: job
+      image: python:3.12-alpine
+      command: ["python", "-c"]
+      args:
+        - |
+          import json
+          import os
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          CAMERA_API = "https://api.dphi.space/camera/api/v1"
+
+
+          def request_json(url, *, method="GET", body=None, headers=None):
+              request = Request(
+                  url,
+                  data=None if body is None else json.dumps(body).encode(),
+                  headers={"Content-Type": "application/json", **(headers or {})},
+                  method=method,
+              )
+              with urlopen(request, timeout=30) as response:
+                  return json.load(response)
+
+
+          token_request = Request(
+              os.environ["OMNISAT_TOKEN_URL"],
+              data=urlencode(
+                  {
+                      "grant_type": "client_credentials",
+                      "client_id": os.environ["OMNISAT_CLIENT_ID"],
+                      "client_secret": os.environ["OMNISAT_CLIENT_SECRET"],
+                  }
+              ).encode(),
+              method="POST",
+          )
+          with urlopen(token_request, timeout=30) as response:
+              token = json.load(response)["access_token"]
+
+          auth = {"Authorization": f"Bearer {token}"}
+
+          status = request_json(
+              f"{CAMERA_API}/status",
+              headers=auth,
+          )
+          print("camera status:", status)

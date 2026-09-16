@@ -1,0 +1,104 @@
+# Capacity test: four concurrent one-GPU jobs. Run only with platform approval.
+# Each job verifies that its assigned CUDA device can execute a tensor operation.
+spec:
+  components:
+    - name: gpu-check-1
+      mode: job
+      image: registry.dphi.space/base/pytorch:25.08-py3
+      gpuRequest: 1
+      command: ["python", "-c"]
+      args:
+        - |
+          import sys
+          import torch
+
+          requested_gpu_count = 1
+          print("torch:", torch.__version__)
+          print("cuda available:", torch.cuda.is_available())
+          print("cuda version:", torch.version.cuda)
+          print("device count:", torch.cuda.device_count())
+          if not torch.cuda.is_available() or torch.cuda.device_count() != requested_gpu_count:
+              print(
+                  f"GPU verification failed: expected {requested_gpu_count} device(s)",
+                  file=sys.stderr,
+              )
+              raise SystemExit(1)
+          print("device 0:", torch.cuda.get_device_name(0))
+          tensor = torch.ones((2, 2), device="cuda")
+          print("CUDA tensor:", tensor)
+          print("GPU verification passed")
+    - name: gpu-check-2
+      mode: job
+      image: registry.dphi.space/base/pytorch:25.08-py3
+      gpuRequest: 1
+      command: ["python", "-c"]
+      args:
+        - |
+          import sys
+          import torch
+
+          requested_gpu_count = 1
+          print("torch:", torch.__version__)
+          print("cuda available:", torch.cuda.is_available())
+          print("cuda version:", torch.version.cuda)
+          print("device count:", torch.cuda.device_count())
+          if not torch.cuda.is_available() or torch.cuda.device_count() != requested_gpu_count:
+              print(
+                  f"GPU verification failed: expected {requested_gpu_count} device(s)",
+                  file=sys.stderr,
+              )
+              raise SystemExit(1)
+          print("device 0:", torch.cuda.get_device_name(0))
+          tensor = torch.ones((2, 2), device="cuda")
+          print("CUDA tensor:", tensor)
+          print("GPU verification passed")
+    - name: gpu-check-3
+      mode: job
+      image: registry.dphi.space/base/pytorch:25.08-py3
+      gpuRequest: 1
+      command: ["python", "-c"]
+      args:
+        - |
+          import sys
+          import torch
+
+          requested_gpu_count = 1
+          print("torch:", torch.__version__)
+          print("cuda available:", torch.cuda.is_available())
+          print("cuda version:", torch.version.cuda)
+          print("device count:", torch.cuda.device_count())
+          if not torch.cuda.is_available() or torch.cuda.device_count() != requested_gpu_count:
+              print(
+                  f"GPU verification failed: expected {requested_gpu_count} device(s)",
+                  file=sys.stderr,
+              )
+              raise SystemExit(1)
+          print("device 0:", torch.cuda.get_device_name(0))
+          tensor = torch.ones((2, 2), device="cuda")
+          print("CUDA tensor:", tensor)
+          print("GPU verification passed")
+    - name: gpu-check-4
+      mode: job
+      image: registry.dphi.space/base/pytorch:25.08-py3
+      gpuRequest: 1
+      command: ["python", "-c"]
+      args:
+        - |
+          import sys
+          import torch
+
+          requested_gpu_count = 1
+          print("torch:", torch.__version__)
+          print("cuda available:", torch.cuda.is_available())
+          print("cuda version:", torch.version.cuda)
+          print("device count:", torch.cuda.device_count())
+          if not torch.cuda.is_available() or torch.cuda.device_count() != requested_gpu_count:
+              print(
+                  f"GPU verification failed: expected {requested_gpu_count} device(s)",
+                  file=sys.stderr,
+              )
+              raise SystemExit(1)
+          print("device 0:", torch.cuda.get_device_name(0))
+          tensor = torch.ones((2, 2), device="cuda")
+          print("CUDA tensor:", tensor)
+          print("GPU verification passed")

@@ -1,0 +1,14 @@
+# Emits 1,200 ordered records for testing run-log limits and cursor pagination.
+spec:
+  components:
+    - name: log-generator
+      mode: job
+      image: busybox:1.36
+      command:
+        - sh
+        - -c
+        - |
+          for index in $(seq 1 1200); do
+            printf 'pagination record %04d\n' "$index"
+            sleep 0.01
+          done

@@ -1,0 +1,111 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ${DB_USER:-agent}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:-agent}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
+  model-init:
+    image: ${VLLM_IMAGE:-docker.io/vllm/vllm-openai@sha256:2cc49b81319f7a66a33dd8bd63a7bfddae079122b33ce51989b6828a1f038c37}
+    entrypoint: ["python", "/workspace/scripts/ensure_models.py"]
+    command:
+      - ${VLLM_AGENT_MODEL:-Qwen/Qwen3.5-9B}
+      - ${VLLM_EMBEDDING_MODEL:-nomic-ai/nomic-embed-text-v2-moe}
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - huggingface-cache:/root/.cache/huggingface
+      - ./scripts:/workspace/scripts:ro
+    restart: "no"
+
+  vllm-agent:
+    image: ${VLLM_IMAGE:-docker.io/vllm/vllm-openai@sha256:2cc49b81319f7a66a33dd8bd63a7bfddae079122b33ce51989b6828a1f038c37}
+    depends_on:
+      model-init:
+        condition: service_completed_successfully
+    command:
+      - --model
+      - ${VLLM_AGENT_MODEL:-Qwen/Qwen3.5-9B}
+      - --served-model-name
+      - ${VLLM_AGENT_MODEL:-Qwen/Qwen3.5-9B}
+      - --api-key
+      - ${VLLM_API_KEY:?Set VLLM_API_KEY in .env}
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - ${VLLM_TOOL_CALL_PARSER:-qwen3_xml}
+      - --max-model-len
+      - ${VLLM_MAX_MODEL_LEN:-8192}
+      - --gpu-memory-utilization
+      - ${VLLM_AGENT_GPU_MEMORY_UTILIZATION:-0.80}
+    ports:
+      - "127.0.0.1:8008:8000"
+    volumes:
+      - huggingface-cache:/root/.cache/huggingface
+    gpus: all
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json, os, urllib.request;
+           req=urllib.request.Request('http://localhost:8000/v1/models', headers={'Authorization': 'Bearer ' + os.environ['VLLM_API_KEY']});
+          models=json.load(urllib.request.urlopen(req));
+          assert os.environ.get('VLLM_AGENT_MODEL', 'Qwen/Qwen3.5-9B') in {item['id'] for item in models['data']}
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      VLLM_API_KEY: ${VLLM_API_KEY:?Set VLLM_API_KEY in .env}
+      VLLM_AGENT_MODEL: ${VLLM_AGENT_MODEL:-Qwen/Qwen3.5-9B}
+
+  vllm-embedding:
+    image: ${VLLM_IMAGE:-docker.io/vllm/vllm-openai@sha256:2cc49b81319f7a66a33dd8bd63a7bfddae079122b33ce51989b6828a1f038c37}
+    depends_on:
+      model-init:
+        condition: service_completed_successfully
+    command:
+      - --model
+      - ${VLLM_EMBEDDING_MODEL:-nomic-ai/nomic-embed-text-v2-moe}
+      - --served-model-name
+      - ${VLLM_EMBEDDING_MODEL:-nomic-ai/nomic-embed-text-v2-moe}
+      - --api-key
+      - ${VLLM_API_KEY:?Set VLLM_API_KEY in .env}
+      - --runner
+      - pooling
+      - --gpu-memory-utilization
+      - ${VLLM_EMBEDDING_GPU_MEMORY_UTILIZATION:-0.10}
+    ports:
+      - "127.0.0.1:8009:8000"
+    volumes:
+      - huggingface-cache:/root/.cache/huggingface
+    gpus: all
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json, os, urllib.request;
+           req=urllib.request.Request('http://localhost:8000/v1/models', headers={'Authorization': 'Bearer ' + os.environ['VLLM_API_KEY']});
+          models=json.load(urllib.request.urlopen(req));
+          assert os.environ.get('VLLM_EMBEDDING_MODEL', 'nomic-ai/nomic-embed-text-v2-moe') in {item['id'] for item in models['data']}
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      VLLM_API_KEY: ${VLLM_API_KEY:?Set VLLM_API_KEY in .env}
+      VLLM_EMBEDDING_MODEL: ${VLLM_EMBEDDING_MODEL:-nomic-ai/nomic-embed-text-v2-moe}
+
+volumes:
+  db-data:
+  huggingface-cache:

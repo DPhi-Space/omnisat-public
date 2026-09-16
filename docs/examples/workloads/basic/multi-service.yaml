@@ -1,0 +1,154 @@
+# Two request-response services and three finite workers sharing the tenant /data PVC.
+# Jobs retry because the controller does not impose component startup ordering.
+spec:
+  components:
+    - name: random-alpha
+      mode: service
+      image: python:3.12-alpine
+      command: ["python", "-c"]
+      args:
+        - |
+          import json
+          import secrets
+          from datetime import UTC, datetime
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+
+          SERVICE = "random-alpha"
+
+          class Handler(BaseHTTPRequestHandler):
+              def respond(self):
+                  body = json.dumps({
+                      "service": SERVICE,
+                      "datetime": datetime.now(UTC).isoformat(),
+                      "random": secrets.token_hex(8),
+                  }).encode()
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+
+              do_GET = respond
+
+              def do_POST(self):
+                  length = int(self.headers.get("Content-Length", "0"))
+                  print(f"{SERVICE} received POST: {self.rfile.read(length).decode()}", flush=True)
+                  self.respond()
+
+              def log_message(self, *_):
+                  pass
+
+          HTTPServer(("", 8080), Handler).serve_forever()
+      ports:
+        - name: http
+          port: 8080
+
+    - name: random-beta
+      mode: service
+      image: python:3.12-alpine
+      command: ["python", "-c"]
+      args:
+        - |
+          import json
+          import secrets
+          from datetime import UTC, datetime
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+
+          SERVICE = "random-beta"
+
+          class Handler(BaseHTTPRequestHandler):
+              def respond(self):
+                  body = json.dumps({
+                      "service": SERVICE,
+                      "datetime": datetime.now(UTC).isoformat(),
+                      "random": secrets.token_hex(8),
+                  }).encode()
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+
+              do_GET = respond
+
+              def do_POST(self):
+                  length = int(self.headers.get("Content-Length", "0"))
+                  print(f"{SERVICE} received POST: {self.rfile.read(length).decode()}", flush=True)
+                  self.respond()
+
+              def log_message(self, *_):
+                  pass
+
+          HTTPServer(("", 8080), Handler).serve_forever()
+      ports:
+        - name: http
+          port: 8080
+
+    - name: worker-alpha
+      mode: job
+      image: busybox:1.36
+      command: ["sh", "-c"]
+      args:
+        - |
+          worker=worker-alpha
+          log=/data/$worker.log
+          for service in random-alpha random-beta; do
+            url=http://$service:8080/
+            get_response=
+            for attempt in $(seq 1 30); do
+              get_response="$(wget -qO- "$url")" && break
+              echo "$worker waiting for $service" | tee -a "$log"
+              sleep 2
+            done
+            test -n "$get_response"
+            timestamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "$timestamp $worker GET $service $get_response" | tee -a "$log"
+            post_response="$(wget -qO- --post-data="worker=$worker&at=$timestamp" "$url")"
+            echo "$timestamp $worker POST $service $post_response" | tee -a "$log"
+          done
+
+    - name: worker-beta
+      mode: job
+      image: busybox:1.36
+      command: ["sh", "-c"]
+      args:
+        - |
+          worker=worker-beta
+          log=/data/$worker.log
+          for service in random-alpha random-beta; do
+            url=http://$service:8080/
+            get_response=
+            for attempt in $(seq 1 30); do
+              get_response="$(wget -qO- "$url")" && break
+              echo "$worker waiting for $service" | tee -a "$log"
+              sleep 2
+            done
+            test -n "$get_response"
+            timestamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "$timestamp $worker GET $service $get_response" | tee -a "$log"
+            post_response="$(wget -qO- --post-data="worker=$worker&at=$timestamp" "$url")"
+            echo "$timestamp $worker POST $service $post_response" | tee -a "$log"
+          done
+
+    - name: worker-gamma
+      mode: job
+      image: busybox:1.36
+      command: ["sh", "-c"]
+      args:
+        - |
+          worker=worker-gamma
+          log=/data/$worker.log
+          for service in random-alpha random-beta; do
+            url=http://$service:8080/
+            get_response=
+            for attempt in $(seq 1 30); do
+              get_response="$(wget -qO- "$url")" && break
+              echo "$worker waiting for $service" | tee -a "$log"
+              sleep 2
+            done
+            test -n "$get_response"
+            timestamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "$timestamp $worker GET $service $get_response" | tee -a "$log"
+            post_response="$(wget -qO- --post-data="worker=$worker&at=$timestamp" "$url")"
+            echo "$timestamp $worker POST $service $post_response" | tee -a "$log"
+          done
