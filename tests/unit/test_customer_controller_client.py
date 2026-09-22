@@ -223,10 +223,10 @@ async def test_client_refreshes_once_after_an_unauthorized_response():
 
 
 @pytest.mark.asyncio
-async def test_storage_listing_uses_satellite_gateway_and_validates_depth():
+async def test_storage_listing_uses_downlink_gateway_and_validates_depth():
     async def handler(request: httpx.Request) -> httpx.Response:
         assert request.url == (
-            "https://satellite.example/api/v1/files/datasets"
+            "https://downlink.example/api/v1/files/datasets"
             "?path=mission%2Fimages&depth=2&breadthFirst=true"
         )
         return httpx.Response(200, json={"files": []})
@@ -235,7 +235,7 @@ async def test_storage_listing_uses_satellite_gateway_and_validates_depth():
         client = CustomerControllerClient(
             http_client,
             access_token="tenant-token",
-            satellite_base_url="https://satellite.example",
+            downlink_base_url="https://downlink.example",
         )
         assert await client.list_files("datasets", path="mission/images", depth=2) == {
             "files": []
@@ -256,14 +256,14 @@ async def test_storage_listing_defaults_to_breadth_first_and_can_be_depth_first(
         client = CustomerControllerClient(
             http_client,
             access_token="tenant-token",
-            satellite_base_url="https://satellite.example",
+            downlink_base_url="https://downlink.example",
         )
         await client.list_files("default")
         await client.list_files("default", breadth_first=False)
 
     assert [str(request.url) for request in requests] == [
-        "https://satellite.example/api/v1/files/default?depth=3&breadthFirst=true",
-        "https://satellite.example/api/v1/files/default?depth=3&breadthFirst=false",
+        "https://downlink.example/api/v1/files/default?depth=3&breadthFirst=true",
+        "https://downlink.example/api/v1/files/default?depth=3&breadthFirst=false",
     ]
 
 
@@ -286,7 +286,7 @@ async def test_storage_transfers_are_relative_and_downlinks_are_atomic(tmp_path:
         client = CustomerControllerClient(
             http_client,
             access_token="tenant-token",
-            satellite_base_url="https://satellite.example",
+            downlink_base_url="https://downlink.example",
         )
         upload = await client.uplink_file("default", source, "data/input.bin")
         download = await client.downlink_file("default", "data/output.bin", destination)
@@ -319,10 +319,9 @@ async def test_storage_paths_with_harmless_dot_segments_are_normalized(
         await CustomerControllerClient(
             http_client,
             access_token="tenant-token",
-            satellite_base_url="https://satellite.example",
+            downlink_base_url="https://downlink.example",
         ).uplink_file("default", source, remote_path)
 
     assert (
-        str(seen[0])
-        == f"https://satellite.example/api/v1/files/default/{expected_path}"
+        str(seen[0]) == f"https://downlink.example/api/v1/files/default/{expected_path}"
     )
