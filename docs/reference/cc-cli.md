@@ -92,6 +92,6 @@ Observed Run and Build IDs are stored for completion in
 scoped by Tenant ID and contains identifiers only.
 
 Default URLs can be overridden for approved development environments with
-`CUSTOMER_CONTROLLER_URL`, `SATELLITE_MANAGER_URL`, `VLLM_BASE_URL`,
+`CUSTOMER_CONTROLLER_URL`, `DOWNLINK_SERVICE_URL`, `VLLM_BASE_URL`,
 `KEYCLOAK_URL`, and related authentication variables. Normal pilot users should
 use the supplied defaults.
