@@ -1,8 +1,10 @@
 import asyncio
+import io
 from types import SimpleNamespace
 
 import httpx
 import pytest
+from rich.console import Console
 
 from omnicloud_cli import command_line
 
@@ -26,6 +28,157 @@ def test_customer_cli_command_grammar_and_aliases():
     assert parser.parse_args(["ai", "chat", "hello"]).ai_command == "chat"
     with pytest.raises(SystemExit):
         parser.parse_args(["tenant", "list"])
+
+
+def test_billing_command_grammar_help_and_completion():
+    parser = command_line._command_parser()
+    assert (
+        parser.parse_args(["billing", "control", "get"]).billing_resource == "control"
+    )
+    assert parser.parse_args(["billing", "plan", "get"]).billing_action == "get"
+    assert (
+        parser.parse_args(["billing", "usage", "current"]).billing_action == "current"
+    )
+    listing = parser.parse_args(
+        ["billing", "statement", "list", "--limit", "10", "--cursor", "next"]
+    )
+    assert (listing.limit, listing.cursor) == (10, "next")
+    assert (
+        parser.parse_args(["billing", "statement", "get", "s-1"]).statement_id == "s-1"
+    )
+    with pytest.raises(SystemExit):
+        parser.parse_args(["billing", "plan", "get", "tenant-b"])
+    with pytest.raises(SystemExit):
+        parser.parse_args(["billing", "statement", "list", "--limit", "101"])
+    assert command_line._interactive_help_arguments(
+        ["billing", "statement", "get"]
+    ) == [
+        "billing",
+        "statement",
+        "get",
+        "--help",
+    ]
+    assert command_line._interactive_help_arguments(["billing", "plan"]) == [
+        "billing",
+        "plan",
+        "--help",
+    ]
+    assert command_line._interactive_help_arguments(["billing", "plan", "get"]) is None
+    assert command_line._interactive_help_arguments(
+        ["billing", "plan", "get", "help"]
+    ) == ["billing", "plan", "get", "--help"]
+    assert command_line._completion_candidates("billing ", "", set()) == [
+        "control",
+        "plan",
+        "usage",
+        "statement",
+    ]
+    assert command_line._completion_candidates("billing statement ", "", set()) == [
+        "list",
+        "get",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_billing_commands_dispatch_without_a_tenant_argument():
+    class Billing:
+        async def get_control(self):
+            return {"kind": "control"}
+
+        async def get_plan(self):
+            return {"kind": "plan"}
+
+        async def get_current_usage(self):
+            return {"kind": "usage"}
+
+        async def list_statements(self, *, limit, cursor):
+            return {"kind": "list", "limit": limit, "cursor": cursor}
+
+        async def get_statement(self, statement_id):
+            return {"kind": "detail", "id": statement_id}
+
+    billing = Billing()
+    parser = command_line._command_parser()
+    cases = (
+        (["billing", "control", "get"], {"kind": "control"}),
+        (["billing", "plan", "get"], {"kind": "plan"}),
+        (["billing", "usage", "current"], {"kind": "usage"}),
+        (
+            ["billing", "statement", "list", "--limit", "2", "--cursor", "next"],
+            {"kind": "list", "limit": 2, "cursor": "next"},
+        ),
+        (["billing", "statement", "get", "s-1"], {"kind": "detail", "id": "s-1"}),
+    )
+    for words, expected in cases:
+        assert (
+            await command_line._execute(
+                object(), parser.parse_args(words), billing_client=billing
+            )
+            == expected
+        )
+
+
+def test_billing_rich_and_json_output_preserve_decimal_strings(monkeypatch):
+    output = io.StringIO()
+    monkeypatch.setattr(
+        command_line, "console", Console(file=output, force_terminal=False)
+    )
+    args = command_line._command_parser().parse_args(["billing", "usage", "current"])
+    result = {"meters": [{"charge": "0.000000000000000001"}]}
+
+    command_line._render_billing(result, args, as_json=False)
+    assert "Billing Manager" in output.getvalue()
+    assert "0.000000000000000001" in output.getvalue()
+    output.seek(0)
+    output.truncate()
+    command_line._render_billing(result, args, as_json=True)
+    assert '"0.000000000000000001"' in output.getvalue()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("billing control get", "control-data"),
+        ("billing plan get", "plan-data"),
+        ("billing usage current", "usage-data"),
+        ("billing statement list", "statement-list-data"),
+        ("billing statement get statement-1", "statement-data"),
+    ],
+)
+async def test_interactive_billing_command_fetches_data(
+    monkeypatch, capsys, line: str, expected: str
+):
+    output = io.StringIO()
+    monkeypatch.setattr(
+        command_line, "console", Console(file=output, force_terminal=False)
+    )
+    commands = iter((line, "quit"))
+    monkeypatch.setattr("builtins.input", lambda _: next(commands))
+    monkeypatch.setattr(command_line.readline, "parse_and_bind", lambda _: None)
+    monkeypatch.setattr(command_line.readline, "set_completer", lambda _: None)
+
+    class Billing:
+        async def get_control(self):
+            return {"value": "control-data"}
+
+        async def get_plan(self):
+            return {"value": "plan-data"}
+
+        async def get_current_usage(self):
+            return {"value": "usage-data"}
+
+        async def list_statements(self, *, limit, cursor):
+            return {"value": "statement-list-data"}
+
+        async def get_statement(self, statement_id):
+            assert statement_id == "statement-1"
+            return {"value": "statement-data"}
+
+    await command_line._prompt(object(), billing_client=Billing())
+
+    assert expected in output.getvalue()
+    assert "usage: cc-cli" not in capsys.readouterr().out
 
 
 @pytest.mark.asyncio
@@ -61,10 +214,15 @@ async def test_cli_session_uses_public_gateway_defaults(monkeypatch):
     monkeypatch.setattr(command_line.httpx, "AsyncClient", HttpClient)
     monkeypatch.setattr(command_line, "KeycloakAuthenticator", Authenticator)
 
-    async with command_line._session("alice", "tenant-a") as client:
+    async with command_line._session("alice", "tenant-a") as (client, billing):
         assert client._access_token == "token"
+        assert billing._access_token == "token"
 
-    assert clients == ["https://api.dphi.space/customer-controller/", None]
+    assert clients == [
+        "https://api.dphi.space/customer-controller/",
+        "https://api.dphi.space/billing-manager/",
+        None,
+    ]
 
 
 def test_storage_and_lifecycle_commands_parse_customer_inputs():
