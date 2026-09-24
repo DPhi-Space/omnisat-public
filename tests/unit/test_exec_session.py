@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import os
@@ -6,6 +7,7 @@ import ssl
 from types import SimpleNamespace
 
 import pytest
+from websockets.asyncio.client import ClientConnection
 from websockets.asyncio.server import serve
 
 from omnicloud_cli import command_line, exec_session
@@ -187,6 +189,68 @@ async def test_close_codes_report_reason_and_session_id(
     assert expected in error
     assert "(session s-1)" in error
     assert len(error.strip().splitlines()) == 1
+    assert_restored(fake_termios, fake_tty, stdin.fileno())
+
+
+@pytest.fixture
+def slow_client_send(monkeypatch):
+    original = ClientConnection.send
+
+    async def send(self, message, *args, **kwargs):
+        await asyncio.sleep(0.1)
+        return await original(self, message, *args, **kwargs)
+
+    monkeypatch.setattr(ClientConnection, "send", send)
+
+
+async def test_exit_code_wins_when_server_closes_before_reading(
+    terminal, capsys, slow_client_send
+):
+    stdin, stdout, _, fake_termios, fake_tty = terminal
+
+    async def handler(websocket):
+        await websocket.send(json.dumps({"type": "session", "id": "s-1"}))
+        await websocket.send(b"done\r\n")
+        await websocket.send(json.dumps({"type": "exit", "code": 5}))
+
+    assert await run_against(handler, stdin, stdout) == 5
+    assert stdout.buffer.getvalue() == b"done\r\n"
+    assert capsys.readouterr().err == ""
+    assert_restored(fake_termios, fake_tty, stdin.fileno())
+
+
+async def test_close_reason_reported_when_server_closes_before_reading(
+    terminal, capsys, slow_client_send
+):
+    stdin, stdout, _, fake_termios, fake_tty = terminal
+
+    async def handler(websocket):
+        await websocket.send(json.dumps({"type": "session", "id": "s-1"}))
+        await websocket.close(4001, "executable not found")
+
+    assert await run_against(handler, stdin, stdout) == 1
+    error = capsys.readouterr().err.strip().splitlines()
+    assert error == [
+        "Exec session ended: the command could not be started: "
+        "executable not found (session s-1)"
+    ]
+    assert_restored(fake_termios, fake_tty, stdin.fileno())
+
+
+async def test_unexpected_stdin_errors_surface(terminal, monkeypatch):
+    stdin, stdout, write_fd, fake_termios, fake_tty = terminal
+    os.write(write_fd, b"x")
+
+    def broken_read(_fd, _size):
+        raise OSError("stdin broken")
+
+    monkeypatch.setattr(exec_session.os, "read", broken_read)
+
+    async def handler(websocket):
+        await websocket.wait_closed()
+
+    with pytest.raises(OSError, match="stdin broken"):
+        await run_against(handler, stdin, stdout)
     assert_restored(fake_termios, fake_tty, stdin.fileno())
 
 

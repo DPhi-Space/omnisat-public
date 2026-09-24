@@ -88,13 +88,19 @@ async def run_exec(
 
     assert termios is not None and tty is not None
     fd = stdin.fileno()
+    loop = asyncio.get_running_loop()
+    terminated = asyncio.Event()
     async with websocket:
         saved_attributes = termios.tcgetattr(fd)
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            loop.add_signal_handler(signum, terminated.set)
         try:
             tty.setraw(fd)
-            exit_code, message = await _relay(websocket, fd, stdout)
+            exit_code, message = await _relay(websocket, fd, stdout, terminated)
         finally:
             termios.tcsetattr(fd, termios.TCSADRAIN, saved_attributes)
+            for signum in (signal.SIGTERM, signal.SIGHUP):
+                loop.remove_signal_handler(signum)
     if message is not None:
         print(message, file=sys.stderr)
     return exit_code
@@ -111,31 +117,37 @@ def _detail(body: bytes | bytearray | None) -> str:
 
 
 async def _relay(
-    websocket: ClientConnection, fd: int, stdout: TextIO
+    websocket: ClientConnection, fd: int, stdout: TextIO, terminated: asyncio.Event
 ) -> tuple[int, str | None]:
     loop = asyncio.get_running_loop()
     resized = asyncio.Event()
-    terminated = asyncio.Event()
     session: dict[str, str] = {}
-    await _send_resize(websocket, stdout)
-    tasks = [
-        asyncio.create_task(_pump_stdin(websocket, fd)),
-        asyncio.create_task(_pump_resize(websocket, stdout, resized)),
-    ]
+    # A failed send means the server closed; the receiver still drains any
+    # buffered frames (including an exit frame) before reporting the close.
+    tasks = set()
+    if await _send_resize(websocket, stdout):
+        tasks |= {
+            asyncio.create_task(_pump_stdin(websocket, fd)),
+            asyncio.create_task(_pump_resize(websocket, stdout, resized)),
+        }
     receiver = asyncio.create_task(_receive(websocket, stdout, session))
     stopper = asyncio.create_task(terminated.wait())
-    tasks += [receiver, stopper]
+    tasks |= {receiver, stopper}
     loop.add_signal_handler(signal.SIGWINCH, resized.set)
-    for signum in (signal.SIGTERM, signal.SIGHUP):
-        loop.add_signal_handler(signum, terminated.set)
     try:
-        await asyncio.wait({receiver, stopper}, return_when=asyncio.FIRST_COMPLETED)
-        if receiver.done():
-            return receiver.result()
-        return 1, _with_session("Exec session terminated by signal", session)
+        pending = set(tasks)
+        while True:
+            done, pending = await asyncio.wait(
+                pending, return_when=asyncio.FIRST_COMPLETED
+            )
+            for task in done:
+                task.result()
+            if receiver in done:
+                return receiver.result()
+            if stopper in done:
+                return 1, _with_session("Exec session terminated by signal", session)
     finally:
-        for signum in (signal.SIGWINCH, signal.SIGTERM, signal.SIGHUP):
-            loop.remove_signal_handler(signum)
+        loop.remove_signal_handler(signal.SIGWINCH)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -188,9 +200,8 @@ async def _pump_stdin(websocket: ClientConnection, fd: int) -> None:
         finally:
             loop.remove_reader(fd)
         data = os.read(fd, _MAX_STDIN_FRAME)
-        if not data:
+        if not data or not await _send(websocket, data):
             return
-        await websocket.send(data)
 
 
 async def _pump_resize(
@@ -199,17 +210,27 @@ async def _pump_resize(
     while True:
         await resized.wait()
         resized.clear()
-        await _send_resize(websocket, stdout)
+        if not await _send_resize(websocket, stdout):
+            return
 
 
-async def _send_resize(websocket: ClientConnection, stdout: TextIO) -> None:
+async def _send(websocket: ClientConnection, message: str | bytes) -> bool:
+    try:
+        await websocket.send(message)
+    except ConnectionClosed:
+        return False
+    return True
+
+
+async def _send_resize(websocket: ClientConnection, stdout: TextIO) -> bool:
     size = os.get_terminal_size(stdout.fileno())
-    await websocket.send(
+    return await _send(
+        websocket,
         json.dumps(
             {
                 "type": "resize",
                 "cols": max(1, min(size.columns, _MAX_TERMINAL_SIZE)),
                 "rows": max(1, min(size.lines, _MAX_TERMINAL_SIZE)),
             }
-        )
+        ),
     )
