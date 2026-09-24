@@ -22,7 +22,7 @@ use and should be reserved for intentional local development.
 | Resource | Alias | Actions |
 | --- | --- | --- |
 | `workload` | `wl` | `list`, `get`, `create`, `update`, `start` |
-| `run` | `r` | `list`, `history`, `create`, `get`, `logs`, `cancel`, `wait` |
+| `run` | `r` | `list`, `history`, `create`, `get`, `logs`, `exec`, `cancel`, `wait` |
 | `build` | `b` | `create`, `list`, `history`, `get`, `logs`, `cancel`, `wait` |
 | `image` | `i` | `list` |
 | `storage` | `s` | `list`, `files`, `uplink`, `downlink` |
@@ -87,6 +87,25 @@ commands are available in the client ahead of their server routes; until those
 routes are deployed, they return a server error. Billing Plan and usage reads
 require Billing Reader access, which may also be unavailable until the platform
 assigns that capability.
+
+## Interactive terminal
+
+`run exec` opens an interactive terminal in a running component:
+
+```bash
+cc-cli USERNAME TENANT run exec RUN-ID
+cc-cli USERNAME TENANT run exec RUN-ID --component NAME -- /bin/bash
+```
+
+`--component` is required when the Run has more than one component. The command
+after `--` defaults to `/bin/sh`. Your Tenant must have been granted terminal
+access.
+
+Run it directly from a terminal: it is not available in the interactive shell,
+requires a terminal on stdin and stdout, and is not supported on Windows (use
+WSL). `cc-cli` exits with the remote command's exit status. If the session ends
+for another reason, such as the maximum session duration, it prints the reason
+and a session ID for support, and exits `1`.
 
 ## Wait behavior
 
