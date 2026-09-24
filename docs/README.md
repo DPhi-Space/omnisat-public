@@ -3,6 +3,10 @@
 This repository contains the customer documentation and `cc-cli` command-line
 client for the OmniCloud controlled pilot.
 
+The client also exposes Tenant Billing Manager reads. See the
+[`cc-cli` reference](reference/cc-cli.md#billing-manager) for commands and
+availability requirements.
+
 OmniSat is DPhi Space's satellite platform. OmniCloud is the application
 platform used to build and run containerized workloads on OmniSat-compatible
 compute. The current pilot runs on the ground-based flatsat, which represents

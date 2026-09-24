@@ -28,12 +28,15 @@ from rich.table import Table
 from rich.text import Text
 from rich.tree import Tree
 
+from omnicloud_cli import exec_session
+from omnicloud_cli.billing_manager import BillingManagerClient
 from omnicloud_cli.customer_controller import CustomerControllerClient
 from omnicloud_cli.keycloak_auth import KeycloakAuthenticator
 
 console = Console()
 _DEFAULT_CONTROLLER_URL = "https://api.dphi.space/customer-controller"
 _DEFAULT_DOWNLINK_URL = "https://api.dphi.space/downlink"
+_DEFAULT_BILLING_MANAGER_URL = "https://api.dphi.space/billing-manager"
 _DEFAULT_VLLM_URL = "https://api.dphi.space/vllm"
 _DEFAULT_KEYCLOAK_URL = "https://keycloak.dphi.space"
 _BOLD = "\033[1m"
@@ -47,6 +50,7 @@ _PLATFORM_SETUP_GUIDANCE = (
 _COMPONENT_COLORS = ("cyan", "magenta", "green", "yellow", "blue", "red")
 _COMMANDS = (
     "ai",
+    "billing",
     "storage",
     "s",
     "workload",
@@ -93,7 +97,20 @@ _COMPONENT_PHASES = (
 )
 _TERMINAL_PHASES = frozenset({"Succeeded", "Failed", "Canceled"})
 _RESOURCES = frozenset(
-    {"ai", "storage", "s", "workload", "wl", "run", "r", "build", "b", "image", "i"}
+    {
+        "ai",
+        "billing",
+        "storage",
+        "s",
+        "workload",
+        "wl",
+        "run",
+        "r",
+        "build",
+        "b",
+        "image",
+        "i",
+    }
 )
 _ACTIONS_REQUIRING_ARGUMENTS = frozenset(
     {
@@ -104,6 +121,7 @@ _ACTIONS_REQUIRING_ARGUMENTS = frozenset(
         ("run", "create"),
         ("run", "get"),
         ("run", "logs"),
+        ("run", "exec"),
         ("run", "cancel"),
         ("run", "wait"),
         ("build", "create"),
@@ -119,7 +137,7 @@ _ACTIONS_REQUIRING_ARGUMENTS |= {
     for action in ("get", "create", "update", "start")
 }
 _ACTIONS_REQUIRING_ARGUMENTS |= {
-    ("r", action) for action in ("create", "get", "logs", "cancel", "wait")
+    ("r", action) for action in ("create", "get", "logs", "exec", "cancel", "wait")
 }
 _ACTIONS_REQUIRING_ARGUMENTS |= {
     ("b", action) for action in ("create", "get", "logs", "cancel", "wait")
@@ -220,6 +238,13 @@ def _positive_float(value: str) -> float:
 
 
 def _interactive_help_arguments(words: list[str]) -> list[str] | None:
+    if words[:1] == ["billing"]:
+        if 2 <= len(words) <= 4 and words[-1] == "help":
+            return [*words[:-1], "--help"]
+        if len(words) == 2 and words[1] in {"control", "plan", "usage", "statement"}:
+            return [*words, "--help"]
+        if words == ["billing", "statement", "get"]:
+            return [*words, "--help"]
     if len(words) == 1 and words[0] in _RESOURCES:
         return [words[0], "--help"]
     if len(words) == 2 and words[0] in _RESOURCES:
@@ -521,6 +546,25 @@ def _add_command_parsers(
     run_logs.add_argument(
         "--cursor", metavar="CURSOR", help="Opaque cursor from the previous page"
     )
+    run_exec = run_actions.add_parser(
+        "exec", help="Open an interactive terminal in a Workload Run component"
+    )
+    run_exec.set_defaults(command="exec")
+    run_id = run_exec.add_argument(
+        "run_id", metavar="RUN-ID", help="Run to open a terminal in"
+    )
+    run_id.completer = _cached_id_completer("run")
+    run_exec.add_argument(
+        "--component",
+        metavar="NAME",
+        help="Component to open a terminal in; required when the Run has several",
+    )
+    run_exec.add_argument(
+        "exec_command",
+        nargs="*",
+        metavar="COMMAND",
+        help="Command to run after --, for example: -- /bin/bash (default: /bin/sh)",
+    )
     run_cancel = run_actions.add_parser(
         "cancel", help="Request Workload Run cancellation"
     )
@@ -676,12 +720,40 @@ def _add_command_parsers(
         metavar="1..100",
         help="Number of images to return (default: 25)",
     )
+    billing = commands.add_parser("billing", help="Read Billing Manager information")
+    billing_actions = billing.add_subparsers(
+        dest="billing_resource", required=True, metavar="RESOURCE"
+    )
+    billing_leaves = []
+    for resource, action, help_text in (
+        ("control", "get", "Read estimated Usage Control Status"),
+        ("plan", "get", "Read the enrolled Billing Plan"),
+        ("usage", "current", "Read current estimated usage"),
+    ):
+        resource_parser = billing_actions.add_parser(resource, help=help_text)
+        action_parser = resource_parser.add_subparsers(
+            dest="billing_action", required=True, metavar="ACTION"
+        )
+        billing_leaves.append(action_parser.add_parser(action, help=help_text))
+    statements = billing_actions.add_parser("statement", help="Read Usage Statements")
+    statement_actions = statements.add_subparsers(
+        dest="billing_action", required=True, metavar="ACTION"
+    )
+    statement_list = statement_actions.add_parser("list", help="List Usage Statements")
+    statement_list.add_argument(
+        "--limit", type=_bounded_int(1, 100), metavar="1..100", help="Page size"
+    )
+    statement_list.add_argument("--cursor", metavar="CURSOR", help="Next page cursor")
+    statement_get = statement_actions.add_parser("get", help="Read a Usage Statement")
+    statement_get.add_argument("statement_id", metavar="STATEMENT-ID")
+    billing_leaves.extend((statement_list, statement_get))
     leaf_parsers.extend(
         [
             *workload_actions.choices.values(),
             *run_actions.choices.values(),
             *build_actions.choices.values(),
             *image_actions.choices.values(),
+            *billing_leaves,
         ]
     )
     for command_parser in leaf_parsers:
@@ -744,18 +816,29 @@ def _command_parser() -> argparse.ArgumentParser:
 
 
 @asynccontextmanager
-async def _session(username: str, tenant: str, *, insecure: bool = False):
+async def _session(
+    username: str, tenant: str, *, tls_context: ssl.SSLContext | None = None
+):
     password = os.environ.get("KEYCLOAK_PASSWORD") or getpass.getpass("Password: ")
     controller_url = (
         os.environ.get("CUSTOMER_CONTROLLER_URL", _DEFAULT_CONTROLLER_URL).rstrip("/")
         + "/"
     )
+    billing_manager_url = (
+        os.environ.get("BILLING_MANAGER_URL", _DEFAULT_BILLING_MANAGER_URL).rstrip("/")
+        + "/"
+    )
     token_url = _keycloak_token_url()
-    tls_context = _tls_context(insecure)
+    tls_context = tls_context or _tls_context(False)
     async with httpx.AsyncClient(
         base_url=controller_url, verify=tls_context
     ) as controller_http:
-        async with httpx.AsyncClient(verify=tls_context) as keycloak_http:
+        async with (
+            httpx.AsyncClient(
+                base_url=billing_manager_url, verify=tls_context
+            ) as billing_http,
+            httpx.AsyncClient(verify=tls_context) as keycloak_http,
+        ):
             authenticator = KeycloakAuthenticator(
                 keycloak_http, token_url=token_url, tenant_id=tenant
             )
@@ -767,7 +850,7 @@ async def _session(username: str, tenant: str, *, insecure: bool = False):
             async def refresh_access_token() -> str:
                 return (await authenticator.refresh(client_id=client_id)).access_token
 
-            yield CustomerControllerClient(
+            controller = CustomerControllerClient(
                 controller_http,
                 access_token=tokens.access_token,
                 refresh_access_token=refresh_access_token,
@@ -776,6 +859,12 @@ async def _session(username: str, tenant: str, *, insecure: bool = False):
                     "DOWNLINK_SERVICE_URL", _DEFAULT_DOWNLINK_URL
                 ),
             )
+            billing = BillingManagerClient(
+                billing_http,
+                access_token=tokens.access_token,
+                refresh_access_token=refresh_access_token,
+            )
+            yield controller, billing
 
 
 def _check_controller_dns(controller_url: str) -> None:
@@ -791,6 +880,19 @@ def _check_controller_dns(controller_url: str) -> None:
                 "or set CUSTOMER_CONTROLLER_URL only when intentionally targeting another endpoint."
             ) from exc
         raise RuntimeError(f"Cannot resolve OmniCloud host {parsed.hostname}.") from exc
+
+
+def _check_billing_dns(billing_manager_url: str) -> None:
+    parsed = urlparse(billing_manager_url)
+    if parsed.hostname is None:
+        return
+    try:
+        socket.getaddrinfo(parsed.hostname, parsed.port or 443, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise RuntimeError(
+            f"Cannot resolve Billing Manager host {parsed.hostname}. "
+            "Check your network connection or BILLING_MANAGER_URL."
+        ) from exc
 
 
 def _check_keycloak_dns(token_url: str) -> None:
@@ -812,8 +914,23 @@ async def _execute(
     client: CustomerControllerClient,
     args: argparse.Namespace,
     *,
+    billing_client: BillingManagerClient | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> object:
+    if args.command == "billing":
+        if billing_client is None:
+            raise RuntimeError("Billing Manager client is unavailable")
+        if args.billing_resource == "control":
+            return await billing_client.get_control()
+        if args.billing_resource == "plan":
+            return await billing_client.get_plan()
+        if args.billing_resource == "usage":
+            return await billing_client.get_current_usage()
+        if args.billing_action == "list":
+            return await billing_client.list_statements(
+                limit=args.limit, cursor=args.cursor
+            )
+        return await billing_client.get_statement(args.statement_id)
     if args.command == "ai":
         if args.ai_command == "models":
             return await client.ai_models()
@@ -976,10 +1093,11 @@ def _completion_candidates(
         return [command for command in _COMMANDS if command.startswith(text)]
     actions = {
         "ai": ("models", "chat"),
+        "billing": ("control", "plan", "usage", "statement"),
         "workload": ("list", "get", "create", "update", "start"),
         "wl": ("list", "get", "create", "update", "start"),
-        "run": ("list", "history", "create", "get", "logs", "cancel", "wait"),
-        "r": ("list", "history", "create", "get", "logs", "cancel", "wait"),
+        "run": ("list", "history", "create", "get", "logs", "exec", "cancel", "wait"),
+        "r": ("list", "history", "create", "get", "logs", "exec", "cancel", "wait"),
         "build": ("list", "history", "create", "get", "logs", "cancel", "wait"),
         "b": ("list", "history", "create", "get", "logs", "cancel", "wait"),
         "image": ("list",),
@@ -991,10 +1109,23 @@ def _completion_candidates(
         len(words) == 1 or (len(words) == 2 and not line.endswith(" "))
     ):
         return [action for action in actions[words[0]] if action.startswith(text)]
+    if words[0] == "billing" and len(words) >= 2:
+        billing_actions = {
+            "control": ("get",),
+            "plan": ("get",),
+            "usage": ("current",),
+            "statement": ("list", "get"),
+        }
+        if len(words) == 2 or (len(words) == 3 and not line.endswith(" ")):
+            return [
+                action
+                for action in billing_actions.get(words[1], ())
+                if action.startswith(text)
+            ]
     if (
         words[0] == "run"
         and len(words) >= 2
-        and words[1] in {"get", "logs", "cancel", "wait"}
+        and words[1] in {"get", "logs", "exec", "cancel", "wait"}
     ):
         return [run_id for run_id in sorted(known_run_ids) if run_id.startswith(text)]
     if (
@@ -1056,6 +1187,38 @@ def _remember_build_ids(
         )
         known_build_ids.update(observed_ids)
     _cache_ids(tenant, "build", observed_ids)
+
+
+def _render_billing(result: object, args: argparse.Namespace, *, as_json: bool) -> None:
+    if as_json:
+        console.print_json(json.dumps(result))
+        return
+    title = {
+        "control": "Usage Control Status",
+        "plan": "Billing Plan",
+        "usage": "Current Usage",
+        "statement": "Usage Statements"
+        if args.billing_action == "list"
+        else "Usage Statement",
+    }[args.billing_resource]
+    tree = Tree(f"Billing Manager · {title}")
+
+    def add(parent: Tree, value: object) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                child = parent.add(str(key))
+                add(child, item)
+        elif isinstance(value, list):
+            if not value:
+                parent.add("(empty)")
+            for index, item in enumerate(value, start=1):
+                child = parent.add(str(index))
+                add(child, item)
+        else:
+            parent.add(json.dumps(value, ensure_ascii=False))
+
+    add(tree, result)
+    console.print(tree)
 
 
 def _render(
@@ -1452,7 +1615,12 @@ def _render_run_detail(run: dict) -> None:
     console.print(condition_table)
 
 
-async def _prompt(client: CustomerControllerClient, tenant: str | None = None) -> None:
+async def _prompt(
+    client: CustomerControllerClient,
+    tenant: str | None = None,
+    *,
+    billing_client: BillingManagerClient | None = None,
+) -> None:
     parser = _command_parser()
     known_run_ids = set(_cached_ids(tenant, "run"))
     known_build_ids = set(_cached_ids(tenant, "build"))
@@ -1484,7 +1652,7 @@ async def _prompt(client: CustomerControllerClient, tenant: str | None = None) -
             help_command = shlex.split(command)
             if len(help_command) == 1:
                 parser.print_help()
-            elif 2 <= len(help_command) <= 3 and help_command[1] in _COMMANDS:
+            elif 2 <= len(help_command) <= 4 and help_command[1] in _COMMANDS:
                 try:
                     parser.parse_args([*help_command[1:], "--help"])
                 except SystemExit:
@@ -1501,16 +1669,27 @@ async def _prompt(client: CustomerControllerClient, tenant: str | None = None) -
                     pass
                 continue
             args = parser.parse_args(words)
-            result = await _execute(client, args, progress=console.print)
+            if args.command == "exec":
+                console.print(
+                    "run exec must be run directly from a terminal: "
+                    "cc-cli USERNAME TENANT run exec RUN-ID"
+                )
+                continue
+            result = await _execute(
+                client, args, billing_client=billing_client, progress=console.print
+            )
             _remember_run_ids(result, known_run_ids, tenant=tenant)
             _remember_build_ids(result, known_build_ids, tenant=tenant)
-            _render(
-                result,
-                as_json=False,
-                detail=args.command == "inspect",
-                history=args.command in {"history", "build-history"},
-                file_tree_root=_file_tree_root(args),
-            )
+            if args.command == "billing":
+                _render_billing(result, args, as_json=False)
+            else:
+                _render(
+                    result,
+                    as_json=False,
+                    detail=args.command == "inspect",
+                    history=args.command in {"history", "build-history"},
+                    file_tree_root=_file_tree_root(args),
+                )
         except (ValueError, RuntimeError, httpx.HTTPError) as error:
             console.print(f"[red]{_format_error(error)}[/red]")
         except SystemExit as error:
@@ -1519,19 +1698,48 @@ async def _prompt(client: CustomerControllerClient, tenant: str | None = None) -
 
 
 async def _run(args: argparse.Namespace) -> int:
-    controller_url = os.environ.get("CUSTOMER_CONTROLLER_URL", _DEFAULT_CONTROLLER_URL)
-    _check_controller_dns(controller_url)
+    if args.command == "exec":
+        exec_session.require_terminal(sys.stdin, sys.stdout)
+    if args.command == "billing":
+        _check_billing_dns(
+            os.environ.get("BILLING_MANAGER_URL", _DEFAULT_BILLING_MANAGER_URL)
+        )
+    else:
+        controller_url = os.environ.get(
+            "CUSTOMER_CONTROLLER_URL", _DEFAULT_CONTROLLER_URL
+        )
+        _check_controller_dns(controller_url)
     _check_keycloak_dns(_keycloak_token_url())
-    async with _session(args.username, args.tenant, insecure=args.insecure) as client:
+    tls_context = _tls_context(args.insecure)
+    async with _session(args.username, args.tenant, tls_context=tls_context) as (
+        client,
+        billing_client,
+    ):
+        if args.command == "exec":
+            return await exec_session.run_exec(
+                exec_session.exec_url(
+                    controller_url,
+                    args.run_id,
+                    component=args.component,
+                    command=args.exec_command,
+                ),
+                access_token=client.access_token,
+                ssl_context=tls_context,
+            )
         if args.command is None:
-            await _prompt(client, args.tenant)
+            await _prompt(client, args.tenant, billing_client=billing_client)
             return 0
         progress = (
             (lambda message: print(message, file=sys.stderr))
             if args.json
             else console.print
         )
-        result = await _execute(client, args, progress=progress)
+        result = await _execute(
+            client, args, billing_client=billing_client, progress=progress
+        )
+        if args.command == "billing":
+            _render_billing(result, args, as_json=args.json)
+            return 0
         _remember_run_ids(result, set(), tenant=args.tenant)
         _remember_build_ids(result, set(), tenant=args.tenant)
         _render(
@@ -1555,7 +1763,9 @@ def _parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  cc-cli USERNAME TENANT\n"
             "  cc-cli USERNAME TENANT --json workload list\n"
-            "  cc-cli USERNAME TENANT run logs RUN-ID --limit 100\n\n"
+            "  cc-cli USERNAME TENANT billing plan get\n"
+            "  cc-cli USERNAME TENANT run logs RUN-ID --limit 100\n"
+            "  cc-cli USERNAME TENANT run exec RUN-ID -- /bin/bash\n\n"
             "Interactive: omit COMMAND to keep one authenticated session.\n"
             "Interactive shell commands: help [COMMAND], clear, quit, exit.\n"
             "The client uses the OmniCloud customer gateway by default."
