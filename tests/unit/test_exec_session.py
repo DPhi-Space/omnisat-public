@@ -172,6 +172,7 @@ async def test_resize_is_sent_on_sigwinch(terminal):
         (4002, "", "pod stopped before the command exited"),
         (1001, "", "server is shutting down"),
         (1011, "", "internal server error"),
+        (1012, "", "server is restarting"),
     ],
 )
 async def test_close_codes_report_reason_and_session_id(

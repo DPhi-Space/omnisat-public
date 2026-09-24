@@ -25,6 +25,7 @@ _MAX_TERMINAL_SIZE = 1000
 _CLOSE_REASONS = {
     1001: "the server is shutting down",
     1011: "internal server error",
+    1012: "the server is restarting",
     4000: "maximum session duration reached",
     4001: "the command could not be started",
     4002: "the pod stopped before the command exited",
