@@ -35,8 +35,8 @@ from omnicloud_cli.keycloak_auth import KeycloakAuthenticator
 
 console = Console()
 _DEFAULT_CONTROLLER_URL = "https://api.dphi.space/customer-controller"
+_DEFAULT_DOWNLINK_URL = "https://api.dphi.space/downlink"
 _DEFAULT_BILLING_MANAGER_URL = "https://api.dphi.space/billing-manager"
-_DEFAULT_SATELLITE_URL = "https://api.dphi.space/satellite"
 _DEFAULT_VLLM_URL = "https://api.dphi.space/vllm"
 _DEFAULT_KEYCLOAK_URL = "https://keycloak.dphi.space"
 _BOLD = "\033[1m"
@@ -855,8 +855,8 @@ async def _session(
                 access_token=tokens.access_token,
                 refresh_access_token=refresh_access_token,
                 ai_base_url=os.environ.get("VLLM_BASE_URL", _DEFAULT_VLLM_URL),
-                satellite_base_url=os.environ.get(
-                    "SATELLITE_MANAGER_URL", _DEFAULT_SATELLITE_URL
+                downlink_base_url=os.environ.get(
+                    "DOWNLINK_SERVICE_URL", _DEFAULT_DOWNLINK_URL
                 ),
             )
             billing = BillingManagerClient(

@@ -34,9 +34,9 @@ until their tenant isolation and customer contracts pass validation.
 | Cancel build | `POST /customer-controller/api/v1/builds/{buildId}/cancel` |
 | Images | `GET /customer-controller/api/v1/images` |
 | Storage volumes | `GET /customer-controller/api/v1/storage/pvcs` |
-| List files | `GET /satellite/api/v1/files/{volume}` |
-| Download file | `GET /satellite/api/v1/files/{volume}/{relativePath}` |
-| Upload file | `PUT /satellite/api/v1/files/{volume}/{relativePath}` |
+| List files | `GET /downlink/api/v1/files/{volume}` |
+| Download file | `GET /downlink/api/v1/files/{volume}/{relativePath}` |
+| Upload file | `PUT /downlink/api/v1/files/{volume}/{relativePath}` |
 | Telemetry | `GET /telemetry/api/v1/telemetry/...` |
 
 AI uses the OpenAI-compatible routes `GET /vllm/v1/models` and

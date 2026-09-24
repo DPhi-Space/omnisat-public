@@ -19,14 +19,14 @@ class CustomerControllerClient:
         access_token: str,
         refresh_access_token: Callable[[], Awaitable[str]] | None = None,
         ai_base_url: str | None = None,
-        satellite_base_url: str | None = None,
+        downlink_base_url: str | None = None,
     ):
         self._http_client = http_client
         self._access_token = access_token
         self._refresh_access_token = refresh_access_token
         self._ai_base_url = ai_base_url.rstrip("/") if ai_base_url is not None else None
-        self._satellite_base_url = (
-            satellite_base_url.rstrip("/") if satellite_base_url is not None else None
+        self._downlink_base_url = (
+            downlink_base_url.rstrip("/") if downlink_base_url is not None else None
         )
 
     @property
@@ -126,15 +126,15 @@ class CustomerControllerClient:
         }
 
     def _file_url(self, pvc_name: str, remote_path: str) -> str:
-        if self._satellite_base_url is None:
-            raise RuntimeError("Satellite Manager URL is not configured")
+        if self._downlink_base_url is None:
+            raise RuntimeError("Downlink Service URL is not configured")
         self._validate_remote_path(remote_path)
         return f"{self._file_base_url(pvc_name)}/{quote(remote_path, safe='/')}"
 
     def _file_base_url(self, pvc_name: str) -> str:
-        if self._satellite_base_url is None:
-            raise RuntimeError("Satellite Manager URL is not configured")
-        return f"{self._satellite_base_url}/api/v1/files/{quote(pvc_name, safe='')}"
+        if self._downlink_base_url is None:
+            raise RuntimeError("Downlink Service URL is not configured")
+        return f"{self._downlink_base_url}/api/v1/files/{quote(pvc_name, safe='')}"
 
     @staticmethod
     def _validate_remote_path(remote_path: str) -> None:
@@ -144,7 +144,7 @@ class CustomerControllerClient:
         ``./`` are non-empty strings that normalise to no path at all --
         ``PurePosixPath(".").parts`` is ``()`` -- and httpx then folds the trailing
         ``/.`` out of the request URL, so a caller who wrote ``.`` sends a bare
-        ``PUT /api/v1/files/{pvc}`` naming no file. Satellite Manager answers that 400,
+        ``PUT /api/v1/files/{pvc}`` naming no file. Downlink Service answers that 400,
         but the user gets a clearer error, and one round trip sooner, from here.
 
         Paths that merely CONTAIN a ``.`` segment (``a/.``, ``./a``) still normalise to

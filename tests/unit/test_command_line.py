@@ -182,7 +182,8 @@ async def test_interactive_billing_command_fetches_data(
 
 
 @pytest.mark.asyncio
-async def test_cli_session_uses_public_gateway_defaults(monkeypatch):
+@pytest.mark.parametrize("downlink_override", [None, "https://files.example/downlink"])
+async def test_cli_session_uses_public_gateway_defaults(monkeypatch, downlink_override):
     clients: list[str | None] = []
 
     class HttpClient:
@@ -208,6 +209,9 @@ async def test_cli_session_uses_public_gateway_defaults(monkeypatch):
         async def refresh(self, **_):
             return SimpleNamespace(access_token="refreshed")
 
+    monkeypatch.delenv("DOWNLINK_SERVICE_URL", raising=False)
+    if downlink_override:
+        monkeypatch.setenv("DOWNLINK_SERVICE_URL", downlink_override)
     monkeypatch.delenv("CUSTOMER_CONTROLLER_URL", raising=False)
     monkeypatch.delenv("KEYCLOAK_URL", raising=False)
     monkeypatch.setenv("KEYCLOAK_PASSWORD", "password")
@@ -216,6 +220,9 @@ async def test_cli_session_uses_public_gateway_defaults(monkeypatch):
 
     async with command_line._session("alice", "tenant-a") as (client, billing):
         assert client._access_token == "token"
+        assert client._downlink_base_url == (
+            downlink_override or "https://api.dphi.space/downlink"
+        )
         assert billing._access_token == "token"
 
     assert clients == [
