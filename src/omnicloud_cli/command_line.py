@@ -28,6 +28,7 @@ from rich.table import Table
 from rich.text import Text
 from rich.tree import Tree
 
+from omnicloud_cli import exec_session
 from omnicloud_cli.billing_manager import BillingManagerClient
 from omnicloud_cli.customer_controller import CustomerControllerClient
 from omnicloud_cli.keycloak_auth import KeycloakAuthenticator
@@ -120,6 +121,7 @@ _ACTIONS_REQUIRING_ARGUMENTS = frozenset(
         ("run", "create"),
         ("run", "get"),
         ("run", "logs"),
+        ("run", "exec"),
         ("run", "cancel"),
         ("run", "wait"),
         ("build", "create"),
@@ -135,7 +137,7 @@ _ACTIONS_REQUIRING_ARGUMENTS |= {
     for action in ("get", "create", "update", "start")
 }
 _ACTIONS_REQUIRING_ARGUMENTS |= {
-    ("r", action) for action in ("create", "get", "logs", "cancel", "wait")
+    ("r", action) for action in ("create", "get", "logs", "exec", "cancel", "wait")
 }
 _ACTIONS_REQUIRING_ARGUMENTS |= {
     ("b", action) for action in ("create", "get", "logs", "cancel", "wait")
@@ -544,6 +546,25 @@ def _add_command_parsers(
     run_logs.add_argument(
         "--cursor", metavar="CURSOR", help="Opaque cursor from the previous page"
     )
+    run_exec = run_actions.add_parser(
+        "exec", help="Open an interactive terminal in a Workload Run component"
+    )
+    run_exec.set_defaults(command="exec")
+    run_id = run_exec.add_argument(
+        "run_id", metavar="RUN-ID", help="Run to open a terminal in"
+    )
+    run_id.completer = _cached_id_completer("run")
+    run_exec.add_argument(
+        "--component",
+        metavar="NAME",
+        help="Component to open a terminal in; required when the Run has several",
+    )
+    run_exec.add_argument(
+        "exec_command",
+        nargs="*",
+        metavar="COMMAND",
+        help="Command to run after --, for example: -- /bin/bash (default: /bin/sh)",
+    )
     run_cancel = run_actions.add_parser(
         "cancel", help="Request Workload Run cancellation"
     )
@@ -795,7 +816,9 @@ def _command_parser() -> argparse.ArgumentParser:
 
 
 @asynccontextmanager
-async def _session(username: str, tenant: str, *, insecure: bool = False):
+async def _session(
+    username: str, tenant: str, *, tls_context: ssl.SSLContext | None = None
+):
     password = os.environ.get("KEYCLOAK_PASSWORD") or getpass.getpass("Password: ")
     controller_url = (
         os.environ.get("CUSTOMER_CONTROLLER_URL", _DEFAULT_CONTROLLER_URL).rstrip("/")
@@ -806,7 +829,7 @@ async def _session(username: str, tenant: str, *, insecure: bool = False):
         + "/"
     )
     token_url = _keycloak_token_url()
-    tls_context = _tls_context(insecure)
+    tls_context = tls_context or _tls_context(False)
     async with httpx.AsyncClient(
         base_url=controller_url, verify=tls_context
     ) as controller_http:
@@ -1073,8 +1096,8 @@ def _completion_candidates(
         "billing": ("control", "plan", "usage", "statement"),
         "workload": ("list", "get", "create", "update", "start"),
         "wl": ("list", "get", "create", "update", "start"),
-        "run": ("list", "history", "create", "get", "logs", "cancel", "wait"),
-        "r": ("list", "history", "create", "get", "logs", "cancel", "wait"),
+        "run": ("list", "history", "create", "get", "logs", "exec", "cancel", "wait"),
+        "r": ("list", "history", "create", "get", "logs", "exec", "cancel", "wait"),
         "build": ("list", "history", "create", "get", "logs", "cancel", "wait"),
         "b": ("list", "history", "create", "get", "logs", "cancel", "wait"),
         "image": ("list",),
@@ -1102,7 +1125,7 @@ def _completion_candidates(
     if (
         words[0] == "run"
         and len(words) >= 2
-        and words[1] in {"get", "logs", "cancel", "wait"}
+        and words[1] in {"get", "logs", "exec", "cancel", "wait"}
     ):
         return [run_id for run_id in sorted(known_run_ids) if run_id.startswith(text)]
     if (
@@ -1646,6 +1669,12 @@ async def _prompt(
                     pass
                 continue
             args = parser.parse_args(words)
+            if args.command == "exec":
+                console.print(
+                    "run exec must be run directly from a terminal: "
+                    "cc-cli USERNAME TENANT run exec RUN-ID"
+                )
+                continue
             result = await _execute(
                 client, args, billing_client=billing_client, progress=console.print
             )
@@ -1669,6 +1698,8 @@ async def _prompt(
 
 
 async def _run(args: argparse.Namespace) -> int:
+    if args.command == "exec":
+        exec_session.require_terminal(sys.stdin, sys.stdout)
     if args.command == "billing":
         _check_billing_dns(
             os.environ.get("BILLING_MANAGER_URL", _DEFAULT_BILLING_MANAGER_URL)
@@ -1679,10 +1710,22 @@ async def _run(args: argparse.Namespace) -> int:
         )
         _check_controller_dns(controller_url)
     _check_keycloak_dns(_keycloak_token_url())
-    async with _session(args.username, args.tenant, insecure=args.insecure) as (
+    tls_context = _tls_context(args.insecure)
+    async with _session(args.username, args.tenant, tls_context=tls_context) as (
         client,
         billing_client,
     ):
+        if args.command == "exec":
+            return await exec_session.run_exec(
+                exec_session.exec_url(
+                    controller_url,
+                    args.run_id,
+                    component=args.component,
+                    command=args.exec_command,
+                ),
+                access_token=client.access_token,
+                ssl_context=tls_context,
+            )
         if args.command is None:
             await _prompt(client, args.tenant, billing_client=billing_client)
             return 0
@@ -1721,7 +1764,8 @@ def _parser() -> argparse.ArgumentParser:
             "  cc-cli USERNAME TENANT\n"
             "  cc-cli USERNAME TENANT --json workload list\n"
             "  cc-cli USERNAME TENANT billing plan get\n"
-            "  cc-cli USERNAME TENANT run logs RUN-ID --limit 100\n\n"
+            "  cc-cli USERNAME TENANT run logs RUN-ID --limit 100\n"
+            "  cc-cli USERNAME TENANT run exec RUN-ID -- /bin/bash\n\n"
             "Interactive: omit COMMAND to keep one authenticated session.\n"
             "Interactive shell commands: help [COMMAND], clear, quit, exit.\n"
             "The client uses the OmniCloud customer gateway by default."

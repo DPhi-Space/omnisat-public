@@ -29,6 +29,10 @@ class CustomerControllerClient:
             satellite_base_url.rstrip("/") if satellite_base_url is not None else None
         )
 
+    @property
+    def access_token(self) -> str:
+        return self._access_token
+
     async def list_definitions(self) -> list[dict]:
         return (await self._request("GET", "/api/v1/workloads")).json()
 
