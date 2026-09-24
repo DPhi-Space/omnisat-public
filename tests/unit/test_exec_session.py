@@ -255,19 +255,31 @@ async def test_unexpected_stdin_errors_surface(terminal, monkeypatch):
     assert_restored(fake_termios, fake_tty, stdin.fileno())
 
 
-async def test_rejected_handshake_prints_status_and_detail(terminal, capsys):
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (
+            429,
+            json.dumps({"detail": "Tenant session limit reached"}),
+            "Exec rejected: HTTP 429: Tenant session limit reached",
+        ),
+        (403, "", "Exec rejected: HTTP 403: not allowed (the tenant lacks"),
+        (418, "", "Exec rejected: HTTP 418\n"),
+    ],
+)
+async def test_rejected_handshake_prints_status_and_detail(
+    terminal, capsys, status, body, expected
+):
     stdin, stdout, _, fake_termios, fake_tty = terminal
 
     def reject(connection, _request):
-        return connection.respond(
-            429, json.dumps({"detail": "Tenant session limit reached"})
-        )
+        return connection.respond(status, body)
 
     async def handler(_websocket):
         pytest.fail("the handshake must be rejected")
 
     assert await run_against(handler, stdin, stdout, process_request=reject) == 1
-    assert "HTTP 429: Tenant session limit reached" in capsys.readouterr().err
+    assert capsys.readouterr().err.startswith(expected)
     assert fake_tty.raw == []
     assert fake_termios.restored == []
 

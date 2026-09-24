@@ -31,6 +31,19 @@ _CLOSE_REASONS = {
     4002: "the pod stopped before the command exited",
 }
 
+# The gateway drops the body of a rejected handshake, so the detail may be missing.
+_REJECTION_HINTS = {
+    400: "invalid request (e.g. --component is required for a multi-component "
+    "run, or the command is invalid)",
+    401: "authentication failed",
+    403: "not allowed (the tenant lacks the exec capability, or these "
+    "credentials are not allowed to open a shell)",
+    404: "run or component not found",
+    409: "tenant not ready, or no running pod for the component",
+    429: "too many concurrent shell sessions",
+    503: "exec temporarily unavailable",
+}
+
 
 def exec_url(
     controller_url: str,
@@ -78,9 +91,10 @@ async def run_exec(
             ssl=ssl_context if url.startswith("wss:") else None,
         )
     except InvalidStatus as error:
-        response = error.response
+        status = error.response.status_code
+        detail = _detail(status, error.response.body)
         print(
-            f"Exec rejected: HTTP {response.status_code}: {_detail(response.body)}",
+            f"Exec rejected: HTTP {status}" + (f": {detail}" if detail else ""),
             file=sys.stderr,
         )
         return 1
@@ -107,12 +121,14 @@ async def run_exec(
     return exit_code
 
 
-def _detail(body: bytes | bytearray | None) -> str:
+def _detail(status: int, body: bytes | bytearray | None) -> str | None:
     text = (body or b"").decode(errors="replace").strip()
+    if not text:
+        return _REJECTION_HINTS.get(status)
     try:
         payload = json.loads(text)
     except ValueError:
-        return text or "<no details>"
+        return text
     detail = payload.get("detail") if isinstance(payload, dict) else None
     return detail if isinstance(detail, str) else text
 
