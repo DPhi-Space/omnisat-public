@@ -115,6 +115,11 @@ default. Change these with `--interval` and `--timeout`.
 A wait observes only. A timeout, Ctrl-C, or closed terminal does not cancel the
 remote resource. Use `run cancel` or `build cancel` separately.
 
+In the interactive shell, Ctrl-C stops the running command and returns to the
+`cc-cli>` prompt. A command that changes state, such as `run create`, may
+already have taken effect. At an empty prompt, Ctrl-C does nothing; use `quit`,
+`exit`, or Ctrl-D to leave the shell.
+
 ## Exit status
 
 | Status | Meaning in one-shot mode |
@@ -122,6 +127,7 @@ remote resource. Use `run cancel` or `build cancel` separately.
 | `0` | Command completed, or a wait reached `Succeeded`. |
 | `1` | Request/authentication failure, wait timeout, or a wait reached `Failed` or `Canceled`. |
 | `2` | Invalid command-line syntax or option value. |
+| `130` | Interrupted with Ctrl-C. |
 
 Getting a resource whose phase is `Failed` still exits `0` when the HTTP request
 itself succeeds. Use the returned phase when writing automation.

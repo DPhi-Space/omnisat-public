@@ -1,5 +1,8 @@
 import asyncio
 import io
+import os
+import signal
+import time
 from types import SimpleNamespace
 
 import httpx
@@ -179,6 +182,67 @@ async def test_interactive_billing_command_fetches_data(
 
     assert expected in output.getvalue()
     assert "usage: cc-cli" not in capsys.readouterr().out
+
+
+def _interactive_shell(monkeypatch, lines):
+    output = io.StringIO()
+    monkeypatch.setattr(
+        command_line, "console", Console(file=output, force_terminal=False)
+    )
+    commands = iter(lines)
+    monkeypatch.setattr("builtins.input", lambda _: next(commands)())
+    monkeypatch.setattr(command_line.readline, "parse_and_bind", lambda _: None)
+    monkeypatch.setattr(command_line.readline, "set_completer", lambda _: None)
+    return output
+
+
+async def test_interrupt_cancels_running_command_and_returns_to_prompt(monkeypatch):
+    output = _interactive_shell(
+        monkeypatch,
+        (lambda: "run wait run-1", lambda: "run get run-1", lambda: "quit"),
+    )
+
+    class Client:
+        waits = 0
+
+        async def get_run(self, run_id):
+            if self.waits == 0:
+                self.waits += 1
+                os.kill(os.getpid(), signal.SIGINT)
+                await asyncio.sleep(60)
+            return {"name": run_id, "phase": "Succeeded"}
+
+    previous = signal.getsignal(signal.SIGINT)
+
+    await asyncio.wait_for(command_line._prompt(Client()), timeout=5)
+
+    assert "Interrupted." in output.getvalue()
+    assert "Succeeded" in output.getvalue()
+    assert signal.getsignal(signal.SIGINT) is previous
+
+
+async def test_interrupt_at_idle_prompt_keeps_shell_open(monkeypatch):
+    def interrupt_then_quit():
+        os.kill(os.getpid(), signal.SIGINT)
+        time.sleep(0.1)
+        return "quit"
+
+    _interactive_shell(monkeypatch, (interrupt_then_quit,))
+
+    await asyncio.wait_for(command_line._prompt(object()), timeout=5)
+
+
+def test_one_shot_interrupt_exits_quietly(monkeypatch):
+    async def interrupted(_args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(command_line, "_run", interrupted)
+    monkeypatch.setattr("sys.argv", ["cc-cli", "user", "tenant", "run", "wait", "r"])
+
+    with pytest.raises(SystemExit) as exit_info:
+        command_line.main()
+
+    assert exit_info.value.code == 130
 
 
 @pytest.mark.asyncio
