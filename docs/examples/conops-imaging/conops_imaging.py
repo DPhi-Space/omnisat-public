@@ -35,6 +35,7 @@ import json
 import math
 import mimetypes
 import os
+import signal
 import sys
 import time
 from datetime import UTC, datetime, timedelta
@@ -1281,6 +1282,9 @@ def run_driver() -> None:
 def main(argv: list[str]) -> None:
     if len(argv) != 1:
         raise SystemExit("usage: conops_imaging.py")
+    # Cancelling the Run sends SIGTERM. Exit through Python so an admitted capture is
+    # withdrawn on the way out instead of being left committed on the spacecraft.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         run_driver()
     except ConopsAborted as aborted:

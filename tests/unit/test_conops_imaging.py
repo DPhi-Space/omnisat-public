@@ -446,6 +446,26 @@ def test_an_unexpected_error_after_admission_still_cancels_the_capture():
     assert calls[-1]["url"] == f"{CAMERA_API}/capture/cancel"
 
 
+def test_a_cancelled_run_withdraws_its_capture_on_the_way_out():
+    http, calls = _camera([_status("committed")])
+
+    def terminated(_seconds):
+        # What the SIGTERM handler raises while the driver is sleeping between polls.
+        raise SystemExit(143)
+
+    with pytest.raises(SystemExit):
+        conops_imaging.follow_capture(
+            http,
+            CAMERA_API,
+            _admitted(),
+            sleep=terminated,
+            monotonic=FakeClock().monotonic,
+            log=_quiet,
+        )
+
+    assert calls[-1]["url"] == f"{CAMERA_API}/capture/cancel"
+
+
 def test_without_a_mission_time_the_capture_wait_falls_back_to_the_horizon():
     http, _calls = _camera([_status("committed")])
     clock = FakeClock()
