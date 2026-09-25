@@ -1,11 +1,9 @@
 # Full-pipeline imaging job. Follow README.md in this directory before submitting it.
-# Replace tenant-a in the image and callback URL with your Tenant ID.
+# Replace tenant-a in the image with your Tenant ID.
 #
-# The job asks the camera when its target catalog will next be visible, so it can start at
-# any time. It then captures, segments, analyses, and submits the results for downlink.
-#
-# Port 8080 receives the image callback from camera-service. OmniCloud creates the
-# temporary internal address before the job starts and removes it after the job exits.
+# The job asks camera-service for a capture of the catalog target estimated to come into
+# view soonest, so it can start at any time. It then waits for the product, segments and
+# analyses it, and submits the results for downlink.
 spec:
   components:
     - name: conops-driver
@@ -13,24 +11,18 @@ spec:
       image: registry.dphi.space/tenant-a/conops/imaging:v1
       gpuRequest: 1
       command: ["python", "/app/conops_imaging.py"]
-      ports:
-        - name: http
-          port: 8080
       env:
-        # Replace tenant-a with your Tenant ID. Wait for one run to finish before starting
-        # another because every run uses the conops-driver callback name.
-        - name: CAPTURE_CALLBACK_URL
-          value: http://conops-driver.tenant-a.svc.dphi.space:8080/webhook/image
         # Replace this with a public HTTPS webhook that the off-cluster OBC can reach.
         # The job monitors downlink through the API and does not wait for this callback.
         - name: DOWNLINK_CALLBACK_URL
           value: https://example.invalid/replace-with-public-downlink-webhook
-        # The job adds its unique runtime name to this prefix when requesting a capture.
+        # The job adds its unique runtime name to this prefix for its files and requests.
         - name: IMAGE_NAME
           value: conops_capture
-        # Search up to six mission-hours ahead for a suitable capture window.
+        # Accept a capture window up to two mission-hours ahead, the most camera-service
+        # searches.
         - name: ACCESS_HORIZON_SECONDS
-          value: "21600"
+          value: "7200"
         # Phase 6 sends structured facts, not image pixels, to this text model. If AI
         # inference is unavailable, the job creates a placeholder report and continues.
         - name: VLLM_MODEL
