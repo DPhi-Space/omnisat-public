@@ -221,15 +221,35 @@ async def test_interrupt_cancels_running_command_and_returns_to_prompt(monkeypat
     assert signal.getsignal(signal.SIGINT) is previous
 
 
-async def test_interrupt_at_idle_prompt_keeps_shell_open(monkeypatch):
-    def interrupt_then_quit():
+async def test_interrupt_at_idle_prompt_discards_line_and_keeps_shell_open(
+    monkeypatch,
+):
+    def interrupt():
         os.kill(os.getpid(), signal.SIGINT)
-        time.sleep(0.1)
-        return "quit"
+        time.sleep(1)
+        raise AssertionError("Ctrl-C did not interrupt input")
 
-    _interactive_shell(monkeypatch, (interrupt_then_quit,))
+    _interactive_shell(monkeypatch, (interrupt, lambda: "quit"))
 
     await asyncio.wait_for(command_line._prompt(object()), timeout=5)
+
+
+async def test_cancelling_the_shell_during_a_command_propagates(monkeypatch):
+    output = _interactive_shell(monkeypatch, (lambda: "run wait run-1",))
+    started = asyncio.Event()
+
+    class Client:
+        async def get_run(self, run_id):
+            started.set()
+            await asyncio.sleep(60)
+
+    shell = asyncio.create_task(command_line._prompt(Client()))
+    await started.wait()
+    shell.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await shell
+    assert "Interrupted." not in output.getvalue()
 
 
 def test_one_shot_interrupt_exits_quietly(monkeypatch):

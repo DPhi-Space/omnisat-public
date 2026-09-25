@@ -117,8 +117,8 @@ remote resource. Use `run cancel` or `build cancel` separately.
 
 In the interactive shell, Ctrl-C stops the running command and returns to the
 `cc-cli>` prompt. A command that changes state, such as `run create`, may
-already have taken effect. At an empty prompt, Ctrl-C does nothing; use `quit`,
-`exit`, or Ctrl-D to leave the shell.
+already have taken effect. At the prompt, Ctrl-C discards the current line; use
+`quit`, `exit`, or Ctrl-D to leave the shell.
 
 ## Exit status
 

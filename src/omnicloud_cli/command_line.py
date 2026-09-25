@@ -1617,16 +1617,11 @@ def _render_run_detail(run: dict) -> None:
 
 
 @contextmanager
-def _sigint_handler(callback: Callable[[], None]) -> Iterator[None]:
-    loop = asyncio.get_running_loop()
-    previous = signal.getsignal(signal.SIGINT)
-    loop.add_signal_handler(signal.SIGINT, callback)
+def _sigint_handler(handler: Callable) -> Iterator[None]:
+    previous = signal.signal(signal.SIGINT, handler)
     try:
         yield
     finally:
-        loop.remove_signal_handler(signal.SIGINT)
-        # remove_signal_handler installs Python's default handler rather than
-        # restoring asyncio.run's, which cancels the main task.
         signal.signal(signal.SIGINT, previous)
 
 
@@ -1650,91 +1645,89 @@ async def _prompt(
     readline.parse_and_bind("tab: complete")
     readline.set_completer(complete)
     console.print("Connected. Type help for commands, or quit to exit.")
-    command_task: asyncio.Task | None = None
-
-    def interrupt() -> None:
-        if command_task is not None:
-            command_task.cancel()
-
-    with _sigint_handler(interrupt):
-        while True:
-            try:
-                line = await asyncio.to_thread(input, "cc-cli> ")
-            except (EOFError, asyncio.CancelledError):
-                return
-            command = line.strip()
-            if command:
-                readline.add_history(command)
-            if command in {"quit", "exit"}:
-                return
-            if command == "clear":
-                console.clear()
-                continue
-            if command == "help" or command.startswith("help "):
-                help_command = shlex.split(command)
-                if len(help_command) == 1:
-                    parser.print_help()
-                elif 2 <= len(help_command) <= 4 and help_command[1] in _COMMANDS:
-                    try:
-                        parser.parse_args([*help_command[1:], "--help"])
-                    except SystemExit:
-                        pass
-                else:
-                    console.print("Use: help [COMMAND]")
-                continue
-            try:
-                words = shlex.split(line)
-                if help_args := _interactive_help_arguments(words):
-                    try:
-                        parser.parse_args(help_args)
-                    except SystemExit:
-                        pass
-                    continue
-                args = parser.parse_args(words)
-                if args.command == "exec":
-                    console.print(
-                        "run exec must be run directly from a terminal: "
-                        "cc-cli USERNAME TENANT run exec RUN-ID"
-                    )
-                    continue
-                command_task = asyncio.create_task(
-                    _execute(
-                        client,
-                        args,
-                        billing_client=billing_client,
-                        progress=console.print,
-                    )
-                )
+    while True:
+        try:
+            # Read on the main thread so readline handles Ctrl-C itself. From a
+            # worker thread, macOS libedit leaves SIGINT blocked afterwards.
+            with _sigint_handler(signal.default_int_handler):
+                line = input("cc-cli> ")
+        except KeyboardInterrupt:
+            print()
+            continue
+        except EOFError:
+            return
+        command = line.strip()
+        if command:
+            readline.add_history(command)
+        if command in {"quit", "exit"}:
+            return
+        if command == "clear":
+            console.clear()
+            continue
+        if command == "help" or command.startswith("help "):
+            help_command = shlex.split(command)
+            if len(help_command) == 1:
+                parser.print_help()
+            elif 2 <= len(help_command) <= 4 and help_command[1] in _COMMANDS:
                 try:
+                    parser.parse_args([*help_command[1:], "--help"])
+                except SystemExit:
+                    pass
+            else:
+                console.print("Use: help [COMMAND]")
+            continue
+        try:
+            words = shlex.split(line)
+            if help_args := _interactive_help_arguments(words):
+                try:
+                    parser.parse_args(help_args)
+                except SystemExit:
+                    pass
+                continue
+            args = parser.parse_args(words)
+            if args.command == "exec":
+                console.print(
+                    "run exec must be run directly from a terminal: "
+                    "cc-cli USERNAME TENANT run exec RUN-ID"
+                )
+                continue
+            command_task = asyncio.create_task(
+                _execute(
+                    client, args, billing_client=billing_client, progress=console.print
+                )
+            )
+            loop = asyncio.get_running_loop()
+            try:
+                with _sigint_handler(
+                    lambda *_: loop.call_soon_threadsafe(command_task.cancel)
+                ):
                     result = await command_task
-                except asyncio.CancelledError:
-                    current = asyncio.current_task()
-                    if current is not None and current.cancelling():
-                        raise
-                    console.print(
-                        "Interrupted. A command that changes state may still "
-                        "have taken effect."
-                    )
-                    continue
-                finally:
-                    command_task = None
-                _remember_run_ids(result, known_run_ids, tenant=tenant)
-                _remember_build_ids(result, known_build_ids, tenant=tenant)
-                if args.command == "billing":
-                    _render_billing(result, args, as_json=False)
-                else:
-                    _render(
-                        result,
-                        as_json=False,
-                        detail=args.command == "inspect",
-                        history=args.command in {"history", "build-history"},
-                        file_tree_root=_file_tree_root(args),
-                    )
-            except (ValueError, RuntimeError, httpx.HTTPError) as error:
-                console.print(f"[red]{_format_error(error)}[/red]")
-            except SystemExit as error:
-                if error.code != 0:
-                    console.print("Use: help [COMMAND]")
+            except asyncio.CancelledError:
+                current = asyncio.current_task()
+                if current is not None and current.cancelling():
+                    raise
+                console.print(
+                    "Interrupted. A command that changes state may still have "
+                    "taken effect."
+                )
+                continue
+            _remember_run_ids(result, known_run_ids, tenant=tenant)
+            _remember_build_ids(result, known_build_ids, tenant=tenant)
+            if args.command == "billing":
+                _render_billing(result, args, as_json=False)
+            else:
+                _render(
+                    result,
+                    as_json=False,
+                    detail=args.command == "inspect",
+                    history=args.command in {"history", "build-history"},
+                    file_tree_root=_file_tree_root(args),
+                )
+        except (ValueError, RuntimeError, httpx.HTTPError) as error:
+            console.print(f"[red]{_format_error(error)}[/red]")
+        except SystemExit as error:
+            if error.code != 0:
+                console.print("Use: help [COMMAND]")
 
 
 async def _run(args: argparse.Namespace) -> int:
