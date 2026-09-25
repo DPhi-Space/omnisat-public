@@ -561,6 +561,19 @@ def test_a_product_that_does_not_match_its_checksum_is_not_kept(tmp_path):
 # ---------------------------------------------------------------------------
 
 
+def test_a_refused_downlink_ends_the_run_with_the_reason():
+    def refusing(method, url, body=None, timeout=None):
+        raise _refusal(403, "missing permission: downlink.message.create")
+
+    with pytest.raises(conops_imaging.ConopsAborted) as aborted:
+        conops_imaging.downlink(
+            refusing, DOWNLINK_API, "run-1-report", b"report", "https://example.invalid"
+        )
+
+    assert "(403)" in str(aborted.value)
+    assert "downlink.message.create" in str(aborted.value)
+
+
 def test_downlink_completion_polls_the_accepted_session_not_the_service_status():
     accepted = {"downlink_id": "d1", "name": "sam_output", "status": "accepted"}
     requested = []

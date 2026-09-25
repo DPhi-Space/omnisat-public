@@ -1115,18 +1115,24 @@ def downlink(
     """Hand one artefact to downlink-service and return its accepted session."""
     name, content, webhook_url = args
     log = options.get("log", print)
-    accepted = http(
-        "POST",
-        f"{downlink_api}/downlink_message",
-        {
-            "name": name,
-            "content": base64.b64encode(content).decode("ascii"),
-            # Required by the API. The off-cluster OBC cannot resolve anything inside the
-            # cluster, so the workload supplies a public or platform-provided sink instead.
-            "webhook_url": webhook_url,
-        },
-        DOWNLINK_TIMEOUT_SECONDS,
-    )
+    try:
+        accepted = http(
+            "POST",
+            f"{downlink_api}/downlink_message",
+            {
+                "name": name,
+                "content": base64.b64encode(content).decode("ascii"),
+                # Required by the API. The off-cluster OBC cannot resolve anything inside
+                # the cluster, so the workload supplies a public or platform-provided sink.
+                "webhook_url": webhook_url,
+            },
+            DOWNLINK_TIMEOUT_SECONDS,
+        )
+    except HTTPError as error:
+        raise ConopsAborted(
+            f"downlink-service refused {name} ({error.code}): {error_detail(error)}; "
+            f"the artefacts are still in {RUN_DIRECTORY}"
+        ) from None
     log(f"[downlink] accepted {name}: {accepted}", flush=True)
     return accepted
 
