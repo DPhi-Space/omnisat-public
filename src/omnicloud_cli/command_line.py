@@ -7,12 +7,13 @@ import json
 import os
 import readline
 import shlex
+import signal
 import socket
 import ssl
 import sys
 import time
-from collections.abc import Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
@@ -1615,6 +1616,15 @@ def _render_run_detail(run: dict) -> None:
     console.print(condition_table)
 
 
+@contextmanager
+def _sigint_handler(handler: Callable) -> Iterator[None]:
+    previous = signal.signal(signal.SIGINT, handler)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
 async def _prompt(
     client: CustomerControllerClient,
     tenant: str | None = None,
@@ -1637,8 +1647,14 @@ async def _prompt(
     console.print("Connected. Type help for commands, or quit to exit.")
     while True:
         try:
-            line = await asyncio.to_thread(input, "cc-cli> ")
-        except (EOFError, asyncio.CancelledError):
+            # Read on the main thread so readline handles Ctrl-C itself. From a
+            # worker thread, macOS libedit leaves SIGINT blocked afterwards.
+            with _sigint_handler(signal.default_int_handler):
+                line = input("cc-cli> ")
+        except KeyboardInterrupt:
+            print()
+            continue
+        except EOFError:
             return
         command = line.strip()
         if command:
@@ -1675,9 +1691,26 @@ async def _prompt(
                     "cc-cli USERNAME TENANT run exec RUN-ID"
                 )
                 continue
-            result = await _execute(
-                client, args, billing_client=billing_client, progress=console.print
+            command_task = asyncio.create_task(
+                _execute(
+                    client, args, billing_client=billing_client, progress=console.print
+                )
             )
+            loop = asyncio.get_running_loop()
+            try:
+                with _sigint_handler(
+                    lambda *_: loop.call_soon_threadsafe(command_task.cancel)
+                ):
+                    result = await command_task
+            except asyncio.CancelledError:
+                current = asyncio.current_task()
+                if current is not None and current.cancelling():
+                    raise
+                console.print(
+                    "Interrupted. A command that changes state may still have "
+                    "taken effect."
+                )
+                continue
             _remember_run_ids(result, known_run_ids, tenant=tenant)
             _remember_build_ids(result, known_build_ids, tenant=tenant)
             if args.command == "billing":
@@ -1796,6 +1829,8 @@ def main() -> None:
             parser.exit(exit_code)
     except (httpx.HTTPError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{_format_error(error)}\n")
+    except KeyboardInterrupt:
+        parser.exit(130)
 
 
 if __name__ == "__main__":
