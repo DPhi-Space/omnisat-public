@@ -398,6 +398,44 @@ def test_a_capture_that_never_arrives_expires_and_is_cancelled():
     assert "withdrawal is closed" in logged[-1]
 
 
+def test_a_capture_the_manager_rejects_is_left_for_the_next_target():
+    http, calls = _camera(
+        [
+            _status("queued"),
+            _status(
+                "rejected",
+                reason_code="submission_refused",
+                activity_reason="no_feasible_interval",
+            ),
+        ]
+    )
+
+    with pytest.raises(conops_imaging.CaptureRejected):
+        _follow(http, FakeClock())
+
+    # Rejected is terminal on camera-service; there is nothing left to withdraw.
+    assert all(call["url"] == STATUS_URL for call in calls)
+
+
+def test_a_rejected_target_is_not_offered_again():
+    http, created = _gateway(_state_vector())
+
+    plan = conops_imaging.plan_capture(
+        http,
+        CAMERA_API,
+        TELEMETRY_API,
+        CATALOG,
+        image_name="run-1",
+        horizon_s=7200.0,
+        min_window_s=2.0,
+        log=_quiet,
+        skip={"Soon"},
+    )
+
+    assert plan["name"] == "Later"
+    assert [attempt["name"] for attempt in created] == ["Later"]
+
+
 def test_an_unexpected_error_after_admission_still_cancels_the_capture():
     naive_window = WINDOW | {"end": "2026-05-26T10:10:02"}
     http, calls = _camera([_status("committed", window=naive_window)])

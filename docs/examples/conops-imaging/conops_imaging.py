@@ -170,6 +170,10 @@ class ConopsAborted(RuntimeError):
     """This Run cannot proceed, and says why rather than continuing to wait."""
 
 
+class CaptureRejected(ConopsAborted):
+    """satellite-manager could not schedule the capture; another target may still fit."""
+
+
 # ---------------------------------------------------------------------------
 # The tasking catalog
 # ---------------------------------------------------------------------------
@@ -396,6 +400,7 @@ def plan_capture(
     min_window_s = options.get("min_window_s", MIN_WINDOW_SECONDS)
     monotonic = options.get("monotonic", time.monotonic)
     log = options.get("log", print)
+    skip = options.get("skip", ())
     state = read_satellite_state(http, telemetry_api, log=log)
     planned_at = monotonic()
     if state is None:
@@ -424,6 +429,8 @@ def plan_capture(
         None if mission_time is None else mission_time + timedelta(seconds=horizon_s)
     )
     for name in ranked:
+        if name in skip:
+            continue
         latitude, longitude = catalog[name]
         try:
             created = http(
@@ -530,6 +537,8 @@ def follow_capture(http: Any, camera_api: str, plan: Any, **options: Any) -> Any
             deadline_seconds=deadline - (monotonic() - started),
             **options,
         )
+    except CaptureRejected:
+        raise
     except BaseException:
         cancel_capture(http, camera_api, capture_id, log=log)
         raise
@@ -573,7 +582,10 @@ def wait_for_capture(
             if status.get("status") in reached:
                 return status
             if status.get("status") in CAPTURE_FAILED:
-                raise ConopsAborted(
+                failure = (
+                    CaptureRejected if status["status"] == "rejected" else ConopsAborted
+                )
+                raise failure(
                     f"capture {capture_id} is {status['status']}: "
                     f"reason_code={status.get('reason_code')} "
                     f"activity_reason={status.get('activity_reason')}"
@@ -1188,21 +1200,34 @@ def run_driver() -> None:
     print(f"gateway {GATEWAY}", flush=True)
 
     catalog = requested_catalog()
-    phase(0, "plan", f"ordering {len(catalog)} targets by estimated visibility")
-    plan = plan_capture(
-        http_json, CAMERA_API, TELEMETRY_API, catalog, image_name=image_name
-    )
-    # The pass record is queried on WALL clock, so the window has to be stamped on it here
-    # -- everything camera-service reports is mission time, which cannot address a sample
-    # in VictoriaMetrics. See `pass_telemetry`.
-    tasked_wall = time.time()
-    print(
-        f"[plan] camera-service admitted {plan['name']} ({plan['lat']}, {plan['lon']}) "
-        f"as capture {plan['capture_id']}",
-        flush=True,
-    )
-
-    delivered, exposed_wall = follow_capture(http_json, CAMERA_API, plan)
+    # camera-service admits any pass it can see, but satellite-manager also needs time to
+    # prepare inside the pass and can still reject it; the next target may fit.
+    rejected = set()
+    while True:
+        phase(0, "plan", f"ordering {len(catalog)} targets by estimated visibility")
+        plan = plan_capture(
+            http_json,
+            CAMERA_API,
+            TELEMETRY_API,
+            catalog,
+            image_name=image_name,
+            skip=rejected,
+        )
+        # The pass record is queried on WALL clock, so the window has to be stamped on it
+        # here -- everything camera-service reports is mission time, which cannot address
+        # a sample in VictoriaMetrics. See `pass_telemetry`.
+        tasked_wall = time.time()
+        print(
+            f"[plan] camera-service admitted {plan['name']} ({plan['lat']}, {plan['lon']}) "
+            f"as capture {plan['capture_id']}",
+            flush=True,
+        )
+        try:
+            delivered, exposed_wall = follow_capture(http_json, CAMERA_API, plan)
+            break
+        except CaptureRejected as rejection:
+            print(f"[plan] {rejection}; trying the next target", flush=True)
+            rejected.add(plan["name"])
     delivered_wall = time.time()
     window = delivered.get("window") or {}
 
