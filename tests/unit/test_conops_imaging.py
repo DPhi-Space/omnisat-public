@@ -561,17 +561,37 @@ def test_a_product_that_does_not_match_its_checksum_is_not_kept(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_a_refused_downlink_ends_the_run_with_the_reason():
+def test_a_tenant_that_may_not_downlink_skips_the_downlink_with_the_reason():
+    logged = []
+
     def refusing(method, url, body=None, timeout=None):
         raise _refusal(403, "missing permission: downlink.message.create")
 
+    accepted = conops_imaging.downlink(
+        refusing,
+        DOWNLINK_API,
+        "run-1-report",
+        b"report",
+        "https://example.invalid",
+        log=lambda message, **_kwargs: logged.append(message),
+    )
+
+    assert accepted is None
+    assert "(403)" in logged[-1]
+    assert "downlink.message.create" in logged[-1]
+
+
+def test_a_failing_downlink_ends_the_run_with_the_reason():
+    def failing(method, url, body=None, timeout=None):
+        raise _refusal(503, "relay unavailable")
+
     with pytest.raises(conops_imaging.ConopsAborted) as aborted:
         conops_imaging.downlink(
-            refusing, DOWNLINK_API, "run-1-report", b"report", "https://example.invalid"
+            failing, DOWNLINK_API, "run-1-report", b"report", "https://example.invalid"
         )
 
-    assert "(403)" in str(aborted.value)
-    assert "downlink.message.create" in str(aborted.value)
+    assert "(503)" in str(aborted.value)
+    assert "relay unavailable" in str(aborted.value)
 
 
 def test_downlink_completion_polls_the_accepted_session_not_the_service_status():
@@ -785,8 +805,7 @@ def test_the_pass_record_reads_the_capture_off_the_spacecraft():
 
     assert headline["target_visible_during_pass"] is True
     assert headline["wheels_saturated_during_pass"] is False
-    assert headline["pointing_error_at_capture_deg"] == 0.41
-    assert headline["peak_pointing_error_deg"] == 14.2
+    assert "pointing_error_at_capture_deg" not in headline
     assert headline["battery_delta_percent"] == -1.5
     assert headline["peak_camera_power_w"] == 6.5
     assert headline["camera_temperature_at_capture_c"] == 23.5

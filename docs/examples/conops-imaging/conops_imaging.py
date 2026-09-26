@@ -1011,10 +1011,8 @@ def summarise_pass(queried: Any, *, at: float) -> Any:
         return (series.get(key) or {}).get(field)
 
     headline = {
-        # There is deliberately no "settled" minimum: before the slew the error is measured
-        # against whatever the spacecraft was pointing at, which can read as flawless aim.
-        "pointing_error_at_capture_deg": stat("pointing_error_deg", "at_capture"),
-        "peak_pointing_error_deg": stat("pointing_error_deg", "max"),
+        # Pointing error stays out: it spikes to tens of degrees around the exposure, so
+        # neither its value at capture nor its peak says how well the target was held.
         "peak_attitude_error_deg": stat("attitude_error_deg", "max"),
         "peak_body_rate_deg_s": stat("body_rate_deg_s", "max"),
         "target_visible_during_pass": _flagged(series, "target_visible"),
@@ -1112,7 +1110,11 @@ def downlink(
     *args: Any,
     **options: Any,
 ) -> Any:
-    """Hand one artefact to downlink-service and return its accepted session."""
+    """Hand one artefact to downlink-service and return its accepted session.
+
+    Returns None when the Tenant may not downlink (403): phase 7 is optional, and the
+    artefacts are already in tenant storage.
+    """
     name, content, webhook_url = args
     log = options.get("log", print)
     try:
@@ -1129,10 +1131,14 @@ def downlink(
             DOWNLINK_TIMEOUT_SECONDS,
         )
     except HTTPError as error:
-        raise ConopsAborted(
+        refusal = (
             f"downlink-service refused {name} ({error.code}): {error_detail(error)}; "
             f"the artefacts are still in {RUN_DIRECTORY}"
-        ) from None
+        )
+        if error.code == 403:
+            log(f"[downlink] {refusal}; skipping the downlink", flush=True)
+            return None
+        raise ConopsAborted(refusal) from None
     log(f"[downlink] accepted {name}: {accepted}", flush=True)
     return accepted
 
@@ -1146,7 +1152,7 @@ def _downlink_artifacts(
     image_name: str,
     paths: tuple[Path, Path, Path],
     callback_url: str,
-) -> None:
+) -> bool:
     segmented_path, report_path, pass_path = paths
     artefacts = [
         (f"{image_name}-segmented", segmented_path.read_bytes()),
@@ -1162,13 +1168,16 @@ def _downlink_artifacts(
         print(
             "[downlink] no pass record to send; telemetry was unavailable", flush=True
         )
-    sessions = [
-        downlink(http_json, DOWNLINK_API, name, content, callback_url)
-        for name, content in artefacts
-    ]
+    sessions = []
+    for name, content in artefacts:
+        accepted = downlink(http_json, DOWNLINK_API, name, content, callback_url)
+        if accepted is None:
+            return False
+        sessions.append(accepted)
     for accepted in sessions:
         session = wait_for_downlink_completion(http_json, DOWNLINK_API, accepted)
         print(f"[downlink] completed: {session}", flush=True)
+    return True
 
 
 def _characterise(
@@ -1273,14 +1282,15 @@ def run_driver() -> None:
     report_path.write_text(report + "\n")
     print(f"[analyse] {report}", flush=True)
 
-    _downlink_artifacts(
+    downlinked = _downlink_artifacts(
         queried,
         image_name,
         (segmented_path, report_path, pass_path),
         downlink_callback_url,
     )
+    outcome = "downlinked" if downlinked else f"left in {RUN_DIRECTORY}"
     print(
-        f"phase=done {plan['name']} imaged, segmented, characterised, analysed and downlinked",
+        f"phase=done {plan['name']} imaged, segmented, characterised, analysed and {outcome}",
         flush=True,
     )
 

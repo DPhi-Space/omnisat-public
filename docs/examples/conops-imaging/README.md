@@ -10,10 +10,11 @@ Run this example only on an approved single-tenant flatsat. Before starting,
 ask the platform operator to confirm that:
 
 - your tenant has `camera.capture.write`, `camera.request.read`,
-  `camera.product.read`, `telemetry.read`, and `ai.inference.invoke`;
+  `camera.product.read`, `telemetry.read`, and `ai.inference.invoke`, plus
+  `downlink.message.create` if phase 7 should downlink;
 - the flatsat camera returns frames with scene content (see
   [The capture needs scene content](#the-capture-needs-scene-content)); and
-- relay downlink is available for this test.
+- relay downlink is available for this test, if phase 7 should downlink.
 
 Downlink sessions are not durable or tenant-isolated, and `completed` does not
 prove that a specific file reached its destination. Keep the results in tenant
@@ -44,7 +45,7 @@ The job has eight phases:
 | 4 `segment` | Use MobileSAM on the GPU to segment the image. |
 | 5 `characterise` | Query historical telemetry to describe the spacecraft during the pass. |
 | 6 `analyse` | Ask the platform AI service to write a short observation report. |
-| 7 `downlink` | Submit the segmentation, report, and pass record for downlink and monitor each transfer. |
+| 7 `downlink` | Submit the segmentation, report, and pass record for downlink and monitor each transfer. Skipped, with the reason, when downlink-service answers `403`. |
 
 camera-service chooses the pass. It searches up to two hours of mission time
 ahead and refuses a target it cannot image in that time, so you can submit the
@@ -236,9 +237,10 @@ GET /telemetry/api/v1/telemetry/metrics/range
 The response describes the spacecraft during the pass, including pointing
 error, body rate, wheel saturation, battery use, camera power and temperature,
 and ground position. The job stores the full series and gives a short summary to
-the AI model. The summary uses pointing error at capture and peak pointing
-error, not the minimum value, because the error before the slew is measured
-against a different target and can read as a misleading zero.
+the AI model. The summary leaves pointing error out: it spikes to tens of
+degrees around the exposure, so neither its value at capture nor its peak
+describes how well the target was held. The full series is still in the pass
+record.
 
 ### Why phase 5 may wait
 
