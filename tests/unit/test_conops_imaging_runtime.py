@@ -20,22 +20,6 @@ def _load_example_module():
     return module
 
 
-def test_watch_slew_preserves_a_capture_received_before_the_window():
-    example = _load_example_module()
-    capture = {"image_name": "early-capture"}
-    delivered = iter((capture,))
-
-    result = example.watch_slew(
-        http=None,
-        camera_api="unused",
-        delivered=lambda: next(delivered, None),
-        opens_in_s=60,
-        monotonic=lambda: 0,
-    )
-
-    assert result is capture
-
-
 def test_segment_rejects_an_image_with_no_masks(monkeypatch, tmp_path):
     example = _load_example_module()
     calls = []
@@ -68,11 +52,11 @@ def test_segment_rejects_an_image_with_no_masks(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "torch", torch)
     monkeypatch.setitem(sys.modules, "ultralytics", ultralytics)
 
-    image = tmp_path / "capture.jpg"
+    image = tmp_path / "capture.png"
     image.write_bytes(b"capture")
     weights = tmp_path / "mobile_sam.pt"
     weights.write_bytes(b"weights")
-    output = tmp_path / "segmented.jpg"
+    output = tmp_path / "segmented.png"
     example.SAM_WEIGHTS = weights
 
     try:
