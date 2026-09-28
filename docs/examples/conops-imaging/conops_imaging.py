@@ -85,7 +85,9 @@ ACCESS_HORIZON_SECONDS = float(os.getenv("ACCESS_HORIZON_SECONDS", "7200"))
 # The capture's `duration_s`: how long the camera images, and the shortest pass window
 # camera-service will accept. MultiScape200 passes at its 30 deg off-nadir limit last about
 # 90 s at most, so a value near that is refused as `unsatisfiable_geometry` for every target.
-MIN_WINDOW_SECONDS = float(os.getenv("MIN_WINDOW_SECONDS", "2"))
+# Keep it at 1 s on Softsat: longer strips exceed its Sentinel Hub request limit and come
+# back black.
+MIN_WINDOW_SECONDS = float(os.getenv("MIN_WINDOW_SECONDS", "1"))
 
 # satellite-manager commits an admitted capture to its window within seconds; this only
 # bounds a scheduler that never answers.
