@@ -21,6 +21,11 @@ const sidebars = {
     },
     {
       type: "category",
+      label: "Billing",
+      items: ["billing/usage"],
+    },
+    {
+      type: "category",
       label: "Guides",
       items: [
         "guides/workloads",

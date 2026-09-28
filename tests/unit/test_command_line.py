@@ -121,7 +121,7 @@ async def test_billing_commands_dispatch_without_a_tenant_argument():
         )
 
 
-def test_billing_rich_and_json_output_preserve_decimal_strings(monkeypatch):
+def test_billing_rich_output_formats_decimals_and_json_preserves_precision(monkeypatch):
     output = io.StringIO()
     monkeypatch.setattr(
         command_line, "console", Console(file=output, force_terminal=False)
@@ -131,11 +131,116 @@ def test_billing_rich_and_json_output_preserve_decimal_strings(monkeypatch):
 
     command_line._render_billing(result, args, as_json=False)
     assert "Billing Manager" in output.getvalue()
-    assert "0.000000000000000001" in output.getvalue()
+    assert "0.00" in output.getvalue()
+    assert "0.000000000000000001" not in output.getvalue()
     output.seek(0)
     output.truncate()
     command_line._render_billing(result, args, as_json=True)
     assert '"0.000000000000000001"' in output.getvalue()
+
+
+def test_billing_usage_separates_monthly_usage_from_overage(monkeypatch):
+    output = io.StringIO()
+    monkeypatch.setattr(
+        command_line, "console", Console(file=output, force_terminal=False, width=180)
+    )
+    args = command_line._command_parser().parse_args(["billing", "usage", "current"])
+    result = {
+        "meters": [
+            {
+                "meter": "cpu",
+                "resourceClass": None,
+                "unit": "core_hour",
+                "includedQuantity": "24.6486",
+                "observedQuantity": "25.126",
+                "includedUsedQuantity": "24.6486",
+                "remainingIncludedQuantity": "0",
+                "overageQuantity": "0.4764",
+                "unpricedExcessQuantity": "0",
+                "pricePerUnit": "0.05",
+                "charge": "0.02382",
+            }
+        ]
+    }
+
+    command_line._render_billing(result, args, as_json=False)
+
+    monthly, overage = output.getvalue().split("Overage Charges")
+    assert "Monthly Usage" in monthly
+    assert "Included Quantity" in monthly
+    assert "Observed Quantity" in monthly
+    assert "Remaining Included" in monthly
+    assert "Price Per Unit" not in monthly
+    assert "Overage Quantity" in overage
+    assert "Unpriced Excess" in overage
+    assert "Price Per Unit" in overage
+    assert "Charge" in overage
+    assert "Included Quantity" not in overage
+    assert "25.13" in monthly
+    assert "0.48" in overage
+    assert "0.02" in overage
+
+
+def test_billing_plan_output_uses_tables(monkeypatch):
+    output = io.StringIO()
+    monkeypatch.setattr(
+        command_line, "console", Console(file=output, force_terminal=False, width=180)
+    )
+    args = command_line._command_parser().parse_args(["billing", "plan", "get"])
+    result = {
+        "tenantId": "tenant-a",
+        "currency": "USD",
+        "initialPeriod": {
+            "startsAt": "2026-09-01T00:00:00Z",
+            "prorationFactor": "0.25",
+        },
+        "meterTerms": [
+            {
+                "meter": "gpu",
+                "resourceClass": "thor-gpu",
+                "planVersionId": "7367212a-b808-4ab4-a547-4f11aa6fc48d",
+                "unit": "capacity_unit_hour",
+                "includedQuantity": "10.126",
+                "capacityLimit": "1",
+                "observedQuantity": "1.614445123456789",
+                "overageEnabled": True,
+            }
+        ],
+    }
+
+    command_line._render_billing(result, args, as_json=False)
+
+    rendered = output.getvalue()
+    assert "Billing Manager · Billing Plan" in rendered
+    assert "Tenant Id" in rendered
+    assert "Initial Period" in rendered
+    assert "Proration Factor" in rendered
+    assert "Meter Terms" in rendered
+    assert "Resource Class" in rendered
+    assert "thor-gpu" in rendered
+    assert "Yes" in rendered
+    assert "├──" not in rendered
+    assert "10.13" in rendered
+    assert "1.00" in rendered
+    assert "1.61" in rendered
+    assert "7367212a-b808-4ab4-a547-4f11aa6fc48d" in rendered
+    assert "2026-09-01T00:00:00Z" in rendered
+
+
+def test_empty_billing_statement_list_uses_table(monkeypatch):
+    output = io.StringIO()
+    monkeypatch.setattr(
+        command_line, "console", Console(file=output, force_terminal=False)
+    )
+    args = command_line._command_parser().parse_args(["billing", "statement", "list"])
+
+    command_line._render_billing({"items": [], "nextCursor": None}, args, as_json=False)
+
+    rendered = output.getvalue()
+    assert "Usage Statements" in rendered
+    assert "Next Cursor" in rendered
+    assert "Items" in rendered
+    assert "(empty)" in rendered
 
 
 @pytest.mark.asyncio

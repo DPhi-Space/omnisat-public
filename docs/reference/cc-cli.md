@@ -80,6 +80,10 @@ cc-cli USERNAME TENANT billing statement get STATEMENT-ID
 automation; monetary amounts and quantities retain their exact decimal strings.
 The same commands work in the interactive shell under `billing`.
 
+See [Understand billing usage](../billing/usage.md) for the meaning of included
+usage, remaining allowance, priced overage, unpriced excess, and each displayed
+meter unit.
+
 The Billing Manager client uses the public gateway at
 `https://api.dphi.space/billing-manager` by default. Set `BILLING_MANAGER_URL`
 only for an approved development endpoint. Control Status and Statement history

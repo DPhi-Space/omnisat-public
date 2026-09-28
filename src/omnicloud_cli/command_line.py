@@ -12,8 +12,9 @@ import socket
 import ssl
 import sys
 import time
-from collections.abc import Callable, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
@@ -65,6 +66,53 @@ _COMMANDS = (
     "clear",
     "help",
     "quit",
+)
+_BILLING_DECIMAL_FIELDS = frozenset(
+    {
+        "amount",
+        "capacityLimit",
+        "charge",
+        "consumed",
+        "effectiveLimit",
+        "includedQuantity",
+        "includedUsedQuantity",
+        "initialIncludedQuantity",
+        "initialOverageAdmissionThreshold",
+        "initialRecurringCharge",
+        "observedQuantity",
+        "overageAdmissionThreshold",
+        "overageQuantity",
+        "pricePerUnit",
+        "prorationFactor",
+        "quantityDelta",
+        "recurringCharge",
+        "recurringMonthlyCharge",
+        "remaining",
+        "remainingIncludedQuantity",
+        "remainingSeconds",
+        "totalCharge",
+        "totalSeconds",
+        "unpricedExcessQuantity",
+        "variableCharge",
+    }
+)
+_BILLING_USAGE_COLUMNS = (
+    "meter",
+    "resourceClass",
+    "unit",
+    "includedQuantity",
+    "observedQuantity",
+    "includedUsedQuantity",
+    "remainingIncludedQuantity",
+)
+_BILLING_OVERAGE_COLUMNS = (
+    "meter",
+    "resourceClass",
+    "unit",
+    "overageQuantity",
+    "unpricedExcessQuantity",
+    "pricePerUnit",
+    "charge",
 )
 _RUN_PHASES = (
     "Pending",
@@ -1190,6 +1238,106 @@ def _remember_build_ids(
     _cache_ids(tenant, "build", observed_ids)
 
 
+def _billing_label(value: str) -> str:
+    words: list[str] = []
+    start = 0
+    for index, character in enumerate(value):
+        if index > start and character.isupper():
+            words.append(value[start:index])
+            start = index
+    words.append(value[start:])
+    return " ".join(word.capitalize() for word in words)
+
+
+def _billing_value(value: object, *, field: str | None = None) -> str:
+    if value is None:
+        return "—"
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    if field in _BILLING_DECIMAL_FIELDS:
+        try:
+            return f"{Decimal(str(value)):.2f}"
+        except (InvalidOperation, ValueError):
+            pass
+    return str(value)
+
+
+def _billing_mapping_table(title: str, values: dict[str, object]) -> Table:
+    table = Table("Field", "Value", title=title)
+    for key, value in values.items():
+        table.add_row(_billing_label(key), _billing_value(value, field=key))
+    return table
+
+
+def _billing_records_table(
+    title: str, records: list[dict[str, object]], columns: list[str] | tuple[str, ...]
+) -> Table:
+    table = Table(*(_billing_label(key) for key in columns), title=title)
+    for record in records:
+        table.add_row(*(_billing_value(record.get(key), field=key) for key in columns))
+    return table
+
+
+def _billing_list_table(title: str, values: list[object]) -> Table:
+    records = [value for value in values if isinstance(value, dict)]
+    if len(records) == len(values) and records:
+        columns = list(dict.fromkeys(key for record in records for key in record))
+        return _billing_records_table(title, records, columns)
+
+    table = Table("Value", title=title)
+    if not values:
+        table.add_row("(empty)")
+    else:
+        for value in values:
+            table.add_row(_billing_value(value))
+    return table
+
+
+def _render_billing_tables(
+    result: object, *, title: str, split_usage_meters: bool = False
+) -> None:
+    heading = f"Billing Manager · {title}"
+    if not isinstance(result, dict):
+        console.print(f"[bold]{heading}[/bold]")
+        console.print(_billing_mapping_table("Details", {"value": result}))
+        return
+
+    console.print(f"[bold]{heading}[/bold]")
+    scalar_values = {
+        key: value
+        for key, value in result.items()
+        if not isinstance(value, (dict, list))
+    }
+    sections = {
+        key: value for key, value in result.items() if isinstance(value, (dict, list))
+    }
+    if scalar_values:
+        console.print(_billing_mapping_table("Details", scalar_values))
+    for key, value in sections.items():
+        section_title = _billing_label(key)
+        if isinstance(value, dict):
+            console.print(_billing_mapping_table(section_title, value))
+        elif (
+            split_usage_meters
+            and key == "meters"
+            and value
+            and all(isinstance(record, dict) for record in value)
+        ):
+            records = [record for record in value if isinstance(record, dict)]
+            console.print(
+                _billing_records_table("Monthly Usage", records, _BILLING_USAGE_COLUMNS)
+            )
+            console.print(
+                _billing_records_table(
+                    "Overage Charges", records, _BILLING_OVERAGE_COLUMNS
+                )
+            )
+        else:
+            console.print(_billing_list_table(section_title, value))
+
+
 def _render_billing(result: object, args: argparse.Namespace, *, as_json: bool) -> None:
     if as_json:
         console.print_json(json.dumps(result))
@@ -1202,24 +1350,11 @@ def _render_billing(result: object, args: argparse.Namespace, *, as_json: bool) 
         if args.billing_action == "list"
         else "Usage Statement",
     }[args.billing_resource]
-    tree = Tree(f"Billing Manager · {title}")
-
-    def add(parent: Tree, value: object) -> None:
-        if isinstance(value, dict):
-            for key, item in value.items():
-                child = parent.add(str(key))
-                add(child, item)
-        elif isinstance(value, list):
-            if not value:
-                parent.add("(empty)")
-            for index, item in enumerate(value, start=1):
-                child = parent.add(str(index))
-                add(child, item)
-        else:
-            parent.add(json.dumps(value, ensure_ascii=False))
-
-    add(tree, result)
-    console.print(tree)
+    _render_billing_tables(
+        result,
+        title=title,
+        split_usage_meters=args.billing_resource == "usage",
+    )
 
 
 def _render(

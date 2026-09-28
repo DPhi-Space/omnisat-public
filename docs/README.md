@@ -3,7 +3,8 @@
 This repository contains the customer documentation and `cc-cli` command-line
 client for the OmniCloud controlled pilot.
 
-The client also exposes Tenant Billing Manager reads. See the
+The client also exposes Tenant Billing Manager reads. Start with
+[Understand billing usage](billing/usage.md), then see the
 [`cc-cli` reference](reference/cc-cli.md#billing-manager) for commands and
 availability requirements.
 
