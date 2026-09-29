@@ -27,7 +27,7 @@ use and should be reserved for intentional local development.
 | `image` | `i` | `list` |
 | `storage` | `s` | `list`, `files`, `uplink`, `downlink` |
 | `ai` | None | `models`, `chat` |
-| `billing` | None | `control get`, `plan get`, `usage current`, `statement list`, `statement get` |
+| `billing` | None | `control get`, `plan get`, `usage current`, `statement current`, `statement list`, `statement get` |
 
 Run `help RESOURCE ACTION` in the interactive shell or this command without
 authenticating:
@@ -72,11 +72,16 @@ a Tenant ID:
 cc-cli USERNAME TENANT billing control get
 cc-cli USERNAME TENANT billing plan get
 cc-cli USERNAME TENANT billing usage current
+cc-cli USERNAME TENANT billing statement current
 cc-cli USERNAME TENANT billing statement list --limit 25
 cc-cli USERNAME TENANT billing statement get STATEMENT-ID
 ```
 
-`statement list` accepts `--cursor` from the previous page. Use `--json` for
+`usage current` focuses on period-to-date quantities and their underlying compute
+and storage reservations. `statement current` adds recurring, variable, and total
+charges plus attribution and completeness information. `statement list` and
+`statement get` read immutable closed history; list accepts `--cursor` from the
+previous page. Use `--json` for
 automation; monetary amounts and quantities retain their exact decimal strings.
 The same commands work in the interactive shell under `billing`.
 
@@ -86,11 +91,10 @@ meter unit.
 
 The Billing Manager client uses the public gateway at
 `https://api.dphi.space/billing-manager` by default. Set `BILLING_MANAGER_URL`
-only for an approved development endpoint. Control Status and Statement history
-commands are available in the client ahead of their server routes; until those
-routes are deployed, they return a server error. Billing Plan and usage reads
-require Billing Reader access, which may also be unavailable until the platform
-assigns that capability.
+only for an approved development endpoint. Billing reads require Billing Reader
+access; Control Status requires the corresponding Usage Control permission. The
+CLI derives Tenant identity from the signed-in token and never accepts a Tenant
+override for these reads.
 
 ## Interactive terminal
 

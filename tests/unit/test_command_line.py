@@ -42,6 +42,10 @@ def test_billing_command_grammar_help_and_completion():
     assert (
         parser.parse_args(["billing", "usage", "current"]).billing_action == "current"
     )
+    assert (
+        parser.parse_args(["billing", "statement", "current"]).billing_action
+        == "current"
+    )
     listing = parser.parse_args(
         ["billing", "statement", "list", "--limit", "10", "--cursor", "next"]
     )
@@ -77,6 +81,7 @@ def test_billing_command_grammar_help_and_completion():
         "statement",
     ]
     assert command_line._completion_candidates("billing statement ", "", set()) == [
+        "current",
         "list",
         "get",
     ]
@@ -94,6 +99,9 @@ async def test_billing_commands_dispatch_without_a_tenant_argument():
         async def get_current_usage(self):
             return {"kind": "usage"}
 
+        async def get_current_statement(self):
+            return {"kind": "current-statement"}
+
         async def list_statements(self, *, limit, cursor):
             return {"kind": "list", "limit": limit, "cursor": cursor}
 
@@ -106,6 +114,10 @@ async def test_billing_commands_dispatch_without_a_tenant_argument():
         (["billing", "control", "get"], {"kind": "control"}),
         (["billing", "plan", "get"], {"kind": "plan"}),
         (["billing", "usage", "current"], {"kind": "usage"}),
+        (
+            ["billing", "statement", "current"],
+            {"kind": "current-statement"},
+        ),
         (
             ["billing", "statement", "list", "--limit", "2", "--cursor", "next"],
             {"kind": "list", "limit": 2, "cursor": "next"},
@@ -227,6 +239,81 @@ def test_billing_plan_output_uses_tables(monkeypatch):
     assert "2026-09-01T00:00:00Z" in rendered
 
 
+def test_current_statement_renders_reservations_uncertainty_and_charges(monkeypatch):
+    output = io.StringIO()
+    monkeypatch.setattr(
+        command_line, "console", Console(file=output, force_terminal=False, width=240)
+    )
+    args = command_line._command_parser().parse_args(
+        ["billing", "statement", "current"]
+    )
+    result = {
+        "currency": "USD",
+        "recurringCharge": "100",
+        "variableCharge": "0.12",
+        "totalCharge": "100.12",
+        "meters": [
+            {
+                "meter": "storage",
+                "resourceClass": None,
+                "unit": "gibibyte_hour",
+                "includedQuantity": "0",
+                "observedQuantity": "120",
+                "includedUsedQuantity": "0",
+                "remainingIncludedQuantity": "0",
+                "overageQuantity": "120",
+                "unpricedExcessQuantity": "0",
+                "pricePerUnit": "0.001",
+                "charge": "0.12",
+            }
+        ],
+        "computeReservations": [
+            {
+                "reservationId": "pod-1",
+                "sourceKind": "workload-run",
+                "sourceId": "run-1",
+                "component": "processor",
+                "status": "active",
+                "lastConfirmedAt": "2026-09-29T10:00:00Z",
+                "estimatedThroughAt": "2026-09-29T10:15:00Z",
+                "uncertain": True,
+                "allocations": {
+                    "cpuCores": "2",
+                    "memoryGib": "4",
+                    "gpuAccesses": 1,
+                },
+                "roundedDurationMinutes": 15,
+                "corrections": [{"reason": "confirmed by operator"}],
+            }
+        ],
+        "storageReservations": [
+            {
+                "reservationId": "volume-1",
+                "volumeName": "default",
+                "status": "active",
+                "provisionedGib": "5",
+                "elapsedHours": "24",
+                "observedQuantity": "120",
+                "provisionedAt": "2026-09-28T10:00:00Z",
+                "lastObservedAt": "2026-09-29T10:00:00Z",
+                "releasedAt": None,
+            }
+        ],
+    }
+
+    command_line._render_billing(result, args, as_json=False)
+
+    rendered = output.getvalue()
+    assert "Billing Manager · Current Usage Statement" in rendered
+    assert "Monthly Usage" in rendered and "Overage Charges" in rendered
+    assert "Compute Reservations" in rendered and "Storage Reservations" in rendered
+    assert "Uncertain" in rendered and "Yes" in rendered
+    assert "Cpu Cores" in rendered and "2.00" in rendered
+    assert "Provisioned Gib" in rendered and "5.00" in rendered
+    assert "Total Charge" in rendered and "100.12" in rendered
+    assert "confirmed by operator" in rendered
+
+
 def test_empty_billing_statement_list_uses_table(monkeypatch):
     output = io.StringIO()
     monkeypatch.setattr(
@@ -250,6 +337,7 @@ def test_empty_billing_statement_list_uses_table(monkeypatch):
         ("billing control get", "control-data"),
         ("billing plan get", "plan-data"),
         ("billing usage current", "usage-data"),
+        ("billing statement current", "current-statement-data"),
         ("billing statement list", "statement-list-data"),
         ("billing statement get statement-1", "statement-data"),
     ],
@@ -275,6 +363,9 @@ async def test_interactive_billing_command_fetches_data(
 
         async def get_current_usage(self):
             return {"value": "usage-data"}
+
+        async def get_current_statement(self):
+            return {"value": "current-statement-data"}
 
         async def list_statements(self, *, limit, cursor):
             return {"value": "statement-list-data"}

@@ -21,6 +21,7 @@ async def test_billing_reads_use_public_gateway_and_no_caller_selected_tenant():
             await client.get_control(),
             await client.get_plan(),
             await client.get_current_usage(),
+            await client.get_current_statement(),
             await client.list_statements(limit=10, cursor="next"),
             await client.get_statement("statement-1"),
         ]
@@ -29,10 +30,11 @@ async def test_billing_reads_use_public_gateway_and_no_caller_selected_tenant():
         "/billing-manager/api/v1/control-status",
         "/billing-manager/api/v1/plan",
         "/billing-manager/api/v1/usage",
+        "/billing-manager/api/v1/statement",
         "/billing-manager/api/v1/statements",
         "/billing-manager/api/v1/statements/statement-1",
     ]
-    assert requests[3].url.query == b"limit=10&cursor=next"
+    assert requests[4].url.query == b"limit=10&cursor=next"
     assert all(request.method == "GET" for request in requests)
     assert all(
         request.headers["Authorization"] == "Bearer tenant-token"

@@ -12,8 +12,8 @@ import socket
 import ssl
 import sys
 import time
-from collections.abc import Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
@@ -72,6 +72,9 @@ _BILLING_DECIMAL_FIELDS = frozenset(
         "amount",
         "capacityLimit",
         "charge",
+        "cpuCores",
+        "elapsedHours",
+        "memoryGib",
         "consumed",
         "effectiveLimit",
         "includedQuantity",
@@ -82,8 +85,10 @@ _BILLING_DECIMAL_FIELDS = frozenset(
         "observedQuantity",
         "overageAdmissionThreshold",
         "overageQuantity",
+        "provisionedGib",
         "pricePerUnit",
         "prorationFactor",
+        "quantity",
         "quantityDelta",
         "recurringCharge",
         "recurringMonthlyCharge",
@@ -113,6 +118,32 @@ _BILLING_OVERAGE_COLUMNS = (
     "unpricedExcessQuantity",
     "pricePerUnit",
     "charge",
+)
+_BILLING_COMPUTE_RESERVATION_COLUMNS = (
+    "reservationId",
+    "sourceKind",
+    "sourceId",
+    "component",
+    "status",
+    "cpuCores",
+    "memoryGib",
+    "gpuAccesses",
+    "roundedDurationMinutes",
+    "uncertain",
+    "lastConfirmedAt",
+    "estimatedThroughAt",
+    "corrections",
+)
+_BILLING_STORAGE_RESERVATION_COLUMNS = (
+    "reservationId",
+    "volumeName",
+    "status",
+    "provisionedGib",
+    "elapsedHours",
+    "observedQuantity",
+    "provisionedAt",
+    "lastObservedAt",
+    "releasedAt",
 )
 _RUN_PHASES = (
     "Pending",
@@ -795,7 +826,10 @@ def _add_command_parsers(
     statement_list.add_argument("--cursor", metavar="CURSOR", help="Next page cursor")
     statement_get = statement_actions.add_parser("get", help="Read a Usage Statement")
     statement_get.add_argument("statement_id", metavar="STATEMENT-ID")
-    billing_leaves.extend((statement_list, statement_get))
+    statement_current = statement_actions.add_parser(
+        "current", help="Read the current estimated Usage Statement"
+    )
+    billing_leaves.extend((statement_list, statement_get, statement_current))
     leaf_parsers.extend(
         [
             *workload_actions.choices.values(),
@@ -975,6 +1009,8 @@ async def _execute(
             return await billing_client.get_plan()
         if args.billing_resource == "usage":
             return await billing_client.get_current_usage()
+        if args.billing_action == "current":
+            return await billing_client.get_current_statement()
         if args.billing_action == "list":
             return await billing_client.list_statements(
                 limit=args.limit, cursor=args.cursor
@@ -1163,7 +1199,7 @@ def _completion_candidates(
             "control": ("get",),
             "plan": ("get",),
             "usage": ("current",),
-            "statement": ("list", "get"),
+            "statement": ("current", "list", "get"),
         }
         if len(words) == 2 or (len(words) == 3 and not line.endswith(" ")):
             return [
@@ -1295,6 +1331,28 @@ def _billing_list_table(title: str, values: list[object]) -> Table:
     return table
 
 
+def _billing_compute_reservations(values: list[object]) -> Table:
+    records: list[dict[str, object]] = []
+    for value in values:
+        if not isinstance(value, dict):
+            continue
+        allocations = value.get("allocations")
+        flattened = dict(value)
+        if isinstance(allocations, dict):
+            flattened.update(allocations)
+        records.append(flattened)
+    return _billing_records_table(
+        "Compute Reservations", records, _BILLING_COMPUTE_RESERVATION_COLUMNS
+    )
+
+
+def _billing_storage_reservations(values: list[object]) -> Table:
+    records = [value for value in values if isinstance(value, dict)]
+    return _billing_records_table(
+        "Storage Reservations", records, _BILLING_STORAGE_RESERVATION_COLUMNS
+    )
+
+
 def _render_billing_tables(
     result: object, *, title: str, split_usage_meters: bool = False
 ) -> None:
@@ -1334,6 +1392,10 @@ def _render_billing_tables(
                     "Overage Charges", records, _BILLING_OVERAGE_COLUMNS
                 )
             )
+        elif key == "computeReservations" and isinstance(value, list):
+            console.print(_billing_compute_reservations(value))
+        elif key == "storageReservations" and isinstance(value, list):
+            console.print(_billing_storage_reservations(value))
         else:
             console.print(_billing_list_table(section_title, value))
 
@@ -1346,14 +1408,19 @@ def _render_billing(result: object, args: argparse.Namespace, *, as_json: bool) 
         "control": "Usage Control Status",
         "plan": "Billing Plan",
         "usage": "Current Usage",
-        "statement": "Usage Statements"
-        if args.billing_action == "list"
-        else "Usage Statement",
+        "statement": (
+            "Usage Statements"
+            if args.billing_action == "list"
+            else "Current Usage Statement"
+            if args.billing_action == "current"
+            else "Usage Statement"
+        ),
     }[args.billing_resource]
     _render_billing_tables(
         result,
         title=title,
-        split_usage_meters=args.billing_resource == "usage",
+        split_usage_meters=args.billing_resource == "usage"
+        or (args.billing_resource == "statement" and args.billing_action != "list"),
     )
 
 
