@@ -3,7 +3,7 @@ spec:
     - name: gpu-check
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command:
         - python
         - -c

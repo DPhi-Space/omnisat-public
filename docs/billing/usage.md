@@ -7,11 +7,17 @@ payment.
 Use these commands for the current period:
 
 ```text
-cc-cli> billing usage current
+cc-cli> billing usage
 cc-cli> billing statement current
 ```
 
-`usage current` shows period-to-date quantities and their reservation evidence.
+`billing usage` shows period-to-date Monthly Usage and Overage Charges. Add
+`--compute` or `--storage` for reservation evidence, `--enrollment` for current
+Tenant enrollment, or `--verbose` for all usage metadata and reservations. Use a
+repeatable `--phase active|released|release_missing` filter to limit displayed
+reservations; a phase filter without a reservation option shows compute
+reservations.
+
 `statement current` adds recurring, variable, and total charges, attribution,
 completeness, and evidence gaps. Use `billing statement list` and `billing
 statement get STATEMENT-ID` for immutable closed history.
@@ -86,10 +92,9 @@ included in the plan.
 
 | Column | Meaning |
 | --- | --- |
-| **Included Quantity** | Allowance available for this billing period. The first period is prorated when enrollment starts partway through a month. |
-| **Observed Quantity** | Total rated reservation quantity through the Evidence Watermark. |
-| **Included Used Quantity** | Portion of rated quantity covered by the included allowance. |
-| **Remaining Included Quantity** | Allowance still available before overage begins. |
+| **Included** | Allowance available for this billing period. The first period is prorated when enrollment starts partway through a month. |
+| **Observed** | Total rated reservation quantity through the Evidence Watermark. |
+| **Remaining Included** | Allowance still available before overage begins. |
 
 For each meter, Billing Manager applies:
 
@@ -101,13 +106,12 @@ remaining included = included quantity - included used
 Suppose a plan includes `10.00` core-hours and reservations produce `13.00`
 core-hours:
 
-| Included | Observed | Included used | Remaining |
-| ---: | ---: | ---: | ---: |
-| 10.00 | 13.00 | 10.00 | 0.00 |
+| Included | Observed | Remaining |
+| ---: | ---: | ---: |
+| 10.00 | 13.00 | 0.00 |
 
-The separate **Observed Quantity** and **Included Used Quantity** columns make
-it possible to show both total consumption and how much of it the allowance
-covered.
+The **Observed** and **Remaining Included** columns show total consumption and
+how much allowance is still available.
 
 Storage has zero included allowance in the current Standard Plan, so all storage
 quantity appears as overage. Storage charges remain separate from the compute
@@ -120,8 +124,8 @@ exhausted.
 
 | Column | Meaning |
 | --- | --- |
-| **Overage Quantity** | Rated quantity beyond the included allowance. |
-| **Unpriced Excess Quantity** | Excess the Plan does not permit Billing Manager to price, normally because overage is disabled for that meter. |
+| **Overage** | Rated quantity beyond the included allowance. |
+| **Unpriced Excess** | Excess the Plan does not permit Billing Manager to price, normally because overage is disabled for that meter. |
 | **Price Per Unit** | Rate applied to priced overage. It does not apply to consumption covered by the allowance. |
 | **Charge** | Period-to-date variable charge for priced overage. |
 
@@ -140,13 +144,13 @@ observed core-hours, and a price of `0.05` per core-hour:
 | 3.00 | 0.00 | 0.05 | 0.15 |
 
 If overage is disabled, the same `3.00` excess is reported as **Unpriced
-Excess Quantity**. Its charge remains zero. Recording unpriced excess makes the
+Excess**. Its charge remains zero. Recording unpriced excess makes the
 unexpected consumption visible without treating it as billable usage.
 
 ## Why the current charge can be zero
 
-When rated quantity remains below the included quantity, all of it is shown as
-**Included Used Quantity**. Overage and its charge remain zero even
+When rated quantity remains below the included quantity, it is covered by the
+included allowance. Overage and its charge remain zero even
 though the table shows a price per unit.
 
 For example:

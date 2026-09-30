@@ -9,7 +9,7 @@ spec:
     - name: conops-driver
       mode: job
       image: registry.dphi.space/tenant-a/conops/imaging:v1
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "/app/conops_imaging.py"]
       env:
         # Replace this with a public HTTPS webhook that the off-cluster OBC can reach.

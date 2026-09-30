@@ -28,6 +28,7 @@ def test_customer_cli_command_grammar_and_aliases():
     assert parser.parse_args(["b", "create", "build.yaml"]).command == "build"
     assert parser.parse_args(["s", "list"]).command == "storage"
     assert parser.parse_args(["i", "list"]).command == "images"
+    assert parser.parse_args(["bl", "plan"]).command == "billing"
     assert parser.parse_args(["ai", "chat", "hello"]).ai_command == "chat"
     with pytest.raises(SystemExit):
         parser.parse_args(["tenant", "list"])
@@ -38,10 +39,23 @@ def test_billing_command_grammar_help_and_completion():
     assert (
         parser.parse_args(["billing", "control", "get"]).billing_resource == "control"
     )
-    assert parser.parse_args(["billing", "plan", "get"]).billing_action == "get"
-    assert (
-        parser.parse_args(["billing", "usage", "current"]).billing_action == "current"
+    assert parser.parse_args(["billing", "plan"]).billing_action is None
+    usage = parser.parse_args(
+        [
+            "bl",
+            "usage",
+            "--compute",
+            "--storage",
+            "--enrollment",
+            "--phase",
+            "active",
+            "--phase",
+            "released",
+        ]
     )
+    assert usage.command == "billing"
+    assert usage.compute and usage.storage and usage.enrollment
+    assert usage.phase == ["active", "released"]
     assert (
         parser.parse_args(["billing", "statement", "current"]).billing_action
         == "current"
@@ -54,7 +68,11 @@ def test_billing_command_grammar_help_and_completion():
         parser.parse_args(["billing", "statement", "get", "s-1"]).statement_id == "s-1"
     )
     with pytest.raises(SystemExit):
-        parser.parse_args(["billing", "plan", "get", "tenant-b"])
+        parser.parse_args(["billing", "plan", "get"])
+    with pytest.raises(SystemExit):
+        parser.parse_args(["billing", "usage", "current"])
+    with pytest.raises(SystemExit):
+        parser.parse_args(["billing", "usage", "--phase", "unknown"])
     with pytest.raises(SystemExit):
         parser.parse_args(["billing", "statement", "list", "--limit", "101"])
     assert command_line._interactive_help_arguments(
@@ -65,15 +83,12 @@ def test_billing_command_grammar_help_and_completion():
         "get",
         "--help",
     ]
-    assert command_line._interactive_help_arguments(["billing", "plan"]) == [
-        "billing",
-        "plan",
+    assert command_line._interactive_help_arguments(["billing", "plan"]) is None
+    assert command_line._interactive_help_arguments(["bl", "usage", "help"]) == [
+        "bl",
+        "usage",
         "--help",
     ]
-    assert command_line._interactive_help_arguments(["billing", "plan", "get"]) is None
-    assert command_line._interactive_help_arguments(
-        ["billing", "plan", "get", "help"]
-    ) == ["billing", "plan", "get", "--help"]
     assert command_line._completion_candidates("billing ", "", set()) == [
         "control",
         "plan",
@@ -84,6 +99,18 @@ def test_billing_command_grammar_help_and_completion():
         "current",
         "list",
         "get",
+    ]
+    assert command_line._completion_candidates("bl usage --", "--", set()) == [
+        "--verbose",
+        "--compute",
+        "--storage",
+        "--enrollment",
+        "--phase",
+    ]
+    assert command_line._completion_candidates("billing usage --phase ", "", set()) == [
+        "active",
+        "released",
+        "release_missing",
     ]
 
 
@@ -112,8 +139,8 @@ async def test_billing_commands_dispatch_without_a_tenant_argument():
     parser = command_line._command_parser()
     cases = (
         (["billing", "control", "get"], {"kind": "control"}),
-        (["billing", "plan", "get"], {"kind": "plan"}),
-        (["billing", "usage", "current"], {"kind": "usage"}),
+        (["billing", "plan"], {"kind": "plan"}),
+        (["bl", "usage"], {"kind": "usage"}),
         (
             ["billing", "statement", "current"],
             {"kind": "current-statement"},
@@ -133,12 +160,35 @@ async def test_billing_commands_dispatch_without_a_tenant_argument():
         )
 
 
+@pytest.mark.asyncio
+async def test_billing_usage_enrollment_wraps_both_raw_responses():
+    class Billing:
+        async def get_current_usage(self):
+            return {"tenantId": "tenant-a", "meters": []}
+
+        async def get_plan(self):
+            return {"tenantId": "tenant-a", "planName": "standard"}
+
+    args = command_line._command_parser().parse_args(
+        ["billing", "usage", "--enrollment"]
+    )
+
+    assert await command_line._execute(
+        object(),
+        args,
+        billing_client=Billing(),  # type: ignore[arg-type]
+    ) == {
+        "usage": {"tenantId": "tenant-a", "meters": []},
+        "enrollment": {"tenantId": "tenant-a", "planName": "standard"},
+    }
+
+
 def test_billing_rich_output_formats_decimals_and_json_preserves_precision(monkeypatch):
     output = io.StringIO()
     monkeypatch.setattr(
         command_line, "console", Console(file=output, force_terminal=False)
     )
-    args = command_line._command_parser().parse_args(["billing", "usage", "current"])
+    args = command_line._command_parser().parse_args(["billing", "usage"])
     result = {"meters": [{"charge": "0.000000000000000001"}]}
 
     command_line._render_billing(result, args, as_json=False)
@@ -156,8 +206,10 @@ def test_billing_usage_separates_monthly_usage_from_overage(monkeypatch):
     monkeypatch.setattr(
         command_line, "console", Console(file=output, force_terminal=False, width=180)
     )
-    args = command_line._command_parser().parse_args(["billing", "usage", "current"])
+    args = command_line._command_parser().parse_args(["billing", "usage"])
     result = {
+        "tenantId": "tenant-a",
+        "evidenceWatermark": "2026-09-30T10:00:00Z",
         "meters": [
             {
                 "meter": "cpu",
@@ -172,33 +224,154 @@ def test_billing_usage_separates_monthly_usage_from_overage(monkeypatch):
                 "pricePerUnit": "0.05",
                 "charge": "0.02382",
             }
-        ]
+        ],
+        "computeReservations": [{"reservationId": "pod-1", "status": "active"}],
+        "storageReservations": [{"reservationId": "volume-1", "status": "active"}],
     }
 
     command_line._render_billing(result, args, as_json=False)
 
     monthly, overage = output.getvalue().split("Overage Charges")
     assert "Monthly Usage" in monthly
-    assert "Included Quantity" in monthly
-    assert "Observed Quantity" in monthly
+    assert "Included" in monthly
+    assert "Observed" in monthly
+    assert "Included Quantity" not in monthly
+    assert "Observed Quantity" not in monthly
+    assert "Included Used" not in monthly
     assert "Remaining Included" in monthly
     assert "Price Per Unit" not in monthly
-    assert "Overage Quantity" in overage
+    assert "Overage" in overage
+    assert "Overage Quantity" not in overage
     assert "Unpriced Excess" in overage
     assert "Price Per Unit" in overage
     assert "Charge" in overage
-    assert "Included Quantity" not in overage
+    assert "Included" not in overage
     assert "25.13" in monthly
     assert "0.48" in overage
     assert "0.02" in overage
+    assert "Tenant Id" not in output.getvalue()
+    assert "Evidence Watermark" not in output.getvalue()
+    assert "Compute Reservations" not in output.getvalue()
+    assert "Storage Reservations" not in output.getvalue()
 
 
-def test_billing_plan_output_uses_tables(monkeypatch):
+def test_billing_usage_verbose_restores_metadata_and_reservations(monkeypatch):
+    output = io.StringIO()
+    monkeypatch.setattr(
+        command_line, "console", Console(file=output, force_terminal=False, width=240)
+    )
+    args = command_line._command_parser().parse_args(["billing", "usage", "--verbose"])
+    result = {
+        "tenantId": "tenant-a",
+        "evidenceWatermark": "2026-09-30T10:00:00Z",
+        "meters": [],
+        "computeReservations": [
+            {
+                "reservationId": "pod-1",
+                "status": "active",
+                "allocations": {"cpuCores": "2"},
+                "roundedDurationMinutes": 15,
+            }
+        ],
+        "storageReservations": [{"reservationId": "volume-1", "status": "released"}],
+    }
+
+    command_line._render_billing(result, args, as_json=False)
+
+    rendered = output.getvalue()
+    assert "Tenant Id" in rendered and "tenant-a" in rendered
+    assert "Evidence Watermark" in rendered
+    assert "Monthly Usage" in rendered and "Overage Charges" in rendered
+    assert "Compute Reservations" in rendered and "pod-1" in rendered
+    assert "Duration" in rendered and "(min)" in rendered
+    assert "GPU" in rendered and "Accesses" in rendered
+    assert "Rounded Duration Minutes" not in rendered
+    assert "Storage Reservations" in rendered and "volume-1" in rendered
+
+
+@pytest.mark.parametrize(
+    ("flags", "show_compute", "show_storage"),
+    [
+        ([], True, False),
+        (["--storage"], False, True),
+        (["--compute", "--storage"], True, True),
+        (["--verbose", "--storage"], True, True),
+    ],
+)
+def test_billing_usage_phase_filters_requested_reservations(
+    monkeypatch, flags, show_compute, show_storage
+):
+    output = io.StringIO()
+    monkeypatch.setattr(
+        command_line, "console", Console(file=output, force_terminal=False, width=240)
+    )
+    args = command_line._command_parser().parse_args(
+        ["billing", "usage", *flags, "--phase", "released"]
+    )
+    result = {
+        "meters": [],
+        "computeReservations": [
+            {"reservationId": "compute-active", "status": "active"},
+            {"reservationId": "compute-released", "status": "released"},
+        ],
+        "storageReservations": [
+            {"reservationId": "storage-active", "status": "active"},
+            {"reservationId": "storage-released", "status": "released"},
+        ],
+    }
+
+    command_line._render_billing(result, args, as_json=False)
+
+    rendered = output.getvalue()
+    assert ("Compute Reservations" in rendered) is show_compute
+    assert ("compute-released"[:12] in rendered) is show_compute
+    assert "compute-active"[:12] not in rendered
+    assert ("Storage Reservations" in rendered) is show_storage
+    assert ("storage-released"[:12] in rendered) is show_storage
+    assert "storage-active"[:12] not in rendered
+
+
+def test_billing_usage_enrollment_renders_before_usage_and_json_stays_raw(monkeypatch):
     output = io.StringIO()
     monkeypatch.setattr(
         command_line, "console", Console(file=output, force_terminal=False, width=180)
     )
-    args = command_line._command_parser().parse_args(["billing", "plan", "get"])
+    args = command_line._command_parser().parse_args(
+        ["billing", "usage", "--enrollment", "--compute"]
+    )
+    result = {
+        "usage": {
+            "tenantId": "usage-tenant",
+            "meters": [],
+            "computeReservations": [],
+        },
+        "enrollment": {"tenantId": "enrollment-tenant", "planName": "standard"},
+    }
+
+    command_line._render_billing(result, args, as_json=False)
+    rendered = output.getvalue()
+    assert rendered.index("Tenant Enrollment") < rendered.index("Current Usage")
+    assert "enrollment-tenant" not in rendered
+    assert "Details" not in rendered
+    assert "usage-tenant" not in rendered
+
+    output.seek(0)
+    output.truncate()
+    command_line._render_billing(result, args, as_json=True)
+    rendered_json = output.getvalue()
+    assert '"usage"' in rendered_json and '"enrollment"' in rendered_json
+    assert "usage-tenant" in rendered_json
+
+
+@pytest.mark.parametrize("verbose", [False, True])
+def test_billing_plan_output_uses_tables(monkeypatch, verbose):
+    output = io.StringIO()
+    monkeypatch.setattr(
+        command_line, "console", Console(file=output, force_terminal=False, width=180)
+    )
+    args = command_line._command_parser().parse_args(
+        ["billing", "plan", *(["--verbose"] if verbose else [])]
+    )
     result = {
         "tenantId": "tenant-a",
         "currency": "USD",
@@ -224,7 +397,8 @@ def test_billing_plan_output_uses_tables(monkeypatch):
 
     rendered = output.getvalue()
     assert "Billing Manager · Billing Plan" in rendered
-    assert "Tenant Id" in rendered
+    assert ("Details" in rendered) is verbose
+    assert ("Tenant Id" in rendered) is verbose
     assert "Initial Period" in rendered
     assert "Proration Factor" in rendered
     assert "Meter Terms" in rendered
@@ -236,16 +410,19 @@ def test_billing_plan_output_uses_tables(monkeypatch):
     assert "1.00" in rendered
     assert "1.61" in rendered
     assert "7367212a-b808-4ab4-a547-4f11aa6fc48d" in rendered
-    assert "2026-09-01T00:00:00Z" in rendered
+    assert "2026-09-01 00:00Z" in rendered
 
 
-def test_current_statement_renders_reservations_uncertainty_and_charges(monkeypatch):
+@pytest.mark.parametrize("verbose", [False, True])
+def test_current_statement_renders_reservations_uncertainty_and_charges(
+    monkeypatch, verbose
+):
     output = io.StringIO()
     monkeypatch.setattr(
         command_line, "console", Console(file=output, force_terminal=False, width=240)
     )
     args = command_line._command_parser().parse_args(
-        ["billing", "statement", "current"]
+        ["billing", "statement", "current", *(["--verbose"] if verbose else [])]
     )
     result = {
         "currency": "USD",
@@ -269,7 +446,7 @@ def test_current_statement_renders_reservations_uncertainty_and_charges(monkeypa
         ],
         "computeReservations": [
             {
-                "reservationId": "pod-1",
+                "reservationId": "7367212a-b808-4ab4-a547-4f11aa6fc48d",
                 "sourceKind": "workload-run",
                 "sourceId": "run-1",
                 "component": "processor",
@@ -308,10 +485,16 @@ def test_current_statement_renders_reservations_uncertainty_and_charges(monkeypa
     assert "Monthly Usage" in rendered and "Overage Charges" in rendered
     assert "Compute Reservations" in rendered and "Storage Reservations" in rendered
     assert "Uncertain" in rendered and "Yes" in rendered
-    assert "Cpu Cores" in rendered and "2.00" in rendered
+    assert "CPU" in rendered and "Cores" in rendered and "2.00" in rendered
+    assert "Memory" in rendered and "GiB" in rendered
+    assert "2026-09-29 10:15Z" in rendered
+    assert "2026-09-29T10:15:00Z" not in rendered
     assert "Provisioned Gib" in rendered and "5.00" in rendered
+    assert ("Details" in rendered) is verbose
     assert "Total Charge" in rendered and "100.12" in rendered
     assert "confirmed by operator" in rendered
+    assert "7367212a-b80" in rendered
+    assert "7367212a-b808-4ab4-a547-4f11aa6fc48d" not in rendered
 
 
 def test_empty_billing_statement_list_uses_table(monkeypatch):
@@ -325,7 +508,8 @@ def test_empty_billing_statement_list_uses_table(monkeypatch):
 
     rendered = output.getvalue()
     assert "Usage Statements" in rendered
-    assert "Next Cursor" in rendered
+    assert "Details" not in rendered
+    assert "Next Cursor" not in rendered
     assert "Items" in rendered
     assert "(empty)" in rendered
 
@@ -334,12 +518,12 @@ def test_empty_billing_statement_list_uses_table(monkeypatch):
 @pytest.mark.parametrize(
     ("line", "expected"),
     [
-        ("billing control get", "control-data"),
-        ("billing plan get", "plan-data"),
-        ("billing usage current", "usage-data"),
-        ("billing statement current", "current-statement-data"),
-        ("billing statement list", "statement-list-data"),
-        ("billing statement get statement-1", "statement-data"),
+        ("billing control get --verbose", "control-data"),
+        ("billing plan --verbose", "plan-data"),
+        ("bl usage", "Current Usage"),
+        ("billing statement current --verbose", "current-statement-data"),
+        ("billing statement list --verbose", "statement-list-data"),
+        ("billing statement get statement-1 --verbose", "statement-data"),
     ],
 )
 async def test_interactive_billing_command_fetches_data(
@@ -703,3 +887,26 @@ async def test_gateway_dns_failure_does_not_start_a_customer_session(monkeypatch
         await command_line._run(
             SimpleNamespace(username="alice", tenant="tenant-a", command="list")
         )
+
+
+@pytest.mark.parametrize("verbose", [False, True])
+def test_billing_plan_displays_effective_capacity_without_mutating_response(verbose):
+    result = {
+        "effectiveCapacity": {"cpu": "16", "memory": "16", "gpu": 16},
+        "meterTerms": [
+            {"meter": "cpu", "capacityLimit": "4"},
+            {"meter": "memory", "capacityLimit": "16"},
+            {"meter": "gpu", "concurrentAccessLimit": 4},
+        ],
+    }
+    display = command_line._billing_plan_display(result, verbose=verbose)
+    assert display["meterTerms"] == [
+        {"meter": "cpu", "capacityLimit": "16"},
+        {"meter": "memory", "capacityLimit": "16"},
+        {"meter": "gpu", "concurrentAccessLimit": 16},
+    ]
+    assert ("enrolledMeterTerms" in display) is verbose
+    if verbose:
+        assert display["enrolledMeterTerms"] == result["meterTerms"]
+    assert result["meterTerms"][0]["capacityLimit"] == "4"
+    assert result["meterTerms"][2]["concurrentAccessLimit"] == 4

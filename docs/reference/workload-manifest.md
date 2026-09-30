@@ -13,7 +13,7 @@ spec:
       env:
         - name: OUTPUT_PATH
           value: /data/results/output.json
-      gpuRequest: 1
+      gpuRequest: true
       ports:
         - name: http
           port: 8080
@@ -31,7 +31,7 @@ The server rejects unknown fields.
 | `command` | No | String array replacing the image's default entry point. |
 | `args` | No | String array supplied as process arguments. |
 | `env` | No | Literal environment variables with unique valid names. Do not place secrets here. |
-| `gpuRequest` | No | A positive integer describing requested GPU capacity. It is not a reservation. |
+| `gpuRequest` | No | Strict boolean: `true` requests one shared GPU access token; `false` or omission requests none. Integers are rejected. Access does not guarantee an exclusive physical GPU. |
 | `ports` | No | Internal TCP endpoints exposed only within permitted platform networking. |
 
 A specification must contain between one and ten components with unique names.

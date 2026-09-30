@@ -27,7 +27,7 @@ use and should be reserved for intentional local development.
 | `image` | `i` | `list` |
 | `storage` | `s` | `list`, `files`, `uplink`, `downlink` |
 | `ai` | None | `models`, `chat` |
-| `billing` | None | `control get`, `plan get`, `usage current`, `statement current`, `statement list`, `statement get` |
+| `billing` | `bl` | `control get`, `plan`, `usage`, `statement current`, `statement list`, `statement get` |
 
 Run `help RESOURCE ACTION` in the interactive shell or this command without
 authenticating:
@@ -70,20 +70,43 @@ a Tenant ID:
 
 ```bash
 cc-cli USERNAME TENANT billing control get
-cc-cli USERNAME TENANT billing plan get
-cc-cli USERNAME TENANT billing usage current
+cc-cli USERNAME TENANT billing plan
+cc-cli USERNAME TENANT billing usage
+cc-cli USERNAME TENANT bl usage --compute --phase active
+cc-cli USERNAME TENANT bl usage --storage --enrollment
 cc-cli USERNAME TENANT billing statement current
 cc-cli USERNAME TENANT billing statement list --limit 25
 cc-cli USERNAME TENANT billing statement get STATEMENT-ID
 ```
 
-`usage current` focuses on period-to-date quantities and their underlying compute
-and storage reservations. `statement current` adds recurring, variable, and total
-charges plus attribution and completeness information. `statement list` and
-`statement get` read immutable closed history; list accepts `--cursor` from the
-previous page. Use `--json` for
+`bl plan` shows the effective capacity limits, including administrator increases.
+`--verbose` also shows the original enrolled meter terms. JSON retains the
+original `meterTerms` and includes the active limits as `effectiveCapacity`.
+
+`usage` shows only period-to-date monthly usage and overage by default.
+
+Every billing command accepts `-v` / `--verbose`; the `Details` metadata box
+appears only when requested. Statement pagination cursors remain visible without
+verbose output, and Statement charge totals appear as a compact summary.
+
+`bl control get` reads the billing admission decisions for CPU, memory, and GPU:
+whether new work can use included quantities or overage, the remaining compute
+spending threshold, and the validity of the decision data. It does not change
+the Plan, increase capacity, or report free Kubernetes resources.
+
+Use `--compute` or `--storage` to show the corresponding reservations, and repeat
+`--phase active|released|release_missing` to filter displayed reservations. A
+phase filter by itself shows matching compute reservations. `--verbose` restores
+all usage metadata and both reservation tables; `--enrollment` also displays the
+current Tenant enrollment before usage.
+
+`statement current` adds recurring, variable, and total charges plus attribution
+and completeness information. `statement list` and `statement get` read immutable
+closed history; list accepts `--cursor` from the previous page. Use `--json` for
 automation; monetary amounts and quantities retain their exact decimal strings.
-The same commands work in the interactive shell under `billing`.
+For `usage`, JSON always contains the full raw usage response, regardless of
+display flags. With `--enrollment`, it is wrapped as `usage` plus `enrollment`.
+The same commands and `bl` shorthand work in the interactive shell.
 
 See [Understand billing usage](../billing/usage.md) for the meaning of included
 usage, remaining allowance, priced overage, unpriced excess, and each displayed
