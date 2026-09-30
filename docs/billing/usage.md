@@ -12,7 +12,8 @@ cc-cli> billing statement current
 ```
 
 `billing usage` shows period-to-date Monthly Usage and Overage Charges. Add
-`--compute` or `--storage` for reservation evidence, `--enrollment` for current
+`--compute` to add compute reservation evidence, or `--storage` to display only
+the storage reservation table. Use `--enrollment` for current
 Tenant enrollment, or `--verbose` for all usage metadata and reservations. Use a
 repeatable `--phase active|released|release_missing` filter to limit displayed
 reservations; a phase filter without a reservation option shows compute

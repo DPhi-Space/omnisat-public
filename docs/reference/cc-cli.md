@@ -80,6 +80,8 @@ cc-cli USERNAME TENANT billing statement get STATEMENT-ID
 ```
 
 `bl plan` shows the effective capacity limits, including administrator increases.
+The `Concurrent Limit` column combines CPU cores, memory GiB, and GPU accesses
+with their units; it is separate from included billing-period usage.
 `--verbose` also shows the original enrolled meter terms. JSON retains the
 original `meterTerms` and includes the active limits as `effectiveCapacity`.
 
@@ -94,11 +96,13 @@ whether new work can use included quantities or overage, the remaining compute
 spending threshold, and the validity of the decision data. It does not change
 the Plan, increase capacity, or report free Kubernetes resources.
 
-Use `--compute` or `--storage` to show the corresponding reservations, and repeat
+Use `--storage` to show only the storage reservation table, even with `--verbose`.
+Use `--compute` to add compute reservations, and repeat
 `--phase active|released|release_missing` to filter displayed reservations. A
 phase filter by itself shows matching compute reservations. `--verbose` restores
-all usage metadata and both reservation tables; `--enrollment` also displays the
-current Tenant enrollment before usage.
+all usage metadata and both reservation tables unless `--storage` is selected;
+`--enrollment` also displays the current Tenant enrollment before usage unless
+`--storage` is selected.
 
 `statement current` adds recurring, variable, and total charges plus attribution
 and completeness information. `statement list` and `statement get` read immutable
@@ -177,3 +181,31 @@ Default URLs can be overridden for approved development environments with
 `CUSTOMER_CONTROLLER_URL`, `DOWNLINK_SERVICE_URL`, `VLLM_BASE_URL`,
 `BILLING_MANAGER_URL`, `KEYCLOAK_URL`, and related authentication variables. Normal pilot users should
 use the supplied defaults.
+
+
+## Command shorthands
+
+Full names and aliases can be mixed in interactive and noninteractive commands.
+Resource aliases are `a` (AI), `w` / `wl` (workload), `r` (run),
+`b` (build), `i` (image), `s` (storage), and `bl` (billing).
+
+Actions use their first letter: `l` list, `g` get, `c` create,
+`u` update or uplink, `s` start, `h` history, `e` exec,
+`w` wait, `m` models, `f` files, and `d` downlink.
+For AI, `c` means chat. To resolve collisions, logs uses `lo` and cancel
+uses `ca`.
+
+Billing aliases are `c` control, `p` plan, `u` usage, and `s`
+statement. Statement `c` means current. For example:
+
+```text
+cc-cli> wl c cuda docs/examples/gpu/cuda-multi.yaml
+cc-cli> r l
+cc-cli> r lo RUN-ID
+cc-cli> bl p
+cc-cli> bl u --storage
+cc-cli> bl s c
+```
+
+Interactive builtins also accept `h` (help), `c` (clear), and `q`
+(quit). Tab completion and contextual help recognize aliases.

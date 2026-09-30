@@ -91,14 +91,21 @@ def test_billing_command_grammar_help_and_completion():
     ]
     assert command_line._completion_candidates("billing ", "", set()) == [
         "control",
+        "c",
         "plan",
+        "p",
         "usage",
+        "u",
         "statement",
+        "s",
     ]
     assert command_line._completion_candidates("billing statement ", "", set()) == [
-        "current",
         "list",
+        "l",
         "get",
+        "g",
+        "current",
+        "c",
     ]
     assert command_line._completion_candidates("bl usage --", "--", set()) == [
         "--verbose",
@@ -294,8 +301,9 @@ def test_billing_usage_verbose_restores_metadata_and_reservations(monkeypatch):
     [
         ([], True, False),
         (["--storage"], False, True),
-        (["--compute", "--storage"], True, True),
-        (["--verbose", "--storage"], True, True),
+        (["--storage", "--enrollment"], False, True),
+        (["--compute", "--storage"], False, True),
+        (["--verbose", "--storage"], False, True),
     ],
 )
 def test_billing_usage_phase_filters_requested_reservations(
@@ -320,9 +328,16 @@ def test_billing_usage_phase_filters_requested_reservations(
         ],
     }
 
+    if args.enrollment:
+        result = {"enrollment": {"tenantId": "tenant-a"}, "usage": result}
+
     command_line._render_billing(result, args, as_json=False)
 
     rendered = output.getvalue()
+    if "--storage" in flags:
+        assert "Monthly Usage" not in rendered
+        assert "Overage Charges" not in rendered
+        assert "Details" not in rendered
     assert ("Compute Reservations" in rendered) is show_compute
     assert ("compute-released"[:12] in rendered) is show_compute
     assert "compute-active"[:12] not in rendered
@@ -407,7 +422,7 @@ def test_billing_plan_output_uses_tables(monkeypatch, verbose):
     assert "Yes" in rendered
     assert "├──" not in rendered
     assert "10.13" in rendered
-    assert "1.00" in rendered
+    assert "1 GPU accesses" in rendered
     assert "1.61" in rendered
     assert "7367212a-b808-4ab4-a547-4f11aa6fc48d" in rendered
     assert "2026-09-01 00:00Z" in rendered
@@ -910,3 +925,121 @@ def test_billing_plan_displays_effective_capacity_without_mutating_response(verb
         assert display["enrolledMeterTerms"] == result["meterTerms"]
     assert result["meterTerms"][0]["capacityLimit"] == "4"
     assert result["meterTerms"][2]["concurrentAccessLimit"] == 4
+
+
+@pytest.mark.parametrize("verbose", [False, True])
+def test_plan_table_uses_one_concurrent_limit_column(monkeypatch, verbose):
+    output = io.StringIO()
+    monkeypatch.setattr(command_line, "console", Console(file=output, width=240))
+    args = command_line._command_parser().parse_args(
+        ["bl", "plan", *(["--verbose"] if verbose else [])]
+    )
+    result = {
+        "effectiveCapacity": {"cpu": "16", "memory": "16", "gpu": 16},
+        "meterTerms": [
+            {"meter": "cpu", "capacityLimit": "4"},
+            {"meter": "memory", "capacityLimit": "16"},
+            {"meter": "gpu", "concurrentAccessLimit": 4},
+            {"meter": "storage", "capacityLimit": None},
+        ],
+    }
+    command_line._render_billing(result, args, as_json=False)
+    rendered = output.getvalue()
+    assert "Concurrent Limit" in rendered
+    assert "Capacity Limit" not in rendered
+    assert "Concurrent Access Limit" not in rendered
+    assert "16 cores" in rendered
+    assert "16 GiB" in rendered
+    assert "16 GPU accesses" in rendered
+    if verbose:
+        assert "4 GPU accesses" in rendered
+    assert result["meterTerms"][2]["concurrentAccessLimit"] == 4
+
+
+@pytest.mark.parametrize(
+    ("short", "long"),
+    [
+        (["a", "m"], ["ai", "models"]),
+        (["a", "c", "hello"], ["ai", "chat", "hello"]),
+        (["s", "l"], ["storage", "list"]),
+        (["s", "f", "pvc-a"], ["storage", "files", "pvc-a"]),
+        (
+            ["s", "u", "pvc-a", "local.txt", "remote.txt"],
+            ["storage", "uplink", "pvc-a", "local.txt", "remote.txt"],
+        ),
+        (
+            ["s", "d", "pvc-a", "remote.txt", "local.txt"],
+            ["storage", "downlink", "pvc-a", "remote.txt", "local.txt"],
+        ),
+        (["w", "l"], ["workload", "list"]),
+        (["wl", "g", "cuda"], ["workload", "get", "cuda"]),
+        (
+            ["w", "c", "cuda", "workload.yaml"],
+            ["workload", "create", "cuda", "workload.yaml"],
+        ),
+        (
+            ["wl", "u", "cuda", "workload.yaml"],
+            ["workload", "update", "cuda", "workload.yaml"],
+        ),
+        (["w", "s", "cuda"], ["workload", "start", "cuda"]),
+        (["r", "l"], ["run", "list"]),
+        (["r", "h"], ["run", "history"]),
+        (["r", "c", "workload.yaml"], ["run", "create", "workload.yaml"]),
+        (["r", "g", "run-1"], ["run", "get", "run-1"]),
+        (["r", "lo", "run-1"], ["run", "logs", "run-1"]),
+        (
+            ["r", "e", "run-1", "echo", "hello"],
+            ["run", "exec", "run-1", "echo", "hello"],
+        ),
+        (["r", "ca", "run-1"], ["run", "cancel", "run-1"]),
+        (["r", "w", "run-1"], ["run", "wait", "run-1"]),
+        (["b", "c", "build.yaml"], ["build", "create", "build.yaml"]),
+        (["b", "l"], ["build", "list"]),
+        (["b", "h"], ["build", "history"]),
+        (["b", "g", "build-1"], ["build", "get", "build-1"]),
+        (["b", "lo", "build-1"], ["build", "logs", "build-1"]),
+        (["b", "ca", "build-1"], ["build", "cancel", "build-1"]),
+        (["b", "w", "build-1"], ["build", "wait", "build-1"]),
+        (["i", "l"], ["image", "list"]),
+        (["bl", "c", "g"], ["billing", "control", "get"]),
+        (["bl", "p"], ["billing", "plan"]),
+        (["bl", "u", "--storage"], ["billing", "usage", "--storage"]),
+        (["bl", "s", "l"], ["billing", "statement", "list"]),
+        (
+            ["bl", "s", "g", "statement-1"],
+            ["billing", "statement", "get", "statement-1"],
+        ),
+        (["bl", "s", "c"], ["billing", "statement", "current"]),
+    ],
+)
+def test_customer_resource_and_action_shorthands_match_full_commands(short, long):
+    parser = command_line._command_parser()
+    assert vars(parser.parse_args(short)) == vars(parser.parse_args(long))
+
+
+def test_customer_alias_help_and_contextual_completion():
+    assert command_line._interactive_help_arguments(["w", "g"]) == ["w", "g", "--help"]
+    assert command_line._interactive_help_arguments(["bl", "s"]) == [
+        "bl",
+        "s",
+        "--help",
+    ]
+    assert command_line._interactive_help_arguments(["bl", "s", "g"]) == [
+        "bl",
+        "s",
+        "g",
+        "--help",
+    ]
+    assert command_line._interactive_help_arguments(["bl", "u", "help"]) == [
+        "bl",
+        "u",
+        "--help",
+    ]
+    assert command_line._completion_candidates("r ", "lo", set()) == ["logs", "lo"]
+    assert command_line._completion_candidates("r g run-", "run-", {"run-1"}) == [
+        "run-1"
+    ]
+    assert command_line._completion_candidates(
+        "b lo build-", "build-", set(), {"build-1"}
+    ) == ["build-1"]
+    assert "--storage" in command_line._completion_candidates("bl u --", "--", set())
