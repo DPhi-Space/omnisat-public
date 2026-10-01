@@ -1456,7 +1456,12 @@ def _billing_records_table(
         table.add_row(
             *(
                 "Unlimited"
-                if key in {"overageLimitQuantity", "remainingOverageQuantity"}
+                if key
+                in {
+                    "overageLimitQuantity",
+                    "remainingOverageQuantity",
+                    "initialOverageLimitQuantity",
+                }
                 and record.get("overageEnabled")
                 and key in record
                 and record[key] is None

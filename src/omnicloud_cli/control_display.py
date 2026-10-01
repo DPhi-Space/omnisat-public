@@ -72,7 +72,7 @@ def render_control(console: Console, result: dict) -> None:
                 return "—"
             if item is None and meter.get("overage_enabled"):
                 return "Unlimited"
-            return "—" if item is None else f"{Decimal(item).normalize():f}"
+            return "—" if item is None else f"{Decimal(item):.2f}"
 
         allowances.add_row(
             str(meter.get("meter", "Unknown")),

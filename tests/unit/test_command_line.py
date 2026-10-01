@@ -1041,3 +1041,23 @@ def test_customer_alias_help_and_contextual_completion():
         "b lo build-", "build-", set(), {"build-1"}
     ) == ["build-1"]
     assert "--storage" in command_line._completion_candidates("bl u --", "--", set())
+
+
+def test_enrolled_unlimited_initial_overage_is_explicit(monkeypatch):
+    output = io.StringIO()
+    monkeypatch.setattr(command_line, "console", Console(file=output, width=220))
+    args = command_line._command_parser().parse_args(["billing", "plan"])
+    result = {
+        "meterTerms": [
+            {
+                "meter": "cpu",
+                "unit": "core_hour",
+                "capacityLimit": "16",
+                "overageEnabled": True,
+                "overageLimitQuantity": None,
+                "initialOverageLimitQuantity": None,
+            }
+        ]
+    }
+    command_line._render_billing(result, args, as_json=False)
+    assert output.getvalue().count("Unlimited") == 2
