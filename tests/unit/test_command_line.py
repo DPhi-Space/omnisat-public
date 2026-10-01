@@ -196,7 +196,7 @@ def test_billing_rich_output_formats_decimals_and_json_preserves_precision(monke
         command_line, "console", Console(file=output, force_terminal=False)
     )
     args = command_line._command_parser().parse_args(["billing", "usage"])
-    result = {"meters": [{"charge": "0.000000000000000001"}]}
+    result = {"meters": [{"overageQuantity": "0.000000000000000001"}]}
 
     command_line._render_billing(result, args, as_json=False)
     assert "Billing Manager" in output.getvalue()
@@ -227,9 +227,9 @@ def test_billing_usage_separates_monthly_usage_from_overage(monkeypatch):
                 "includedUsedQuantity": "24.6486",
                 "remainingIncludedQuantity": "0",
                 "overageQuantity": "0.4764",
-                "unpricedExcessQuantity": "0",
-                "pricePerUnit": "0.05",
-                "charge": "0.02382",
+                "overageEnabled": True,
+                "overageLimitQuantity": "1",
+                "remainingOverageQuantity": "0.5236",
             }
         ],
         "computeReservations": [{"reservationId": "pod-1", "status": "active"}],
@@ -238,7 +238,7 @@ def test_billing_usage_separates_monthly_usage_from_overage(monkeypatch):
 
     command_line._render_billing(result, args, as_json=False)
 
-    monthly, overage = output.getvalue().split("Overage Charges")
+    monthly, overage = output.getvalue().split("Resource Overage")
     assert "Monthly Usage" in monthly
     assert "Included" in monthly
     assert "Observed" in monthly
@@ -249,13 +249,13 @@ def test_billing_usage_separates_monthly_usage_from_overage(monkeypatch):
     assert "Price Per Unit" not in monthly
     assert "Overage" in overage
     assert "Overage Quantity" not in overage
-    assert "Unpriced Excess" in overage
-    assert "Price Per Unit" in overage
-    assert "Charge" in overage
+    assert "Allowance" in overage
+    assert "Remaining Overage" in overage
+    assert "Charge" not in overage
     assert "Included" not in overage
     assert "25.13" in monthly
     assert "0.48" in overage
-    assert "0.02" in overage
+    assert "0.52" in overage
     assert "Tenant Id" not in output.getvalue()
     assert "Evidence Watermark" not in output.getvalue()
     assert "Compute Reservations" not in output.getvalue()
@@ -288,7 +288,7 @@ def test_billing_usage_verbose_restores_metadata_and_reservations(monkeypatch):
     rendered = output.getvalue()
     assert "Tenant Id" in rendered and "tenant-a" in rendered
     assert "Evidence Watermark" in rendered
-    assert "Monthly Usage" in rendered and "Overage Charges" in rendered
+    assert "Monthly Usage" in rendered and "Resource Overage" in rendered
     assert "Compute Reservations" in rendered and "pod-1" in rendered
     assert "Duration" in rendered and "(min)" in rendered
     assert "GPU" in rendered and "Accesses" in rendered
@@ -336,7 +336,7 @@ def test_billing_usage_phase_filters_requested_reservations(
     rendered = output.getvalue()
     if "--storage" in flags:
         assert "Monthly Usage" not in rendered
-        assert "Overage Charges" not in rendered
+        assert "Resource Overage" not in rendered
         assert "Details" not in rendered
     assert ("Compute Reservations" in rendered) is show_compute
     assert ("compute-released"[:12] in rendered) is show_compute
@@ -429,7 +429,7 @@ def test_billing_plan_output_uses_tables(monkeypatch, verbose):
 
 
 @pytest.mark.parametrize("verbose", [False, True])
-def test_current_statement_renders_reservations_uncertainty_and_charges(
+def test_current_statement_renders_reservations_uncertainty_and_allowances(
     monkeypatch, verbose
 ):
     output = io.StringIO()
@@ -440,13 +440,10 @@ def test_current_statement_renders_reservations_uncertainty_and_charges(
         ["billing", "statement", "current", *(["--verbose"] if verbose else [])]
     )
     result = {
-        "currency": "USD",
-        "recurringCharge": "100",
-        "variableCharge": "0.12",
-        "totalCharge": "100.12",
+        "tenantId": "tenant-a",
         "meters": [
             {
-                "meter": "storage",
+                "meter": "memory",
                 "resourceClass": None,
                 "unit": "gibibyte_hour",
                 "includedQuantity": "0",
@@ -454,9 +451,9 @@ def test_current_statement_renders_reservations_uncertainty_and_charges(
                 "includedUsedQuantity": "0",
                 "remainingIncludedQuantity": "0",
                 "overageQuantity": "120",
-                "unpricedExcessQuantity": "0",
-                "pricePerUnit": "0.001",
-                "charge": "0.12",
+                "overageEnabled": True,
+                "overageLimitQuantity": None,
+                "remainingOverageQuantity": None,
             }
         ],
         "computeReservations": [
@@ -497,7 +494,7 @@ def test_current_statement_renders_reservations_uncertainty_and_charges(
 
     rendered = output.getvalue()
     assert "Billing Manager · Current Usage Statement" in rendered
-    assert "Monthly Usage" in rendered and "Overage Charges" in rendered
+    assert "Monthly Usage" in rendered and "Resource Overage" in rendered
     assert "Compute Reservations" in rendered and "Storage Reservations" in rendered
     assert "Uncertain" in rendered and "Yes" in rendered
     assert "CPU" in rendered and "Cores" in rendered and "2.00" in rendered
@@ -506,7 +503,8 @@ def test_current_statement_renders_reservations_uncertainty_and_charges(
     assert "2026-09-29T10:15:00Z" not in rendered
     assert "Provisioned Gib" in rendered and "5.00" in rendered
     assert ("Details" in rendered) is verbose
-    assert "Total Charge" in rendered and "100.12" in rendered
+    assert "Unlimited" in rendered
+    assert "Total Charge" not in rendered
     assert "confirmed by operator" in rendered
     assert "7367212a-b80" in rendered
     assert "7367212a-b808-4ab4-a547-4f11aa6fc48d" not in rendered

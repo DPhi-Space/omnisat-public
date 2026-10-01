@@ -209,3 +209,20 @@ cc-cli> bl s c
 
 Interactive builtins also accept `h` (help), `c` (clear), and `q`
 (quit). Tab completion and contextual help recognize aliases.
+
+### Reading billing admission
+
+`bl control` shows each resource as **Allowed** or **Blocked**, with the reason.
+For example, GPU may be blocked because its included allowance is exhausted and
+overage is unavailable, while CPU and memory still have included usage available.
+A workload must pass every resource it requests.
+
+The compute overage budget shows its currency, limit, used amount, remaining
+amount, and warning level. It only applies when overage is permitted by the
+Plan; storage charges do not use this budget. Amounts are rounded to two decimal
+places for display. Uncertain calculations and expired or unavailable admission
+data are flagged explicitly. Capacity and Kubernetes availability are checked
+separately. Use `--verbose` for decision codes and snapshot timestamps, or
+`--json` to retain the original response and exact decimal values.
+
+Resource accounting evaluates CPU, memory, and GPU allowances independently. Explicit unlimited overage displays `Unlimited`. Reservation uncertainty is evidence metadata; freshness still governs admission. GPU exhaustion permits CPU-only work when CPU and memory allowances remain available.

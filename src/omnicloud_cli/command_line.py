@@ -33,6 +33,7 @@ from rich.tree import Tree
 
 from omnicloud_cli import exec_session
 from omnicloud_cli.billing_manager import BillingManagerClient
+from omnicloud_cli.control_display import render_control
 from omnicloud_cli.customer_controller import CustomerControllerClient
 from omnicloud_cli.keycloak_auth import KeycloakAuthenticator
 
@@ -76,36 +77,27 @@ _COMMANDS = (
 )
 _BILLING_DECIMAL_FIELDS = frozenset(
     {
-        "amount",
         "capacityLimit",
-        "charge",
         "cpuCores",
         "elapsedHours",
         "memoryGib",
-        "consumed",
         "effectiveLimit",
         "includedQuantity",
         "includedUsedQuantity",
         "initialIncludedQuantity",
-        "initialOverageAdmissionThreshold",
-        "initialRecurringCharge",
         "observedQuantity",
-        "overageAdmissionThreshold",
         "overageQuantity",
+        "overageLimitQuantity",
+        "initialOverageLimitQuantity",
+        "remainingOverageQuantity",
         "provisionedGib",
-        "pricePerUnit",
         "prorationFactor",
         "quantity",
         "quantityDelta",
-        "recurringCharge",
-        "recurringMonthlyCharge",
         "remaining",
         "remainingIncludedQuantity",
         "remainingSeconds",
-        "totalCharge",
         "totalSeconds",
-        "unpricedExcessQuantity",
-        "variableCharge",
     }
 )
 _BILLING_USAGE_COLUMNS = (
@@ -121,9 +113,8 @@ _BILLING_OVERAGE_COLUMNS = (
     "resourceClass",
     "unit",
     "overageQuantity",
-    "unpricedExcessQuantity",
-    "pricePerUnit",
-    "charge",
+    "overageLimitQuantity",
+    "remainingOverageQuantity",
 )
 _BILLING_USAGE_LABELS = {
     "includedQuantity": "Included",
@@ -132,7 +123,8 @@ _BILLING_USAGE_LABELS = {
 }
 _BILLING_OVERAGE_LABELS = {
     "overageQuantity": "Overage",
-    "unpricedExcessQuantity": "Unpriced Excess",
+    "overageLimitQuantity": "Allowance",
+    "remainingOverageQuantity": "Remaining Overage",
 }
 _BILLING_RESERVATION_PHASES = ("active", "released", "release_missing")
 _BILLING_COMPUTE_RESERVATION_COLUMNS = (
@@ -1461,7 +1453,17 @@ def _billing_records_table(
         *(labels.get(key, _billing_label(key)) for key in columns), title=title
     )
     for record in records:
-        table.add_row(*(_billing_value(record.get(key), field=key) for key in columns))
+        table.add_row(
+            *(
+                "Unlimited"
+                if key in {"overageLimitQuantity", "remainingOverageQuantity"}
+                and record.get("overageEnabled")
+                and key in record
+                and record[key] is None
+                else _billing_value(record.get(key), field=key)
+                for key in columns
+            )
+        )
     return table
 
 
@@ -1473,7 +1475,7 @@ def _billing_concurrent_limit(record: dict[str, object]) -> dict[str, object]:
         "concurrentAccessLimit",
     }.intersection(record):
         return record
-    limit = record.get("concurrentAccessLimit", record.get("capacityLimit"))
+    limit = record.get("concurrentAccessLimit") or record.get("capacityLimit")
     display = {
         key: value
         for key, value in record.items()
@@ -1538,7 +1540,7 @@ def _billing_usage_tables(meters: object) -> tuple[Table, Table]:
             labels=_BILLING_USAGE_LABELS,
         ),
         _billing_records_table(
-            "Overage Charges",
+            "Resource Overage",
             records,
             _BILLING_OVERAGE_COLUMNS,
             labels=_BILLING_OVERAGE_LABELS,
@@ -1656,16 +1658,6 @@ def _render_billing_tables(
         console.print(_billing_mapping_table("Details", scalar_values))
     elif result.get("nextCursor"):
         console.print(f"Next Cursor: {result['nextCursor']}")
-    if not verbose:
-        charges = [
-            f"{_billing_label(key)}: {_billing_value(result[key], field=key)}"
-            for key in ("recurringCharge", "variableCharge", "totalCharge")
-            if key in result
-        ]
-        if charges:
-            console.print(
-                " · ".join(charges) + f" {result.get('currency', '')}".rstrip()
-            )
     for key, value in sections.items():
         section_title = _billing_label(key)
         if isinstance(value, dict):
@@ -1713,6 +1705,11 @@ def _billing_plan_display(result: object, *, verbose: bool) -> object:
 def _render_billing(result: object, args: argparse.Namespace, *, as_json: bool) -> None:
     if as_json:
         console.print_json(json.dumps(result))
+        return
+    if args.billing_resource == "control" and isinstance(result, dict):
+        render_control(console, result)
+        if args.verbose:
+            _render_billing_tables(result, title="Control Details", verbose=True)
         return
     if args.billing_resource == "plan":
         result = _billing_plan_display(result, verbose=args.verbose)
