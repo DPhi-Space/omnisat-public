@@ -1,8 +1,7 @@
 # Understand billing usage
 
-OmniCloud reports informational billing estimates over a UTC calendar-month
-period. These alpha estimates explain allocated resource quantities and
-allowances; they do not determine payment.
+OmniCloud reports allocated resource quantities and independent compute
+allowances over a UTC calendar month. Concurrent capacity is a separate limit.
 
 Use these commands for the current period:
 
@@ -33,7 +32,7 @@ CPU, memory, and optional GPU quantities come from native Pod reservations, not
 observed utilization. Billing begins when a Pod is scheduled and ends when its
 release is observed. Image pulls, startup, idle time, failures, and cancellation
 remain part of that scheduled interval. Accepted work that is queued or not yet
-scheduled is free.
+scheduled contributes no compute quantity.
 
 For each Pod, Billing Manager rounds a positive elapsed duration up once to a whole
 minute and applies the same duration to every allocated resource:
@@ -158,3 +157,23 @@ The tables display quantities with two decimal places. Billing
 Manager calculates with the full precision returned by the API, so subtracting
 two displayed values can occasionally differ from another displayed value by
 `0.01`. Use `--json` when exact decimal strings are required for automation.
+
+
+## Customer alpha walkthrough
+
+1. Read `bl plan` and compare CPU, memory, and GPU included quantities, overage
+   modes, and concurrent limits. A finite CPU example allows 100 included
+   CPU-hours plus 20 additional CPU-hours; unlimited overage has an explicit null
+   limit. Included and finite overage allowances are prorated for the first month.
+2. Read `bl control` before submitting a Run or Build. Every requested compute
+   resource must be eligible; CPU-only work can remain eligible after GPU exhaustion.
+3. Read `bl usage` and `bl usage --storage`. Existing provisioned volumes report
+   GiB-hours even when no workload is attached. Compute accrual begins at scheduling.
+4. If a finite allowance is exhausted, an administrator can approve an audited
+   current-month resource grant. Read `bl control` again after projections refresh.
+   Grants expire at UTC month-end; monthly Plan allowances renew without rollover.
+5. Read `bl statement current` for attribution and evidence gaps. After an audited
+   correction, compare reservation provenance and corrected quantities. Read
+   `bl statement list` and `bl statement get STATEMENT-ID` for immutable closed
+   revisions; prior revision hashes remain unchanged and new revisions are exported
+   independently.
