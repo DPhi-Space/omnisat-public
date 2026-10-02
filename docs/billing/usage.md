@@ -1,8 +1,8 @@
 # Understand billing usage
 
 OmniCloud reports informational billing estimates over a UTC calendar-month
-period. These alpha estimates explain usage and charges but do not determine
-payment.
+period. These alpha estimates explain allocated resource quantities and
+allowances; they do not determine payment.
 
 Use these commands for the current period:
 
@@ -11,7 +11,8 @@ cc-cli> billing usage
 cc-cli> billing statement current
 ```
 
-`billing usage` shows period-to-date Monthly Usage and Overage Charges. Add
+`billing usage` shows period-to-date Monthly Usage, Resource Overage, and
+Provisioned Storage Usage. Add
 `--compute` to add compute reservation evidence, or `--storage` to display only
 the storage reservation table. Use `--enrollment` for current
 Tenant enrollment, or `--verbose` for all usage metadata and reservations. Use a
@@ -19,8 +20,7 @@ repeatable `--phase active|released|release_missing` filter to limit displayed
 reservations; a phase filter without a reservation option shows compute
 reservations.
 
-`statement current` adds recurring, variable, and total charges, attribution,
-completeness, and evidence gaps. Use `billing statement list` and `billing
+`statement current` adds operation attribution, completeness, and evidence gaps. Use `billing statement list` and `billing
 statement get STATEMENT-ID` for immutable closed history.
 
 The result is current through the displayed **Evidence Watermark**. Recent activity
@@ -44,8 +44,8 @@ quantity = allocated resource × rounded hours
 ```
 
 A Pod with 2 CPU cores and 4 GiB of memory held for 20 seconds therefore contributes
-2 CPU-minutes and 4 GiB-minutes. A replacement Pod or a sequential Build stage has
-its own reservation and its own minimum minute.
+2 CPU-minutes and 4 GiB-minutes. A replacement Pod has its own reservation and its own minimum minute. Build
+validation and building share one native Pod and one reservation.
 
 OpenCost is not a billing source for CPU, memory, or GPU. It may still be used for
 separate utilization reporting, but Billing Manager continues rating reservations
@@ -75,7 +75,7 @@ The first three columns identify what is measured:
 | Column | Meaning |
 | --- | --- |
 | **Meter** | Resource being measured: `cpu`, `memory`, `gpu`, or `storage`. |
-| **Resource Class** | Pricing category within a meter. For example, `thor-gpu` selects the rate and allowance for that GPU class. `—` means the term is not divided into resource classes. |
+| **Resource Class** | Resource category within a meter. `—` means the term is not divided into resource classes. |
 | **Unit** | Quantity accumulated over time. |
 
 The current units are:
@@ -114,63 +114,47 @@ core-hours:
 The **Observed** and **Remaining Included** columns show total consumption and
 how much allowance is still available.
 
-Storage has zero included allowance in the current Standard Plan, so all storage
-quantity appears as overage. Storage charges remain separate from the compute
-overage admission threshold and cannot block Runs or Builds.
+Storage is reported separately as provisioned GiB-hours. It has no included or
+overage allowance and cannot block Runs or Builds.
 
-## Overage Charges
+## Resource Overage
 
-The Overage Charges table explains what happens after an included allowance is
-exhausted.
+Actual overage is the observed quantity above the included allowance. It remains
+visible even when overage is disabled or a finite admission allowance is exhausted.
+CPU, memory, and GPU have independent budgets.
 
 | Column | Meaning |
 | --- | --- |
-| **Overage** | Rated quantity beyond the included allowance. |
-| **Unpriced Excess** | Excess the Plan does not permit Billing Manager to price, normally because overage is disabled for that meter. |
-| **Price Per Unit** | Rate applied to priced overage. It does not apply to consumption covered by the allowance. |
-| **Charge** | Period-to-date variable charge for priced overage. |
+| **Overage** | Observed quantity beyond the included allowance. |
+| **Allowance** | Additional quantity permitted for new submissions. Enabled unlimited overage has no finite allowance. |
+| **Remaining Overage** | Remaining finite additional quantity, or an unbounded value for enabled unlimited overage. |
 
-The basic calculations are:
+Disabled overage denies new work requiring an exhausted meter. Enabled finite
+overage permits new work until that meter's included and additional quantities are
+exhausted. Enabled unlimited overage still enforces authorization, fresh control,
+and concurrent capacity limits. Running and already accepted queued work continues.
 
-```text
-overage quantity = observed quantity - included used quantity
-charge = priced overage quantity × price per unit
-```
+## Corrections and immutable history
 
-For an overage-enabled CPU meter with `10.00` included core-hours, `13.00`
-observed core-hours, and a price of `0.05` per core-hour:
+An administrator can correct an uncertain Compute Reservation using recovered
+release evidence, or apply an audited quantity adjustment. Reads retain the actor,
+reason, evidence reference, reservation identity, and rating revision. Quantity
+reversals and replacements preserve the accounting history; reduced consumption
+can restore a resource's admission eligibility. Corrections do not make old
+observations fresh.
 
-| Overage | Unpriced excess | Price per unit | Charge |
-| ---: | ---: | ---: | ---: |
-| 3.00 | 0.00 | 0.05 | 0.15 |
+Use `billing statement list` and `billing statement get STATEMENT-ID` to inspect
+closed revisions. A later correction appends a new revision; earlier documents
+and their canonical content hashes remain unchanged. `--verbose` shows Statement
+metadata and `--json` returns the complete document, including correction provenance.
 
-If overage is disabled, the same `3.00` excess is reported as **Unpriced
-Excess**. Its charge remains zero. Recording unpriced excess makes the
-unexpected consumption visible without treating it as billable usage.
-
-## Why the current charge can be zero
-
-When rated quantity remains below the included quantity, it is covered by the
-included allowance. Overage and its charge remain zero even
-though the table shows a price per unit.
-
-For example:
-
-```text
-Included CPU:       24.65 core-hours
-Rated CPU:           1.65 core-hours
-Included CPU used:   1.65 core-hours
-Remaining CPU:      22.99 core-hours
-Overage CPU:         0.00 core-hours
-Charge:              0.00
-```
-
-The recurring plan charge is separate from the variable overage charge. Read
-`billing statement current` for the complete commercial position.
+Ground archival services export an exact revision by Statement ID and content hash
+with the dedicated export capability. An archival acknowledgement applies only to
+that revision and never establishes payment or settlement.
 
 ## Precision and displayed rounding
 
-The tables display quantities and charges with two decimal places. Billing
+The tables display quantities with two decimal places. Billing
 Manager calculates with the full precision returned by the API, so subtracting
 two displayed values can occasionally differ from another displayed value by
 `0.01`. Use `--json` when exact decimal strings are required for automation.

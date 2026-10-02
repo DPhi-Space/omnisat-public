@@ -10,7 +10,7 @@ async def test_billing_reads_use_public_gateway_and_no_caller_selected_tenant():
 
     async def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        return httpx.Response(200, json={"charge": "123.450000000000000001"})
+        return httpx.Response(200, json={"observedQuantity": "123.450000000000000001"})
 
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(handler),
@@ -41,7 +41,9 @@ async def test_billing_reads_use_public_gateway_and_no_caller_selected_tenant():
         for request in requests
     )
     assert all("tenant" not in request.url.query.decode() for request in requests)
-    assert all(result["charge"] == "123.450000000000000001" for result in results)
+    assert all(
+        result["observedQuantity"] == "123.450000000000000001" for result in results
+    )
 
 
 @pytest.mark.asyncio
@@ -82,3 +84,70 @@ async def test_billing_client_surfaces_backend_errors():
             await BillingManagerClient(http_client, access_token="token").get_plan()
 
     assert error.value.response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_cli_closed_statement_preserves_hash_precision_and_correction_provenance(
+    monkeypatch,
+):
+    import io
+    import json
+
+    from rich.console import Console
+
+    from omnicloud_cli import command_line
+
+    document = {
+        "statementId": "revision-2",
+        "revision": 2,
+        "contentHash": "a" * 64,
+        "tenantId": "tenant-a",
+        "status": "closed",
+        "meters": [{"meter": "cpu", "observedQuantity": "1.000000000000000001"}],
+        "computeReservations": [
+            {
+                "reservationId": "pod-uid",
+                "status": "released",
+                "uncertain": False,
+                "corrections": [
+                    {
+                        "actorSubject": "operator",
+                        "reason": "Recovered release",
+                        "evidence": "incident/336",
+                        "ratingRevisionId": "rating-2",
+                    }
+                ],
+            }
+        ],
+        "storageReservations": [
+            {"reservationId": "volume-uid", "observedQuantity": "120"}
+        ],
+    }
+
+    async def handler(request):
+        assert request.url.path == "/billing-manager/api/v1/statements/revision-2"
+        assert request.method == "GET"
+        return httpx.Response(200, json=document)
+
+    output = io.StringIO()
+    monkeypatch.setattr(
+        command_line, "console", Console(file=output, force_terminal=False, width=240)
+    )
+    args = command_line._command_parser().parse_args(
+        ["bl", "s", "get", "revision-2", "--verbose"]
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        base_url="https://api.dphi.space/billing-manager/",
+    ) as http_client:
+        client = BillingManagerClient(http_client, access_token="reader")
+        result = await command_line._execute(None, args, billing_client=client)
+    command_line._render_billing(result, args, as_json=True)
+    assert json.loads(output.getvalue()) == document
+    output.seek(0)
+    output.truncate()
+    command_line._render_billing(result, args, as_json=False)
+    rendered = output.getvalue()
+    assert "Content Hash" in rendered and "Revision" in rendered
+    assert "Recovered release" in rendered and "incident/336" in rendered
+    assert "Compute Reservations" in rendered and "Storage Reservations" in rendered

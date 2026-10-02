@@ -140,7 +140,6 @@ _BILLING_COMPUTE_RESERVATION_COLUMNS = (
     "uncertain",
     "lastConfirmedAt",
     "estimatedThroughAt",
-    "corrections",
 )
 _BILLING_STORAGE_RESERVATION_COLUMNS = (
     "reservationId",
@@ -1527,6 +1526,27 @@ def _billing_compute_reservations(values: list[object]) -> Table:
     )
 
 
+def _render_compute_reservations(values: list[object]) -> None:
+    console.print(_billing_compute_reservations(values))
+    for reservation in values:
+        if not isinstance(reservation, dict):
+            continue
+        corrections = reservation.get("corrections")
+        if not isinstance(corrections, list):
+            continue
+        for correction in corrections:
+            if isinstance(correction, dict):
+                console.print(
+                    _billing_mapping_table(
+                        "Compute Reservation Correction",
+                        {
+                            "reservationId": reservation.get("reservationId"),
+                            **correction,
+                        },
+                    )
+                )
+
+
 def _billing_storage_reservations(values: list[object]) -> Table:
     records = [value for value in values if isinstance(value, dict)]
     return _billing_records_table(
@@ -1636,10 +1656,8 @@ def _render_billing_usage(result: object, args: argparse.Namespace) -> None:
     show_compute = args.verbose or args.compute or (bool(phases) and not args.storage)
     show_storage = args.verbose or args.storage
     if show_compute:
-        console.print(
-            _billing_compute_reservations(
-                _filter_billing_reservations(usage.get("computeReservations"), phases)
-            )
+        _render_compute_reservations(
+            _filter_billing_reservations(usage.get("computeReservations"), phases)
         )
     if show_storage:
         console.print(
@@ -1686,7 +1704,7 @@ def _render_billing_tables(
             for table in _billing_usage_tables(value):
                 console.print(table)
         elif key == "computeReservations" and isinstance(value, list):
-            console.print(_billing_compute_reservations(value))
+            _render_compute_reservations(value)
         elif key == "storageReservations" and isinstance(value, list):
             console.print(_billing_storage_reservations(value))
         else:
