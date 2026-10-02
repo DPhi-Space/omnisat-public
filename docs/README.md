@@ -32,3 +32,17 @@ cc-cli --help
 The client requires Python 3.12 or newer and is not published to PyPI. See the
 [complete installation instructions](getting-started.md#install-cc-cli) before
 connecting.
+
+## Provisioned storage reporting
+
+`bl usage` shows **Provisioned Storage Usage** separately from compute usage and overage.
+Use `bl usage --storage` for each volume's provisioned GiB, elapsed hours, GiB-hours,
+status, and observation/release timestamps. `--phase active` or `--phase released` filters
+those details; the normal summary covers the whole current UTC period.
+
+A 5-GiB provisioned volume held for 24 hours contributes 120 GiB-hours even when empty or
+unattached. Workloads and mounts do not multiply it, and stored bytes do not change it.
+The summary comes from durable observations, clipped to the usage period and Enrollment.
+JSON retains exact decimal strings. Storage has no compute allowance or admission effect;
+platform release ends its reservation. Customer volume creation, resizing, and deletion
+remain outside this CLI's scope.

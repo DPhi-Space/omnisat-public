@@ -1061,3 +1061,52 @@ def test_enrolled_unlimited_initial_overage_is_explicit(monkeypatch):
     }
     command_line._render_billing(result, args, as_json=False)
     assert output.getvalue().count("Unlimited") == 2
+
+
+def test_default_usage_shows_separate_storage_summary_and_keeps_volume_details_opt_in(
+    monkeypatch,
+):
+    output = io.StringIO()
+    monkeypatch.setattr(
+        command_line, "console", Console(file=output, width=180, force_terminal=False)
+    )
+    result = {
+        "meters": [],
+        "storageUsage": {"unit": "gibibyte_hour", "observedQuantity": "120"},
+        "storageReservations": [
+            {
+                "reservationId": "storage-volume",
+                "volumeName": "default",
+                "status": "active",
+                "provisionedGib": "5",
+                "elapsedHours": "24",
+                "observedQuantity": "120",
+            }
+        ],
+    }
+    parser = command_line._command_parser()
+    command_line._render_billing(
+        result, parser.parse_args(["bl", "usage"]), as_json=False
+    )
+    rendered = output.getvalue()
+    assert (
+        "Provisioned Storage Usage" in rendered
+        and "GiB-hours" in rendered
+        and "120.00" in rendered
+    )
+    assert "Storage Reservations" not in rendered
+    output.seek(0)
+    output.truncate()
+    command_line._render_billing(
+        result, parser.parse_args(["bl", "usage", "--storage"]), as_json=False
+    )
+    rendered = output.getvalue()
+    assert (
+        "Storage Reservations" in rendered
+        and "default" in rendered
+        and "120.00" in rendered
+    )
+    assert (
+        "Resource Overage" not in rendered
+        and "Provisioned Storage Usage" not in rendered
+    )

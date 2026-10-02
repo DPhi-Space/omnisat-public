@@ -1607,7 +1607,12 @@ def _render_billing_usage(result: object, args: argparse.Namespace) -> None:
         if scalar_values:
             console.print(_billing_mapping_table("Details", scalar_values))
         for key, value in usage.items():
-            if key in {"meters", "computeReservations", "storageReservations"}:
+            if key in {
+                "meters",
+                "computeReservations",
+                "storageReservations",
+                "storageUsage",
+            }:
                 continue
             if isinstance(value, dict):
                 console.print(_billing_mapping_table(_billing_label(key), value))
@@ -1615,6 +1620,16 @@ def _render_billing_usage(result: object, args: argparse.Namespace) -> None:
                 console.print(_billing_list_table(_billing_label(key), value))
 
     for table in _billing_usage_tables(usage.get("meters")):
+        console.print(table)
+
+    summary = usage.get("storageUsage")
+    if isinstance(summary, dict):
+        table = Table(
+            "Observed (GiB-hours)", title="Provisioned Storage Usage", min_width=32
+        )
+        table.add_row(
+            _billing_value(summary.get("observedQuantity"), field="observedQuantity")
+        )
         console.print(table)
 
     phases = args.phase
