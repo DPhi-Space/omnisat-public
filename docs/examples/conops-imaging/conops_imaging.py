@@ -315,15 +315,13 @@ def first_passes(http: Any, orbit_api: str, catalog: Any, *, log: Any = print) -
                 },
             )
             if mission_time is None:
-                mission_time = datetime.fromisoformat(answer["from"])
+                mission_time = _aware(answer["from"])
             for name, target in zip(chunk, answer["targets"], strict=True):
                 if target["id"] != name:
                     raise ValueError(f"expected {name!r}, got {target['id']!r}")
                 passes = target["passes"]
                 estimates[name] = (
-                    (
-                        datetime.fromisoformat(passes[0]["start"]) - mission_time
-                    ).total_seconds()
+                    (_aware(passes[0]["start"]) - mission_time).total_seconds()
                     if passes
                     else None
                 )
@@ -342,6 +340,13 @@ def first_passes(http: Any, orbit_api: str, catalog: Any, *, log: Any = print) -
     else:
         return mission_time, estimates
     return None
+
+
+def _aware(text: str) -> datetime:
+    moment = datetime.fromisoformat(text)
+    if moment.tzinfo is None:
+        raise ValueError(f"{text!r} has no timezone")
+    return moment
 
 
 def plan_capture(
