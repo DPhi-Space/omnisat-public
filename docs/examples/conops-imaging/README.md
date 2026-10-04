@@ -10,7 +10,8 @@ Run this example only on an approved single-tenant flatsat. Before starting,
 ask the platform operator to confirm that:
 
 - your tenant has `camera.capture.write`, `camera.request.read`,
-  `camera.product.read`, `telemetry.read`, and `ai.inference.invoke`, plus
+  `camera.product.read`, `orbit.passes.read`, `telemetry.read`, and
+  `ai.inference.invoke`, plus
   `downlink.message.create` if phase 7 should downlink;
 - the flatsat camera returns frames with scene content (see
   [The capture needs scene content](#the-capture-needs-scene-content)); and
@@ -38,7 +39,7 @@ The job has eight phases:
 
 | Phase | What happens |
 | --- | --- |
-| 0 `plan` | Estimate from telemetry when each catalog target will next be visible, then request a capture of the soonest one that camera-service accepts. |
+| 0 `plan` | Ask orbit-service when each catalog target next passes, then request a capture of the soonest one that camera-service accepts. |
 | 1 `commit` | Wait for the capture to be committed to a pass window. |
 | 2 `capture` | Wait for the exposure and for camera-service to deliver the product. |
 | 3 `fetch` | Download the product and verify its size and checksum. |
@@ -99,7 +100,7 @@ NumPy installation during the build, so an incompatible image fails before you
 submit a workload.
 
 ```text
-cc-cli> build create docs/examples/conops-imaging/image-build.yaml --idempotency-key conops-imaging-v1
+cc-cli> build create docs/examples/conops-imaging/image-build.yaml --idempotency-key conops-imaging-v2
 cc-cli> build wait YOUR_BUILD_ID --timeout 3600
 cc-cli> build logs YOUR_BUILD_ID
 ```
@@ -110,7 +111,7 @@ Edit these two values in `workload.yaml` before submitting it:
 
 | Setting | Example value | What to change |
 | --- | --- | --- |
-| Workload image | `registry.dphi.space/tenant-a/conops/imaging:v1` | Replace `tenant-a` with your Tenant ID. Keep the tag equal to the tag in `image-build.yaml`. |
+| Workload image | `registry.dphi.space/tenant-a/conops/imaging:v2` | Replace `tenant-a` with your Tenant ID. Keep the tag equal to the tag in `image-build.yaml`. |
 | Downlink callback | `https://example.invalid/replace-with-public-downlink-webhook` | Replace the whole value with a public HTTPS webhook that the satellite's on-board computer (OBC) can reach. |
 
 ### Connections
@@ -120,6 +121,7 @@ flowchart TD
     job["conops-driver job<br/>GPU"]
     gateway["OmniCloud gateway"]
     camera["Camera service"]
+    orbit["Orbit service"]
     telemetry["Telemetry service"]
     ai["AI inference"]
     downlink["Downlink service"]
@@ -127,7 +129,9 @@ flowchart TD
     obc["Satellite OBC"]
     webhook["Public HTTPS webhook"]
 
-    job -->|"read satellite state, query pass"| gateway
+    job -->|"search target passes"| gateway
+    gateway --> orbit
+    job -->|"query pass telemetry"| gateway
     gateway --> telemetry
     job -->|"request capture, poll status,<br/>download product"| gateway
     gateway --> camera
@@ -198,30 +202,35 @@ cc-cli> run create docs/examples/conops-imaging/workload.yaml --idempotency-key 
 
 ## How phase 0 chooses a target
 
-The job reads the latest satellite position, velocity, and Earth rotation angle
-from historical telemetry, with one instant query:
+The job asks orbit-service for the first pass over every catalog target, with
+one request:
 
 ```text
-GET /telemetry/api/v1/telemetry/metrics
-    ?query=telemetry_value{name=~"obc\\.satellite\\.position\\.cartesian\\.icrf\\.x|..."}
+POST /orbit/api/v1/passes/search
+{"targets": [{"id": "Rome", "latitude_deg": 41.9028, "longitude_deg": 12.4964}, ...],
+ "min_elevation_deg": 57, "limit_per_target": 1}
 ```
 
-It projects a circular orbit forward from that state and estimates when each
-catalog target first comes within 30 degrees of nadir, the MultiScape200 limit.
-It then requests a capture of each target, soonest first, until camera-service
-accepts one. camera-service answers `422 no_qualifying_pass` or
+orbit-service searches the next 24 hours from the current mission time. An
+elevation of 57 degrees is the MultiScape200's 30-degree off-nadir limit seen
+from the target at the spacecraft's altitude. A request carries at most 100
+targets, so a larger catalog is searched in several requests.
+
+The job then requests a capture of each target, soonest pass first, until
+camera-service accepts one. A target with no pass in the next 24 hours is
+requested last. camera-service answers `422 no_qualifying_pass` or
 `422 unsatisfiable_geometry` for a target it cannot image within the horizon, and
 the job moves on to the next. Any other refusal, such as `admission_closed` or
 `observation_stale`, stops the job because it would refuse every target.
 
-The estimate only decides the order of the requests. camera-service computes the
-pass itself from its own orbit data, so a stale or missing estimate costs a few
-refused requests, never a wrong capture. If telemetry is unavailable, the job
-requests the catalog in its listed order and camera-service applies its default
-two-hour deadline.
+orbit-service only decides the order of the requests. camera-service computes
+the pass itself, so a wrong or missing prediction costs a few refused requests,
+never a wrong capture. If orbit-service is unavailable, or the tenant lacks
+`orbit.passes.read`, the job requests the catalog in its listed order and
+camera-service applies its default two-hour deadline.
 
 When the capture is committed, the job logs the committed window next to the
-estimated first visibility, so you can see how close the rough estimate came.
+predicted pass start, so you can compare the two.
 
 ## How the telemetry phase works
 
@@ -260,10 +269,9 @@ seen executing, and when it was delivered. Using a mission timestamp could
 return HTTP `200` with no samples, so the job treats an empty result as missing
 telemetry rather than as a series of zeroes.
 
-Historical telemetry is for ordering requests and describing a completed pass,
-never for controlling the spacecraft. If telemetry returns `403`, `503`, or
-another error, the job records the reason in `<image-name>-pass.json` and
-continues. AI analysis follows the same rule: a failed report does not discard
+Historical telemetry is for describing a completed pass, never for controlling
+the spacecraft. If telemetry returns `403`, `503`, or another error, the job
+records the reason in `<image-name>-pass.json` and continues. AI analysis follows the same rule: a failed report does not discard
 an image that was already captured.
 
 ## The capture needs scene content

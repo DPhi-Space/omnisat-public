@@ -2,8 +2,8 @@
 
 One module, one Job. The driver runs eight phases, each announced with a `phase=` line:
 
-    0 plan         estimate from telemetry when each of ~76 ground targets next comes into
-                   view, and ask camera-service for them soonest first until one is admitted
+    0 plan         ask orbit-service when each of ~76 ground targets next passes, and ask
+                   camera-service for them soonest first until one is admitted
     1 commit       wait for satellite-manager to commit the capture to a pass window
     2 capture      wait for the exposure and for camera-service to deliver the product
     3 fetch        download the product and verify its size and checksum
@@ -51,14 +51,18 @@ GATEWAY = "https://api.dphi.space"
 CAMERA_API = os.getenv("CAMERA_API_URL", f"{GATEWAY}/camera/api/v1")
 DOWNLINK_API = os.getenv("DOWNLINK_API_URL", f"{GATEWAY}/downlink/api/v1")
 
+# orbit-service predicts passes over ground points from the mission clock; a Tenant needs
+# `orbit.passes.read`. Phase 0 asks it only which target to ASK camera-service for first --
+# camera-service picks the pass itself either way, and refuses what it cannot image.
+ORBIT_API = os.getenv("ORBIT_API_URL", f"{GATEWAY}/orbit/api/v1")
+
 # telemetry-service rides the same gateway, and a Tenant granted `telemetry.read` reaches
-# it exactly like the two above. It is the historical surface: it answers seconds to tens
+# it exactly like the others. It is the historical surface: it answers seconds to tens
 # of seconds behind the spacecraft (KV bucket -> JetStream -> relay -> Alloy ->
-# VictoriaMetrics). Phase 0 reads the latest satellite state from it only to decide which
-# target to ASK for first -- camera-service picks the pass from its own orbit either way,
-# and refuses what it cannot image. Phase 5 reports on a capture that already exists.
-# Nothing waits on it, gates on it, or points an instrument with it. Keep that split in
-# your own Workloads: telemetry may order or describe, never decide.
+# VictoriaMetrics). Phase 5 reads it to report on a capture that already exists. Nothing
+# waits on it, gates on it, or points an instrument with it. Keep that split in your own
+# Workloads: telemetry DESCRIBES (phase 5), orbit-service ORDERS (phase 0), and only
+# camera-service DECIDES.
 TELEMETRY_API = os.getenv("TELEMETRY_API_URL", f"{GATEWAY}/telemetry/api/v1")
 
 # AI inference is exposed through the same public gateway as the other customer APIs.
@@ -129,18 +133,12 @@ CAPTURE_FAILED = ("failed", "expired", "cancelled", "rejected")
 # (admission closed, stale observation, ...) would refuse the next target too.
 NO_PASS_REASONS = ("no_qualifying_pass", "unsatisfiable_geometry")
 
-# The satellite state phase 0 reads. Position is km and velocity km/s in ICRF; GMST is the
-# rotation from ICRF to Earth-fixed at the same instant.
-ICRF = "obc.satellite.position.cartesian.icrf"
-GMST = "obc.satellite.ground.position.gmst_rad"
-# Every Measurement's mission time rides in a companion series of Unix epoch seconds.
-MISSION_TIME = f"{ICRF}.x.observed_at_epsec"
-
-EARTH_RADIUS_KM = 6371.0
-EARTH_ROTATION_RAD_S = 7.2921159e-5
-# The MultiScape200 limit camera-service schedules against.
-MAX_OFF_NADIR_DEG = 30.0
-ESTIMATE_STEP_SECONDS = 10.0
+# camera-service's 30 deg off-nadir imaging limit, expressed as the elevation orbit-service
+# searches by at the ~540 km orbit. Measured: camera-service's committed windows started
+# within 1 s of orbit-service's >=57 deg edge.
+MIN_ELEVATION_DEG = 57
+# The most targets one orbit-service pass search accepts.
+ORBIT_TARGETS_PER_REQUEST = 100
 
 # The Measurements phase 5 reads, mapped to the names the pass record calls them by.
 #
@@ -287,116 +285,79 @@ def requested_catalog() -> Any:
 # ---------------------------------------------------------------------------
 
 
-def read_satellite_state(http: Any, telemetry_api: str, *, log: Any = print) -> Any:
-    """The latest ICRF state vector, GMST and mission time from telemetry, or None."""
-    names = [f"{ICRF}.{axis}" for axis in ("x", "y", "z", "vx", "vy", "vz")]
-    query = {
-        "query": f'telemetry_value{{name=~"{_selector([*names, GMST, MISSION_TIME])}"}}'
-    }
+def first_passes(http: Any, orbit_api: str, catalog: Any, *, log: Any = print) -> Any:
+    """Mission "now" and the mission seconds until each target's first pass, or None.
+
+    One orbit-service search per ORBIT_TARGETS_PER_REQUEST targets. Without `from` and
+    `to`, orbit-service searches the next 24 hours from the mission clock's "now", and
+    answers that "now" as `from`. A target with no pass in those 24 hours maps to None.
+    """
+    names = list(catalog)
+    mission_time = None
+    estimates = {}
     try:
-        result = http("GET", f"{telemetry_api}/telemetry/metrics?{urlencode(query)}")
-        values = {
-            entry["metric"]["name"]: float(entry["value"][1])
-            for entry in result["data"]["result"]
-        }
-        r = [values[name] for name in names[:3]]
-        v = [values[name] for name in names[3:]]
-        if not math.hypot(*_cross(r, v)):
-            raise ValueError(f"degenerate state vector r={r} v={v}")
-        return {
-            "r": r,
-            "v": v,
-            "gmst_rad": values[GMST],
-            "observed_at": datetime.fromtimestamp(values[MISSION_TIME], UTC),
-        }
+        for offset in range(0, len(names), ORBIT_TARGETS_PER_REQUEST):
+            chunk = names[offset : offset + ORBIT_TARGETS_PER_REQUEST]
+            answer = http(
+                "POST",
+                f"{orbit_api}/passes/search",
+                {
+                    "targets": [
+                        {
+                            "id": name,
+                            "latitude_deg": catalog[name][0],
+                            "longitude_deg": catalog[name][1],
+                        }
+                        for name in chunk
+                    ],
+                    "min_elevation_deg": MIN_ELEVATION_DEG,
+                    "limit_per_target": 1,
+                },
+            )
+            if mission_time is None:
+                mission_time = datetime.fromisoformat(answer["from"])
+            for name, target in zip(chunk, answer["targets"], strict=True):
+                if target["id"] != name:
+                    raise ValueError(f"expected {name!r}, got {target['id']!r}")
+                passes = target["passes"]
+                estimates[name] = (
+                    (
+                        datetime.fromisoformat(passes[0]["start"]) - mission_time
+                    ).total_seconds()
+                    if passes
+                    else None
+                )
     except HTTPError as error:
+        detail = error_detail(error)
+        if error.code == 403:
+            detail = (
+                f"{detail} -- grant the Tenant `orbit.passes.read` to order the catalog"
+            )
         log(
-            f"[plan] telemetry-service refused the state query ({error.code}): "
-            f"{error_detail(error)}",
+            f"[plan] orbit-service refused the pass search ({error.code}): {detail}",
             flush=True,
         )
-    except (OSError, ValueError, LookupError, TypeError, OverflowError) as error:
-        log(f"[plan] no satellite state in telemetry ({error!r})", flush=True)
+    except (OSError, ValueError, LookupError, TypeError) as error:
+        log(f"[plan] no passes from orbit-service ({error!r})", flush=True)
+    else:
+        return mission_time, estimates
     return None
-
-
-def estimate_first_visible(
-    state: Any, catalog: Any, horizon_s: float, step_s: float = ESTIMATE_STEP_SECONDS
-) -> Any:
-    """Mission seconds after `state` until each target is first within MAX_OFF_NADIR_DEG.
-
-    Deliberately rough -- a circular orbit through the observed position and velocity, a
-    spherical Earth turning under it -- because it only decides the ORDER the catalog is
-    offered in. None means not within the horizon.
-    """
-    r, v = state["r"], state["v"]
-    radius = math.hypot(*r)
-    rate = math.hypot(*v) / radius
-    radial = [component / radius for component in r]
-    along = _cross(_cross(r, v), r)
-    along = [component / math.hypot(*along) for component in along]
-    points = {}
-    for name, (latitude, longitude) in catalog.items():
-        lat, lon = math.radians(latitude), math.radians(longitude)
-        points[name] = (
-            EARTH_RADIUS_KM * math.cos(lat) * math.cos(lon),
-            EARTH_RADIUS_KM * math.cos(lat) * math.sin(lon),
-            EARTH_RADIUS_KM * math.sin(lat),
-        )
-    first = dict.fromkeys(catalog)
-    cos_limit = math.cos(math.radians(MAX_OFF_NADIR_DEG))
-    for step in range(int(horizon_s // step_s) + 1):
-        seconds = step * step_s
-        angle = rate * seconds
-        x, y, z = (
-            radius * (math.cos(angle) * a + math.sin(angle) * b)
-            for a, b in zip(radial, along)
-        )
-        spin = state["gmst_rad"] + EARTH_ROTATION_RAD_S * seconds
-        satellite = (
-            math.cos(spin) * x + math.sin(spin) * y,
-            -math.sin(spin) * x + math.cos(spin) * y,
-            z,
-        )
-        for name, point in points.items():
-            if first[name] is not None:
-                continue
-            look = [p - s for p, s in zip(point, satellite)]
-            # The first test keeps the far side of the Earth out: seen from orbit, a point
-            # on the far side can sit dead on nadir.
-            above_horizon = _dot(point, look) < 0
-            off_nadir_cos = -_dot(satellite, look) / (radius * math.hypot(*look))
-            if above_horizon and off_nadir_cos >= cos_limit:
-                first[name] = seconds
-    return first
-
-
-def _cross(a: Any, b: Any) -> list[float]:
-    return [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-
-
-def _dot(a: Any, b: Any) -> float:
-    return sum(x * y for x, y in zip(a, b))
 
 
 def plan_capture(
     http: Any,
     camera_api: str,
-    telemetry_api: str,
+    orbit_api: str,
     catalog: Any,
     **options: Any,
 ) -> Any:
-    """Phase 0: offer camera-service the catalog soonest-visible first, until one is admitted.
+    """Phase 0: offer camera-service the catalog soonest pass first, until one is admitted.
 
-    Telemetry only orders the attempts. camera-service picks the pass itself, from its own
-    orbit, and answers 422 for a target it cannot image within the deadline -- so a stale
-    or missing estimate costs a few refused requests, never a wrong capture. Without
-    telemetry the catalog is offered in its own order and camera-service defaults the
-    deadline to two hours of its mission time.
+    orbit-service only orders the attempts. camera-service picks the pass itself and
+    answers 422 for a target it cannot image within the deadline -- so a wrong or missing
+    prediction costs a few refused requests, never a wrong capture. Without orbit-service
+    the catalog is offered in its own order and camera-service defaults the deadline to
+    two hours of its mission time.
     """
     image_name = options["image_name"]
     horizon_s = options.get("horizon_s", ACCESS_HORIZON_SECONDS)
@@ -404,17 +365,16 @@ def plan_capture(
     monotonic = options.get("monotonic", time.monotonic)
     log = options.get("log", print)
     skip = options.get("skip", ())
-    state = read_satellite_state(http, telemetry_api, log=log)
+    passes = first_passes(http, orbit_api, catalog, log=log)
     planned_at = monotonic()
-    if state is None:
+    if passes is None:
         log("[plan] offering the catalog in its own order", flush=True)
         mission_time = None
         estimates = dict.fromkeys(catalog)
     else:
-        mission_time = state["observed_at"]
-        estimates = estimate_first_visible(state, catalog, horizon_s)
+        mission_time, estimates = passes
         log(
-            f"[plan] satellite state at mission time {_iso(mission_time)}, "
+            f"[plan] orbit-service passes from mission time {_iso(mission_time)}, "
             f"horizon {clock(horizon_s)}, {len(catalog)} targets",
             flush=True,
         )
@@ -510,7 +470,7 @@ def follow_capture(http: Any, camera_api: str, plan: Any, **options: Any) -> Any
         window = committed.get("window") or {}
         log(
             f"[commit] window {window.get('start')} -> {window.get('end')}; "
-            f"telemetry estimated first visibility at {plan['estimated_at'] or 'unknown'}",
+            f"orbit-service predicted the first pass at {plan['estimated_at'] or 'unknown'}",
             flush=True,
         )
         phase(2, "capture", "waiting for the exposure and the product")
@@ -1222,11 +1182,11 @@ def run_driver() -> None:
     # prepare inside the pass and can still reject it; the next target may fit.
     rejected = set()
     while True:
-        phase(0, "plan", f"ordering {len(catalog)} targets by estimated visibility")
+        phase(0, "plan", f"ordering {len(catalog)} targets by their next pass")
         plan = plan_capture(
             http_json,
             CAMERA_API,
-            TELEMETRY_API,
+            ORBIT_API,
             catalog,
             image_name=image_name,
             skip=rejected,
