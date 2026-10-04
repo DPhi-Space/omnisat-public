@@ -1,14 +1,14 @@
 # Full-pipeline imaging job. Follow README.md in this directory before submitting it.
 # Replace tenant-a in the image with your Tenant ID.
 #
-# The job asks camera-service for a capture of the catalog target estimated to come into
-# view soonest, so it can start at any time. It then waits for the product, segments and
+# The job asks orbit-service when each catalog target next passes, then asks camera-service
+# for a capture of the soonest one, so it can start at any time. It then waits for the product, segments and
 # analyses it, and submits the results for downlink.
 spec:
   components:
     - name: conops-driver
       mode: job
-      image: registry.dphi.space/tenant-a/conops/imaging:v1
+      image: registry.dphi.space/tenant-a/conops/imaging:v2
       gpuRequest: 1
       command: ["python", "/app/conops_imaging.py"]
       env:
