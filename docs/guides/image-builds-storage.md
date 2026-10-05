@@ -14,9 +14,22 @@ Confirm that the `default` volume is available:
 
 ```text
 cc-cli> storage list
+cc-cli> storage get default
+cc-cli> storage summary
 ```
 
-Every workload mounts this volume at `/data`.
+This example omits `mounts`, preserving `default` at `/data`. A `Bound` claim
+can still have file `accessPhase` `Pending`, `Failed`, or `Ready`; check for
+`Ready` before uploading. Requested NFS capacity is not a hard byte cap or
+actual file usage. Summary active totals/counts exclude terminating volumes,
+but quota includes their requested capacity until removal.
+
+For `create NAME SIZE`, paginated `list --limit/--cursor`, and
+`delete NAME --yes`, follow the [named mount walkthrough](../examples/workloads/storage/README.md).
+Management is human-only and independent of listing, upload, and download.
+Deletion is asynchronously accepted, permanent, has no platform backups or
+recovery, and may interrupt transfers. `default`, external ownership, active
+Pods, and current Workload Definition references are protected.
 
 ## 2. Upload the build context
 

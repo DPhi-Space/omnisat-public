@@ -1,0 +1,27 @@
+# Create the customer-owned results volume before submitting this example.
+# Explicit mounts replace default at /data; both jobs share results at different paths.
+spec:
+  components:
+    - name: mount-writer
+      mode: job
+      image: busybox:1.36
+      mounts:
+        - volume: results
+          path: /data/results
+      command: ["sh", "-ec", "echo named-volume-artifact > /data/results/artifact.txt"]
+    - name: mount-reader
+      mode: job
+      image: busybox:1.36
+      mounts:
+        - volume: results
+          path: /data/input
+      command:
+        - sh
+        - -ec
+        - |
+          for attempt in $(seq 1 30); do
+            test -f /data/input/artifact.txt && break
+            sleep 1
+          done
+          test -f /data/input/artifact.txt
+          cat /data/input/artifact.txt

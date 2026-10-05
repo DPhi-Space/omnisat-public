@@ -56,7 +56,7 @@ Use the returned token as a bearer token when calling the platform gateway:
 ```python
 headers = {"Authorization": f"Bearer {omnisat_token()}"}
 response = httpx.get(
-    "https://api.dphi.space/customer-controller/api/v1/storage/pvcs",
+    "https://api.dphi.space/customer-controller/api/v1/storage/volumes",
     headers=headers,
     timeout=30,
 )
@@ -66,6 +66,13 @@ print(response.json())
 
 Request a new token when an API returns `401`. Do not log the token, client
 secret, or full environment.
+
+The storage list call requires Storage listing permission; get and summary use
+that same permission. Upload and download are independent permissions.
+Storage management (`storage.manage`) is human-only: a workload machine identity
+cannot create or delete volumes, even if it can list or transfer files. Explicit
+[workload mounts](../reference/workload-manifest.md#mount-fields) do not grant
+API permissions.
 
 When platform-managed credentials are unavailable and reserved names were not
 overridden, the affected component remains `Pending` with a credential

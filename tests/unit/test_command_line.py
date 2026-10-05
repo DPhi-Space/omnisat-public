@@ -1,8 +1,10 @@
 import asyncio
 import io
+import json
 import os
 import signal
 import time
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import httpx
@@ -507,3 +509,743 @@ async def test_gateway_dns_failure_does_not_start_a_customer_session(monkeypatch
         await command_line._run(
             SimpleNamespace(username="alice", tenant="tenant-a", command="list")
         )
+
+
+STORAGE_CASES = [
+    (["create", "datasets", "1536Mi"], "create", ("datasets", "1536Mi"), {}),
+    (["get", "datasets"], "get", ("datasets",), {}),
+    (["list"], "list", (), {"limit": None, "cursor": None}),
+    (
+        ["list", "--limit", "1", "--cursor", "opaque+/="],
+        "list",
+        (),
+        {"limit": 1, "cursor": "opaque+/="},
+    ),
+    (["summary"], "summary", (), {}),
+    (["delete", "datasets"], "delete", ("datasets",), {}),
+]
+
+
+@pytest.fixture
+def storage_results():
+    volume = {
+        "name": "datasets",
+        "phase": "Pending",
+        "requestedSize": "1536Mi",
+        "capacity": None,
+        "storageClass": None,
+        "ownership": "customer",
+        "deleting": False,
+        "createdAt": "2026-10-01T00:00:00Z",
+        "directoryName": None,
+        "accessPhase": None,
+        "futureField": {"preserve": [None, False, 123]},
+    }
+    return {
+        "create": volume,
+        "get": volume,
+        "list": {"items": [volume], "nextCursor": "opaque+/="},
+        "summary": {
+            "activeRequested": {"quantity": "1536Mi", "bytes": 1610612736},
+            "quotaUsed": {"quantity": "2Gi", "bytes": 2147483648},
+            "activeVolumeCount": 2,
+            "terminatingVolumeCount": 1,
+            "minimumVolumeSize": "1Gi",
+            "maximumVolumeSize": "10Gi",
+            "customerMaximumTotalSize": "20Gi",
+            "namespaceMaximumSize": "30Gi",
+        },
+        "delete": {"name": "datasets", "phase": "Deleting"},
+    }
+
+
+@pytest.fixture
+def storage_client(storage_results):
+    class Client:
+        def __init__(self):
+            self.calls = []
+
+        async def create_storage_volume(self, name, size):
+            self.calls.append(("create", (name, size), {}))
+            return storage_results["create"]
+
+        async def get_storage_volume(self, name):
+            self.calls.append(("get", (name,), {}))
+            return storage_results["get"]
+
+        async def list_storage_volumes(self, *, limit, cursor):
+            self.calls.append(("list", (), {"limit": limit, "cursor": cursor}))
+            return storage_results["list"]
+
+        async def get_storage_summary(self):
+            self.calls.append(("summary", (), {}))
+            return storage_results["summary"]
+
+        async def delete_storage_volume(self, name):
+            self.calls.append(("delete", (name,), {}))
+            return storage_results["delete"]
+
+    return Client()
+
+
+@pytest.mark.parametrize("alias", ["storage", "s"])
+@pytest.mark.parametrize(("words", "action", "positional", "keywords"), STORAGE_CASES)
+def test_storage_lifecycle_grammar(alias, words, action, positional, keywords):
+    args = command_line._command_parser().parse_args([alias, *words, "--json"])
+    assert (args.command, args.storage_command, args.json) == ("storage", action, True)
+    if positional:
+        assert args.name == positional[0]
+    if action == "create":
+        assert args.size == positional[1]
+    if action == "list":
+        assert (args.limit, args.cursor) == (keywords["limit"], keywords["cursor"])
+    if action == "delete":
+        assert args.yes is False
+        assert command_line._command_parser().parse_args([alias, *words, "--yes"]).yes
+
+
+@pytest.mark.parametrize("limit", ["1", "10"])
+def test_storage_list_limit_boundaries(limit):
+    assert command_line._command_parser().parse_args(
+        ["storage", "list", "--limit", limit]
+    ).limit == int(limit)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [["list", "--limit", value] for value in ("0", "-1", "11", "1.5", "invalid")]
+    + [[action] for action in ("wait", "resize", "update", "snapshot", "restore")]
+    + [["create", "datasets"], ["get"], ["delete"], ["summary", "--yes"]],
+)
+def test_storage_rejects_invalid_or_excluded_commands(words):
+    with pytest.raises(SystemExit) as error:
+        command_line._command_parser().parse_args(["storage", *words])
+    assert error.value.code == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("words", "action", "positional", "keywords"), STORAGE_CASES)
+async def test_storage_dispatch_is_thin_and_does_not_confirm(
+    monkeypatch, storage_client, storage_results, words, action, positional, keywords
+):
+    monkeypatch.setattr(
+        command_line,
+        "_confirm_storage_delete",
+        lambda _: pytest.fail("dispatch must not confirm"),
+    )
+    args = command_line._command_parser().parse_args(["storage", *words])
+    assert await command_line._execute(storage_client, args) is storage_results[action]
+    assert storage_client.calls == [(action, positional, keywords)]
+
+
+@pytest.mark.parametrize("action", ["create", "get", "list", "summary", "delete"])
+@pytest.mark.parametrize("as_json", [False, True])
+def test_storage_rendering(monkeypatch, storage_results, action, as_json):
+    output = io.StringIO()
+    monkeypatch.setattr(command_line, "console", Console(file=output, width=160))
+    result = storage_results[action]
+    command_line._render(result, as_json=as_json, storage_action=action)
+    text = output.getvalue()
+    if as_json:
+        assert json.loads(text) == result
+    elif action == "summary":
+        for value in (
+            "Active requested",
+            "Quota used",
+            "1610612736",
+            "2147483648",
+            "Active volumes",
+            "Terminating volumes",
+            "Minimum volume size",
+            "Maximum volume size",
+            "Customer aggregate allowance",
+            "Namespace maximum",
+            "1536Mi",
+            "2Gi",
+            "1Gi",
+            "10Gi",
+            "20Gi",
+            "30Gi",
+        ):
+            assert value in text
+        assert "2" in text and "1" in text
+    elif action == "delete":
+        assert "Deletion accepted" in text
+        assert "datasets" in text and "Deleting" in text
+        assert "Cleanup is asynchronous" in text
+    elif action == "list":
+        for value in ("datasets", "Pending", "1536Mi", "customer", "no", "opaque+/="):
+            assert value in text
+    else:
+        for value in (
+            "datasets",
+            "Pending",
+            "1536Mi",
+            "customer",
+            "False",
+            "2026-10-01T00:00:00Z",
+            "Capacity",
+            "Storage class",
+            "Directory",
+            "Access phase",
+        ):
+            assert value in text
+        assert text.count("-") >= 4
+
+
+@pytest.mark.parametrize("cursor", [None, "opaque+/="])
+@pytest.mark.parametrize("as_json", [False, True])
+def test_empty_storage_page_preserves_cursor(monkeypatch, cursor, as_json):
+    output = io.StringIO()
+    monkeypatch.setattr(command_line, "console", Console(file=output))
+    result = {"items": [], "nextCursor": cursor}
+    command_line._render(result, as_json=as_json, storage_action="list")
+    if as_json:
+        assert json.loads(output.getvalue()) == result
+    else:
+        assert "No tenant Storage Volumes found." in output.getvalue()
+        assert ("Next cursor:" in output.getvalue()) == (cursor is not None)
+        if cursor:
+            assert cursor in output.getvalue()
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_storage_detail_populated_fields_and_all_lifecycle_phases(
+    monkeypatch, storage_results, as_json
+):
+    output = io.StringIO()
+    monkeypatch.setattr(command_line, "console", Console(file=output, width=160))
+    volume = {
+        **storage_results["get"],
+        "capacity": "2Gi",
+        "storageClass": "fast",
+        "directoryName": "datasets-dir",
+        "accessPhase": "Ready",
+    }
+    command_line._render(volume, as_json=as_json, storage_action="get")
+    if as_json:
+        assert json.loads(output.getvalue()) == volume
+    else:
+        for value in ("2Gi", "fast", "datasets-dir", "Ready"):
+            assert value in output.getvalue()
+    output.seek(0)
+    output.truncate()
+    result = {
+        "items": [
+            {**volume, "name": "default", "phase": "Bound", "ownership": "default"},
+            {**volume, "name": "pending-volume", "phase": "Pending"},
+            {**volume, "name": "lost-volume", "phase": "Lost", "ownership": "external"},
+            {
+                **volume,
+                "name": "deleting-volume",
+                "phase": "Bound",
+                "deleting": True,
+            },
+        ],
+        "nextCursor": None,
+    }
+    command_line._render(result, as_json=as_json, storage_action="list")
+    if as_json:
+        assert json.loads(output.getvalue()) == result
+    else:
+        for value in (
+            "default",
+            "external",
+            "Bound",
+            "Pending",
+            "Lost",
+            "yes",
+            "no",
+            "Ready",
+        ):
+            assert value in output.getvalue()
+        assert "Next cursor:" not in output.getvalue()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["create", "update", "ad-hoc"])
+async def test_workload_yaml_mounts_pass_through(monkeypatch, tmp_path, action):
+    path = tmp_path / "workload.yaml"
+    path.write_text(
+        "metadata: ignored\nspec:\n  components:\n    - name: worker\n"
+        "      image: example:latest\n      mounts:\n"
+        "        - volume: datasets\n          path: /data/inputs\n"
+        "          futureOption: keep\n  futureSpecField: true\n"
+    )
+    spec = {
+        "components": [
+            {
+                "name": "worker",
+                "image": "example:latest",
+                "mounts": [
+                    {
+                        "volume": "datasets",
+                        "path": "/data/inputs",
+                        "futureOption": "keep",
+                    }
+                ],
+            }
+        ],
+        "futureSpecField": True,
+    }
+    calls = []
+
+    class Client:
+        async def create_definition(self, name, *, spec, idempotency_key):
+            calls.append((name, spec, idempotency_key))
+            return {"definition": {"name": name}, "run": {"runId": "r-1"}}
+
+        async def update_definition(self, name, *, spec):
+            calls.append((name, spec, None))
+            return {"name": name, "spec": spec}
+
+        async def start_ad_hoc_run(self, *, spec, idempotency_key):
+            calls.append((None, spec, idempotency_key))
+            return {"runId": "r-1"}
+
+    words = (
+        ["run", "create", str(path)]
+        if action == "ad-hoc"
+        else ["workload", action, "example", str(path)]
+    )
+    if action != "update":
+        words += ["--idempotency-key", "retry-key"]
+    result = await command_line._execute(
+        Client(), command_line._command_parser().parse_args(words)
+    )
+    assert calls == [
+        (
+            None if action == "ad-hoc" else "example",
+            spec,
+            None if action == "update" else "retry-key",
+        )
+    ]
+    if action != "update":
+        assert result["idempotencyKey"] == "retry-key"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("alias", ["workload", "wl"])
+@pytest.mark.parametrize("as_json", [False, True])
+async def test_workload_get_renders_implicit_and_explicit_mounts(
+    monkeypatch, alias, as_json
+):
+    output = io.StringIO()
+    monkeypatch.setattr(command_line, "console", Console(file=output, width=160))
+    result = {
+        "name": "example",
+        "revision": 7,
+        "spec": {
+            "components": [
+                {
+                    "name": "worker",
+                    "mounts": [{"volume": "datasets", "path": "/data/inputs"}],
+                },
+                {"name": "helper", "mounts": None},
+                {"name": "sidecar"},
+                {"name": "empty", "mounts": []},
+            ]
+        },
+    }
+
+    class Client:
+        async def get_definition(self, name):
+            assert name == "example"
+            return result
+
+    args = command_line._command_parser().parse_args([alias, "get", "example"])
+    response = await command_line._execute(Client(), args)
+    assert response is result
+    command_line._render(response, as_json=as_json)
+    if as_json:
+        assert json.loads(output.getvalue()) == result
+    else:
+        text = output.getvalue()
+        assert "Workload Mounts (read-write)" in text
+        assert text.count("default (implicit)") == 3
+        assert text.count("/data") == 4
+        assert "datasets" in text and "/data/inputs" in text
+        for name in ("worker", "helper", "sidecar", "empty"):
+            assert name in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", ["no", "", "sure", "EOF", "nonTTY"])
+async def test_delete_refusal_precedes_dns_auth_and_dispatch(monkeypatch, answer):
+    monkeypatch.setattr(
+        command_line.sys, "stdin", SimpleNamespace(isatty=lambda: answer != "nonTTY")
+    )
+    reads = []
+
+    def read(prompt=""):
+        reads.append(prompt)
+        if answer == "EOF":
+            raise EOFError
+        return answer
+
+    monkeypatch.setattr("builtins.input", read)
+    for name in (
+        "_check_controller_dns",
+        "_check_keycloak_dns",
+        "_session",
+        "_execute",
+    ):
+        monkeypatch.setattr(
+            command_line,
+            name,
+            lambda *a, **k: pytest.fail("refusal must precede DNS/auth/dispatch"),
+        )
+    args = command_line._parser().parse_args(
+        ["alice", "tenant-a", "storage", "delete", "datasets"]
+    )
+    with pytest.raises(
+        RuntimeError,
+        match="requires --yes" if answer == "nonTTY" else "Deletion cancelled",
+    ):
+        await command_line._run(args)
+    assert reads == ([] if answer == "nonTTY" else [""])
+
+
+@pytest.mark.parametrize("answer", ["y", "yes", " YES ", "Y"])
+def test_terminal_delete_confirmation_uses_stderr(monkeypatch, capsys, answer):
+    monkeypatch.setattr(command_line.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr("builtins.input", lambda prompt="": answer)
+    command_line._confirm_storage_delete(
+        command_line._command_parser().parse_args(
+            ["storage", "delete", "datasets", "--json"]
+        )
+    )
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    for warning in (
+        "datasets",
+        "No backup or recovery",
+        "uploads, downloads, archives, or listings",
+        "[y/N]",
+    ):
+        assert warning in captured.err
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["storage", "delete", "datasets", "--yes"],
+        ["storage", "create", "datasets", "1Gi"],
+        ["storage", "get", "datasets"],
+        ["storage", "list"],
+        ["storage", "summary"],
+        ["workload", "get", "example"],
+    ],
+)
+def test_confirmation_bypass_does_not_inspect_or_read_stdin(monkeypatch, capsys, words):
+    monkeypatch.setattr(
+        command_line.sys,
+        "stdin",
+        SimpleNamespace(isatty=lambda: pytest.fail("bypass must not inspect stdin")),
+    )
+    monkeypatch.setattr(
+        "builtins.input", lambda prompt="": pytest.fail("bypass must not read stdin")
+    )
+    command_line._confirm_storage_delete(
+        command_line._command_parser().parse_args(words)
+    )
+    captured = capsys.readouterr()
+    assert captured.out == captured.err == ""
+
+
+@pytest.fixture
+def offline_session(monkeypatch, storage_client):
+    events = []
+    monkeypatch.setattr(
+        command_line, "_check_controller_dns", lambda _: events.append("controller DNS")
+    )
+    monkeypatch.setattr(
+        command_line, "_check_keycloak_dns", lambda _: events.append("auth DNS")
+    )
+
+    @asynccontextmanager
+    async def session(username, tenant, *, tls_context):
+        assert (username, tenant) == ("alice", "tenant-a")
+        assert tls_context is not None
+        events.append("session")
+        yield storage_client, object()
+
+    monkeypatch.setattr(command_line, "_session", session)
+    return events
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("words", "action", "positional", "keywords"), STORAGE_CASES)
+@pytest.mark.parametrize("as_json", [False, True])
+async def test_one_shot_storage_commands_offline(
+    monkeypatch,
+    capsys,
+    offline_session,
+    storage_client,
+    storage_results,
+    words,
+    action,
+    positional,
+    keywords,
+    as_json,
+):
+    output = io.StringIO()
+    monkeypatch.setattr(command_line, "console", Console(file=output, width=160))
+    monkeypatch.setattr(
+        command_line.sys, "stdin", SimpleNamespace(isatty=lambda: False)
+    )
+    monkeypatch.setattr(
+        "builtins.input", lambda prompt="": pytest.fail("--yes must not read stdin")
+    )
+    words = [*words, "--yes"] if action == "delete" else words
+    args = command_line._parser().parse_args(
+        ["alice", "tenant-a", *(["--json"] if as_json else []), "storage", *words]
+    )
+    assert await command_line._run(args) == 0
+    assert offline_session == ["controller DNS", "auth DNS", "session"]
+    assert storage_client.calls == [(action, positional, keywords)]
+    if as_json:
+        assert json.loads(output.getvalue()) == storage_results[action]
+    else:
+        assert output.getvalue().strip()
+        assert (
+            "Tenant Storage Summary" if action == "summary" else "datasets"
+        ) in output.getvalue()
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.asyncio
+async def test_confirmed_one_shot_delete_keeps_json_clean(
+    monkeypatch, capsys, offline_session, storage_client, storage_results
+):
+    output = io.StringIO()
+    monkeypatch.setattr(command_line, "console", Console(file=output))
+    monkeypatch.setattr(command_line.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+
+    def read(prompt=""):
+        assert offline_session == []
+        assert storage_client.calls == []
+        return "yes"
+
+    monkeypatch.setattr("builtins.input", read)
+    args = command_line._parser().parse_args(
+        ["alice", "tenant-a", "storage", "delete", "datasets", "--json"]
+    )
+    assert await command_line._run(args) == 0
+    assert json.loads(output.getvalue()) == storage_results["delete"]
+    assert "Confirm deletion" in capsys.readouterr().err
+    assert storage_client.calls == [("delete", ("datasets",), {})]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer", ["yes", "no", "", "EOF", "nonTTY", "bypass", "interrupt"]
+)
+@pytest.mark.parametrize("as_json", [False, True])
+async def test_interactive_delete_safety(
+    monkeypatch, capsys, storage_client, storage_results, answer, as_json
+):
+    line = "storage delete datasets"
+    if answer == "bypass":
+        line += " --yes"
+    if as_json:
+        line += " --json"
+    output = _interactive_shell(monkeypatch, ())
+    commands = iter((line, "quit"))
+    reads = []
+    tasks = []
+    create_task = asyncio.create_task
+
+    def start_task(coroutine):
+        assert answer in {"yes", "bypass"}
+        assert reads == ([""] if answer == "yes" else [])
+        tasks.append(coroutine)
+        return create_task(coroutine)
+
+    monkeypatch.setattr(command_line.asyncio, "create_task", start_task)
+
+    def read(prompt=""):
+        if prompt:
+            return next(commands)
+        reads.append(prompt)
+        assert storage_client.calls == []
+        if answer == "EOF":
+            raise EOFError
+        if answer == "interrupt":
+            raise KeyboardInterrupt
+        if answer in {"nonTTY", "bypass"}:
+            pytest.fail("nonTTY/--yes must not read confirmation")
+        return answer
+
+    monkeypatch.setattr("builtins.input", read)
+    monkeypatch.setattr(
+        command_line.sys,
+        "stdin",
+        SimpleNamespace(isatty=lambda: answer not in {"nonTTY", "bypass"}),
+    )
+    await command_line._prompt(storage_client)
+    accepted = answer in {"yes", "bypass"}
+    assert storage_client.calls == ([("delete", ("datasets",), {})] if accepted else [])
+    assert len(tasks) == int(accepted)
+    assert reads == ([] if answer in {"nonTTY", "bypass"} else [""])
+    text = output.getvalue()
+    if accepted and as_json:
+        assert json.loads(text.split("\n", 1)[1]) == storage_results["delete"]
+    elif accepted:
+        assert "Deletion accepted" in text
+    stderr = capsys.readouterr().err
+    if not accepted and answer != "interrupt":
+        diagnostic = "requires --yes" if answer == "nonTTY" else "Deletion cancelled"
+        assert diagnostic in stderr
+        assert diagnostic not in text
+        assert "Deletion accepted" not in text
+    assert ("Confirm deletion" in stderr) == (answer not in {"nonTTY", "bypass"})
+    if answer == "interrupt":
+        assert "Interrupted. Deletion was not submitted." in stderr
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("as_json", [False, True])
+async def test_one_shot_workload_get_offline(
+    monkeypatch, offline_session, storage_client, as_json
+):
+    output = io.StringIO()
+    monkeypatch.setattr(command_line, "console", Console(file=output, width=160))
+    result = {
+        "name": "example",
+        "revision": 1,
+        "spec": {
+            "components": [
+                {
+                    "name": "worker",
+                    "mounts": [{"volume": "datasets", "path": "/data/inputs"}],
+                },
+            ]
+        },
+    }
+    calls = []
+
+    async def get_definition(name):
+        calls.append(name)
+        return result
+
+    monkeypatch.setattr(storage_client, "get_definition", get_definition, raising=False)
+    args = command_line._parser().parse_args(
+        [
+            "alice",
+            "tenant-a",
+            "workload",
+            "get",
+            "example",
+            *(["--json"] if as_json else []),
+        ]
+    )
+    assert await command_line._run(args) == 0
+    assert calls == ["example"]
+    assert offline_session == ["controller DNS", "auth DNS", "session"]
+    if as_json:
+        assert json.loads(output.getvalue()) == result
+    else:
+        for value in (
+            "example",
+            "worker",
+            "datasets",
+            "/data/inputs",
+        ):
+            assert value in output.getvalue()
+        assert "default (implicit)" not in output.getvalue()
+
+
+@pytest.mark.parametrize("failure", ["cancel", "nonTTY", "http", "interrupt"])
+def test_main_delete_exit_codes(
+    monkeypatch, capsys, offline_session, storage_client, failure
+):
+    monkeypatch.setattr(
+        command_line.sys, "stdin", SimpleNamespace(isatty=lambda: failure != "nonTTY")
+    )
+
+    def read(prompt=""):
+        if failure == "interrupt":
+            raise KeyboardInterrupt
+        return "no"
+
+    monkeypatch.setattr("builtins.input", read)
+    words = ["cc-cli", "alice", "tenant-a", "storage", "delete", "datasets"]
+    if failure == "http":
+        words += ["--yes"]
+
+        async def delete(name):
+            request = httpx.Request(
+                "DELETE", "https://controller.example/api/v1/storage/volumes/datasets"
+            )
+            response = httpx.Response(
+                409, request=request, json={"detail": "Volume is protected"}
+            )
+            raise httpx.HTTPStatusError("conflict", request=request, response=response)
+
+        monkeypatch.setattr(storage_client, "delete_storage_volume", delete)
+    monkeypatch.setattr(command_line.sys, "argv", words)
+    with pytest.raises(SystemExit) as error:
+        command_line.main()
+    assert error.value.code == (130 if failure == "interrupt" else 1)
+    text = capsys.readouterr().err
+    assert "Traceback" not in text
+    if failure == "http":
+        assert "Volume is protected" in text and "409" in text
+        assert offline_session == ["controller DNS", "auth DNS", "session"]
+    else:
+        assert offline_session == []
+        assert storage_client.calls == []
+        if failure != "interrupt":
+            assert (
+                "requires --yes" if failure == "nonTTY" else "Deletion cancelled"
+            ) in text
+
+
+def test_real_sigint_during_delete_confirmation_keeps_shell_open(
+    monkeypatch, capsys, storage_client
+):
+    output = _interactive_shell(monkeypatch, ())
+    commands = iter(("storage delete datasets", "storage get datasets", "quit"))
+    monkeypatch.setattr(command_line.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+
+    def read(prompt=""):
+        if prompt:
+            return next(commands)
+        os.kill(os.getpid(), signal.SIGINT)
+        raise AssertionError("SIGINT did not interrupt confirmation")
+
+    monkeypatch.setattr("builtins.input", read)
+    previous = signal.getsignal(signal.SIGINT)
+    asyncio.run(command_line._prompt(storage_client))
+
+    assert storage_client.calls == [("get", ("datasets",), {})]
+    assert "Storage Volume" in output.getvalue()
+    assert "Deletion accepted" not in output.getvalue()
+    assert "Deletion was not submitted" in capsys.readouterr().err
+    assert signal.getsignal(signal.SIGINT) is previous
+
+
+@pytest.mark.asyncio
+async def test_interactive_json_delete_http_failure_uses_stderr(
+    monkeypatch, capsys, storage_client
+):
+    output = _interactive_shell(
+        monkeypatch,
+        (lambda: "storage delete datasets --yes --json", lambda: "quit"),
+    )
+
+    async def delete(name):
+        request = httpx.Request(
+            "DELETE", f"https://controller.example/storage/volumes/{name}"
+        )
+        response = httpx.Response(
+            409, request=request, json={"detail": "Volume is in use"}
+        )
+        response.raise_for_status()
+
+    monkeypatch.setattr(storage_client, "delete_storage_volume", delete)
+    await command_line._prompt(storage_client)
+
+    assert "Volume is in use" not in output.getvalue()
+    assert "Volume is in use" in capsys.readouterr().err

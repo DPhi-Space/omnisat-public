@@ -7,6 +7,11 @@ The client also exposes Tenant Billing Manager reads. See the
 [`cc-cli` reference](reference/cc-cli.md#billing-manager) for commands and
 availability requirements.
 
+For Storage Volume lifecycle commands, capacity semantics, and deletion safety,
+see [Storage](concepts/storage.md). The
+[named mount example](examples/workloads/storage/README.md) complements the
+[default-volume build workflow](guides/image-builds-storage.md).
+
 OmniSat is DPhi Space's satellite platform. OmniCloud is the application
 platform used to build and run containerized workloads on OmniSat-compatible
 compute. The current pilot runs on the ground-based flatsat, which represents

@@ -7,6 +7,7 @@ on it for pilot work.
 | --- | --- | --- |
 | [First workload](../getting-started.md#run-your-first-workload) | Validation pending | Runs the approved PyTorch image and prints a completion message. |
 | [Build and storage](build-storage/README.md) | Validated | Builds an image, runs it, writes an artifact to `/data`, and downloads the artifact. |
+| [Named storage mounts](workloads/storage/README.md) | Reference; execution validation pending | Creates a volume, shares it between jobs at explicit paths, retrieves a file, and explains safe deletion. |
 | [GPU workload](../guides/ai-gpu.md#request-gpu-capacity) | Validation pending | Requests one GPU unit and verifies CUDA from PyTorch. |
 | [Historical telemetry](telemetry/README.md) | Experimental; validated | Queries retained battery data and logs, then saves the responses to `/data`. |
 | [Imaging](imaging/README.md) | Experimental; validated on the single-tenant flatsat | Plans access, requests a synthetic capture, and saves its callback result to `/data`. |

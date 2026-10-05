@@ -408,6 +408,24 @@
         "title": "RegistryArtifactPage",
         "type": "object"
       },
+      "StorageCapacity": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "quantity"
+        ],
+        "title": "StorageCapacity",
+        "type": "object"
+      },
       "StoragePvc": {
         "properties": {
           "directory_name": {
@@ -440,6 +458,215 @@
           "items"
         ],
         "title": "StoragePvcPage",
+        "type": "object"
+      },
+      "StorageSummary": {
+        "properties": {
+          "activeRequested": {
+            "$ref": "#/components/schemas/StorageCapacity"
+          },
+          "activeVolumeCount": {
+            "title": "Activevolumecount",
+            "type": "integer"
+          },
+          "customerMaximumTotalSize": {
+            "title": "Customermaximumtotalsize",
+            "type": "string"
+          },
+          "maximumVolumeSize": {
+            "title": "Maximumvolumesize",
+            "type": "string"
+          },
+          "minimumVolumeSize": {
+            "title": "Minimumvolumesize",
+            "type": "string"
+          },
+          "namespaceMaximumSize": {
+            "title": "Namespacemaximumsize",
+            "type": "string"
+          },
+          "quotaUsed": {
+            "$ref": "#/components/schemas/StorageCapacity"
+          },
+          "terminatingVolumeCount": {
+            "title": "Terminatingvolumecount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "activeRequested",
+          "quotaUsed",
+          "activeVolumeCount",
+          "terminatingVolumeCount",
+          "minimumVolumeSize",
+          "maximumVolumeSize",
+          "customerMaximumTotalSize",
+          "namespaceMaximumSize"
+        ],
+        "title": "StorageSummary",
+        "type": "object"
+      },
+      "StorageVolume": {
+        "properties": {
+          "accessPhase": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Pending",
+                  "Ready",
+                  "Failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accessphase"
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capacity"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deleting": {
+            "title": "Deleting",
+            "type": "boolean"
+          },
+          "directoryName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Directoryname"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ownership": {
+            "enum": [
+              "default",
+              "customer",
+              "external"
+            ],
+            "title": "Ownership",
+            "type": "string"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "requestedSize": {
+            "title": "Requestedsize",
+            "type": "string"
+          },
+          "storageClass": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storageclass"
+          }
+        },
+        "required": [
+          "name",
+          "requestedSize",
+          "phase",
+          "storageClass",
+          "ownership",
+          "deleting",
+          "createdAt"
+        ],
+        "title": "StorageVolume",
+        "type": "object"
+      },
+      "StorageVolumeCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "minLength": 1,
+            "title": "Size",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "size"
+        ],
+        "title": "StorageVolumeCreate",
+        "type": "object"
+      },
+      "StorageVolumeDeletion": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phase": {
+            "const": "Deleting",
+            "default": "Deleting",
+            "title": "Phase",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "StorageVolumeDeletion",
+        "type": "object"
+      },
+      "StorageVolumePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StorageVolume"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "StorageVolumePage",
         "type": "object"
       },
       "ValidationError": {
@@ -551,6 +778,21 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "mounts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WorkloadMount"
+                },
+                "maxItems": 5,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mounts"
           },
           "name": {
             "maxLength": 63,
@@ -771,6 +1013,30 @@
           "spec"
         ],
         "title": "WorkloadDefinitionResponse",
+        "type": "object"
+      },
+      "WorkloadMount": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "volume": {
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+            "title": "Volume",
+            "type": "string"
+          }
+        },
+        "required": [
+          "volume",
+          "path"
+        ],
+        "title": "WorkloadMount",
         "type": "object"
       },
       "WorkloadPort": {
@@ -1396,6 +1662,229 @@
           }
         ],
         "summary": "List Storage Pvcs",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/api/v1/storage/summary": {
+      "get": {
+        "operationId": "get_storage_summary_api_v1_storage_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageSummary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Storage Summary",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/api/v1/storage/volumes": {
+      "get": {
+        "operationId": "list_storage_volumes_api_v1_storage_volumes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageVolumePage"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Storage Volumes",
+        "tags": [
+          "workloads"
+        ]
+      },
+      "post": {
+        "operationId": "create_storage_volume_api_v1_storage_volumes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageVolumeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageVolume"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create Storage Volume",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/api/v1/storage/volumes/{name}": {
+      "delete": {
+        "operationId": "delete_storage_volume_api_v1_storage_volumes__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageVolumeDeletion"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete Storage Volume",
+        "tags": [
+          "workloads"
+        ]
+      },
+      "get": {
+        "operationId": "get_storage_volume_api_v1_storage_volumes__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageVolume"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Storage Volume",
         "tags": [
           "workloads"
         ]

@@ -33,7 +33,9 @@ until their tenant isolation and customer contracts pass validation.
 | Build logs | `GET /customer-controller/api/v1/builds/{buildId}/logs` |
 | Cancel build | `POST /customer-controller/api/v1/builds/{buildId}/cancel` |
 | Images | `GET /customer-controller/api/v1/images` |
-| Storage volumes | `GET /customer-controller/api/v1/storage/pvcs` |
+| Storage volumes | `GET, POST /customer-controller/api/v1/storage/volumes` |
+| One storage volume | `GET, DELETE /customer-controller/api/v1/storage/volumes/{name}` |
+| Storage summary | `GET /customer-controller/api/v1/storage/summary` |
 | List files | `GET /downlink/api/v1/files/{volume}` |
 | Download file | `GET /downlink/api/v1/files/{volume}/{relativePath}` |
 | Upload file | `PUT /downlink/api/v1/files/{volume}/{relativePath}` |
@@ -45,6 +47,34 @@ is validated.
 
 Imaging and relay-downlink routes are intentionally omitted until their tenant
 isolation and customer contracts pass validation.
+
+## Storage lifecycle
+
+Customer Controller owns volume lifecycle routes; Downlink owns file-transfer
+routes. Create with `POST /customer-controller/api/v1/storage/volumes` and a
+JSON body such as `{"name":"results","size":"1Gi"}`. The `201 Created`
+response describes a volume whose provisioning is asynchronous. List accepts
+`limit` and opaque `cursor` query parameters and returns `items` and
+`nextCursor`. Get returns `requestedSize`, `capacity`, `phase`, `ownership`,
+`deleting`, and, when available, `accessPhase`. A `Bound` volume can have
+`accessPhase` `Pending`, `Failed`, or `Ready`; binding is not file-access readiness.
+
+Delete returns `202 Accepted` with `{"name":"results","phase":"Deleting"}`,
+not proof of completed removal. Only customer-owned volumes are deletable;
+`default`, external ownership, active Pod use, and current Workload Definition
+references are protected. **Deletion is permanent, with no platform backups or
+recovery, and can interrupt file transfers.**
+
+Summary reports requested capacity, not actual file use or a hard NFS byte cap.
+`activeRequested` and `activeVolumeCount` exclude terminating volumes;
+`quotaUsed` includes terminating requested capacity until removal, and
+`terminatingVolumeCount` counts those volumes. Capacity totals contain `bytes`
+and `quantity`; size-limit fields describe admission limits.
+
+Create/delete require human-only Storage management (`storage.manage`);
+list/get/summary require independent Storage listing permission. Upload and
+download permissions are also independent. Workload machine identities cannot
+manage volumes. See [Storage](../concepts/storage.md) for safety and mount rules.
 
 ## Common behavior
 
