@@ -1438,11 +1438,12 @@ def _render(
             "Component", "Volume", "Path", title="Workload Mounts (read-write)"
         )
         for component in result["spec"]["components"]:
+            mounts.add_row(component["name"], "default (implicit)", "/data")
             explicit_mounts = component.get("mounts") or []
-            if not explicit_mounts:
-                mounts.add_row(component["name"], "default (implicit)", "/data")
             for mount in explicit_mounts:
-                mounts.add_row(component["name"], mount["volume"], mount["path"])
+                mounts.add_row(
+                    component["name"], mount["volume"], f"/pvc/{mount['volume']}"
+                )
         console.print(mounts)
         return
     if (

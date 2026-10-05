@@ -33,7 +33,7 @@ The server rejects unknown fields.
 | `env` | No | Literal environment variables with unique valid names. Do not place secrets here. |
 | `gpuRequest` | No | A positive integer describing requested GPU capacity. It is not a reservation. |
 | `ports` | No | Internal TCP endpoints exposed only within permitted platform networking. |
-| `mounts` | No | Up to five explicit read-write volume mounts per component; see below. |
+| `mounts` | No | Up to five additional read-write named volume mounts per component; see below. |
 
 A specification must contain between one and ten components with unique names.
 Environment variable names must begin with a letter or underscore and then use
@@ -51,30 +51,27 @@ not run two port-bearing components with the same name at the same time.
 
 ## Mount fields
 
-Omitting `mounts`, or using an empty list, preserves the implicit tenant
-`default` volume at `/data`.
-A non-empty explicit list replaces that implicit mount; it does not add mounts
-on top of it. To use `default` in an explicit list, give it a descendant path
-such as `/data/shared`.
+Every component always mounts the tenant `default` volume implicitly at `/data`,
+including when `mounts` is omitted, null, empty, or non-empty. Explicit entries
+add named volumes at `/pvc/<volume-name>`; they never replace the default mount.
+Listing `default` explicitly is prohibited. Custom mount paths are not supported.
 
 ```yaml
 mounts:
   - volume: results
-    path: /data/results
-  - volume: default
-    path: /data/shared
+  - volume: datasets
 ```
 
 | Field | Required | Rules |
 | --- | --- | --- |
-| `volume` | Yes | Tenant volume name; 1–63 lowercase letters, numbers, or hyphens, starting and ending with a letter or number. Unique within the component. |
-| `path` | Yes | At most 255 characters; a normalized, portable proper descendant of `/data`, not `/data` itself. Each segment uses only ASCII letters, numbers, `.`, `_`, or `-`; no empty, `.` or `..` segments, repeated separators, or trailing slash. |
+| `volume` | Yes | Tenant volume name other than `default`; 1–63 lowercase letters, numbers, or hyphens, starting and ending with a letter or number. Unique within the component. |
 
-All explicit mounts are read-write; there is no `readOnly` field. At most five
-mounts are allowed per component. Paths must be unique and non-overlapping:
-`/data/results` and `/data/results/archive` cannot coexist in one component.
-The same volume may be mounted by different components, including at different
-paths. See the [named mount example](../examples/workloads/storage/README.md).
+All mounts are read-write; there is no `readOnly` field. Each explicit entry
+contains only `volume`; `path` and other unknown fields are rejected. At most five
+additional named mounts are allowed per component, besides the implicit default.
+For example, `results` is always mounted at `/pvc/results`. The same volume may
+be shared by different components at that same derived path.
+See the [named mount example](../examples/workloads/storage/README.md).
 Human-readable `workload get NAME` displays mounts for inspection.
 
 Every component runs without root privileges. Platform machine-identity variables are injected

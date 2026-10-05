@@ -233,7 +233,7 @@ def test_checked_in_workload_mount_schemas():
         )
         assert mounts["maxItems"] == 5
         mount = components[mounts["items"]["$ref"].rsplit("/", 1)[-1]]
-        assert set(mount["required"]) == {"volume", "path"}
+        assert set(mount["required"]) == {"volume"}
         assert mount["additionalProperties"] is False
+        assert set(mount["properties"]) == {"volume"}
         assert mount["properties"]["volume"]["maxLength"] == 63
-        assert mount["properties"]["path"]["maxLength"] == 255

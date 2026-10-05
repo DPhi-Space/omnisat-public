@@ -251,8 +251,8 @@ async def test_client_preserves_workload_mounts_in_input_paths(operation):
                 "name": "worker",
                 "mode": "job",
                 "mounts": [
-                    {"volume": "datasets", "path": "/data/datasets"},
-                    {"volume": "outputs", "path": "/data/results"},
+                    {"volume": "datasets"},
+                    {"volume": "outputs"},
                 ],
             },
             {"name": "legacy", "mode": "job"},

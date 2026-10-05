@@ -769,7 +769,7 @@ async def test_workload_yaml_mounts_pass_through(monkeypatch, tmp_path, action):
     path.write_text(
         "metadata: ignored\nspec:\n  components:\n    - name: worker\n"
         "      image: example:latest\n      mounts:\n"
-        "        - volume: datasets\n          path: /data/inputs\n"
+        "        - volume: datasets\n"
         "          futureOption: keep\n  futureSpecField: true\n"
     )
     spec = {
@@ -780,7 +780,6 @@ async def test_workload_yaml_mounts_pass_through(monkeypatch, tmp_path, action):
                 "mounts": [
                     {
                         "volume": "datasets",
-                        "path": "/data/inputs",
                         "futureOption": "keep",
                     }
                 ],
@@ -839,7 +838,7 @@ async def test_workload_get_renders_implicit_and_explicit_mounts(
             "components": [
                 {
                     "name": "worker",
-                    "mounts": [{"volume": "datasets", "path": "/data/inputs"}],
+                    "mounts": [{"volume": "datasets"}, {"volume": "outputs"}],
                 },
                 {"name": "helper", "mounts": None},
                 {"name": "sidecar"},
@@ -862,9 +861,10 @@ async def test_workload_get_renders_implicit_and_explicit_mounts(
     else:
         text = output.getvalue()
         assert "Workload Mounts (read-write)" in text
-        assert text.count("default (implicit)") == 3
-        assert text.count("/data") == 4
-        assert "datasets" in text and "/data/inputs" in text
+        assert text.count("default (implicit)") == 4
+        assert text.count("/data ") == 4
+        assert "datasets" in text and "/pvc/datasets" in text
+        assert "outputs" in text and "/pvc/outputs" in text
         for name in ("worker", "helper", "sidecar", "empty"):
             assert name in text
 
@@ -1118,7 +1118,7 @@ async def test_one_shot_workload_get_offline(
             "components": [
                 {
                     "name": "worker",
-                    "mounts": [{"volume": "datasets", "path": "/data/inputs"}],
+                    "mounts": [{"volume": "datasets"}],
                 },
             ]
         },
@@ -1150,10 +1150,11 @@ async def test_one_shot_workload_get_offline(
             "example",
             "worker",
             "datasets",
-            "/data/inputs",
+            "/pvc/datasets",
+            "default (implicit)",
+            "/data",
         ):
             assert value in output.getvalue()
-        assert "default (implicit)" not in output.getvalue()
 
 
 @pytest.mark.parametrize("failure", ["cancel", "nonTTY", "http", "interrupt"])

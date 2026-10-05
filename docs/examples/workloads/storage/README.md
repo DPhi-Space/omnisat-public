@@ -2,11 +2,13 @@
 
 **Pilot status: reference example; execution validation pending.**
 
-`named-mounts.yaml` has two jobs sharing one named volume at different paths.
-The writer creates `/data/results/artifact.txt`; the reader sees the same file
-at `/data/input/artifact.txt`. Explicit mounts replace the implicit `default`
-at `/data`. The [build-storage example](../../build-storage/README.md) deliberately
-omits `mounts` and keeps that default contract.
+`named-mounts.yaml` has two jobs sharing one named volume at `/pvc/results`.
+The writer creates `/pvc/results/artifact.txt`; the reader sees the same file
+at that path. Each explicit entry contains only `volume`; the platform derives
+the path. Both jobs also keep the implicit `default` volume at `/data`, which
+is always mounted and must not be listed explicitly.
+The [build-storage example](../../build-storage/README.md) deliberately
+omits `mounts` and uses only that default volume.
 
 ## Create and inspect
 
@@ -50,7 +52,7 @@ to the volume, not the workload's mount path.
 Only customer-owned volumes are deletable; `default` and external volumes are
 protected. Active Pods and references in current Workload Definitions block
 deletion. After the run finishes and Pods are cleaned up, replace this saved
-definition with the unmounted minimal example to release its reference without
+definition with the minimal example (no named mounts) to release its reference without
 starting another run:
 
 ```text
@@ -70,7 +72,7 @@ quota is released. There is no storage wait, resize, or force-delete command.
 
 See [Storage](../../../concepts/storage.md) and the
 [mount reference](../../../reference/workload-manifest.md#mount-fields) for
-the full rules: up to five read-write mounts, unique volumes per component,
-normalized portable proper `/data` descendant paths of at most 255 characters,
-and no duplicate or overlapping paths within a component. Sharing a volume
-across different components is allowed.
+the full rules: up to five additional read-write named mounts, unique volumes
+per component, and fixed `/pvc/<volume-name>` paths. Custom paths and explicit
+`default` entries are prohibited. Sharing a volume across different components
+is allowed; the implicit default always remains at `/data`.

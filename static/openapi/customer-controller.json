@@ -1018,12 +1018,6 @@
       "WorkloadMount": {
         "additionalProperties": false,
         "properties": {
-          "path": {
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Path",
-            "type": "string"
-          },
           "volume": {
             "maxLength": 63,
             "minLength": 1,
@@ -1033,8 +1027,7 @@
           }
         },
         "required": [
-          "volume",
-          "path"
+          "volume"
         ],
         "title": "WorkloadMount",
         "type": "object"
