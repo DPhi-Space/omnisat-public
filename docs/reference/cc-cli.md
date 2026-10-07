@@ -27,7 +27,7 @@ use and should be reserved for intentional local development.
 | `image` | `i` | `list` |
 | `storage` | `s` | `list`, `files`, `uplink`, `downlink` |
 | `ai` | None | `models`, `chat` |
-| `billing` | `bl` | `control get`, `plan`, `usage`, `statement current`, `statement list`, `statement get` |
+| `billing` | `bl` | `control get`, `plan`, `usage`, `statement current`, `statement list`, `statement get`, `statement history` |
 
 Run `help RESOURCE ACTION` in the interactive shell or this command without
 authenticating:
@@ -77,6 +77,8 @@ cc-cli USERNAME TENANT bl usage --storage --enrollment
 cc-cli USERNAME TENANT billing statement current
 cc-cli USERNAME TENANT billing statement list --limit 25
 cc-cli USERNAME TENANT billing statement get STATEMENT-ID
+cc-cli USERNAME TENANT billing statement history --statement-id STATEMENT-ID --limit 25
+cc-cli USERNAME TENANT billing statement history --statement-id STATEMENT-ID --cursor NEXT-CURSOR
 ```
 
 `bl plan` shows the effective capacity limits, including administrator increases.

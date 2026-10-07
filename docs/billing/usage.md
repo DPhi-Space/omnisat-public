@@ -151,6 +151,41 @@ Ground archival services export an exact revision by Statement ID and content ha
 with the dedicated export capability. An archival acknowledgement applies only to
 that revision and never establishes payment or settlement.
 
+## Statement provenance and rating history
+
+New closed Statements use `schemaVersion: 2`. Resource basis, attribution,
+corrections, and `usageAdjustments` remain in the document. The complete rating
+history is available separately; `provenance.ratingHistory` records its period,
+`throughRatingVersion`, and `throughRatingRevisionId` cutoff. Documents without
+`schemaVersion` are legacy format 1 and keep their original embedded
+`ratingRevisions`, document content, and hash.
+
+Routine storage confirmations leave unchanged historical months untouched.
+Historical storage observations are capped at month-end, and later releases are
+excluded from that month's state. A genuine correction appends a revision while
+preserving every earlier document and archival acknowledgement.
+
+Inspect one page of supporting Rating Revisions:
+
+```text
+cc-cli> billing statement history --statement-id STATEMENT-ID --limit 25
+cc-cli> billing statement history --statement-id STATEMENT-ID --cursor NEXT-CURSOR
+cc-cli> billing statement history --statement-id STATEMENT-ID --json
+```
+
+Omit `--statement-id` to inspect your Tenant's history across periods. History is
+ordered by UTC period and rating version. Each invocation fetches one page;
+the default limit is 25 and the permitted range is 1–100. Use the displayed next
+cursor with the same Statement selection to continue. Selected-revision history
+stops at its immutable cutoff, even after later evidence or corrections arrive.
+`--json` preserves the exact returned page or Statement document.
+
+The API is `GET /api/v1/rating-revisions` with optional `statementId`, `limit`, and
+`cursor`, returning `{items, nextCursor}`. A malformed or mismatched cursor returns
+400, an unknown or inaccessible Statement returns 404, and invalid parameters
+return 422. Install the companion CLI release when this backend contract is
+released; history reads have no unbounded fallback.
+
 ## Precision and displayed rounding
 
 The tables display quantities with two decimal places. Billing

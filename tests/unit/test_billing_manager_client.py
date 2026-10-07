@@ -87,8 +87,10 @@ async def test_billing_client_surfaces_backend_errors():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("schema_version", [None, 2])
 async def test_cli_closed_statement_preserves_hash_precision_and_correction_provenance(
     monkeypatch,
+    schema_version,
 ):
     import io
     import json
@@ -123,6 +125,20 @@ async def test_cli_closed_statement_preserves_hash_precision_and_correction_prov
             {"reservationId": "volume-uid", "observedQuantity": "120"}
         ],
     }
+
+    if schema_version:
+        document.update(
+            schemaVersion=schema_version,
+            provenance={
+                "ratingHistory": {
+                    "periodStartsAt": "2024-01-01T00:00:00Z",
+                    "throughRatingVersion": 2,
+                    "throughRatingRevisionId": "rating-2",
+                }
+            },
+        )
+    else:
+        document["ratingRevisions"] = [{"ratingVersion": 2}]
 
     async def handler(request):
         assert request.url.path == "/billing-manager/api/v1/statements/revision-2"

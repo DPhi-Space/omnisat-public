@@ -106,6 +106,8 @@ def test_billing_command_grammar_help_and_completion():
         "g",
         "current",
         "c",
+        "history",
+        "h",
     ]
     assert command_line._completion_candidates("bl usage --", "--", set()) == [
         "--verbose",

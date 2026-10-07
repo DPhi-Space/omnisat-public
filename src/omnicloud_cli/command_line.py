@@ -951,7 +951,26 @@ def _add_command_parsers(
     statement_current = _alias_parser(
         statement_actions, "current", help="Read the current estimated Usage Statement"
     )
-    billing_leaves.extend((statement_list, statement_get, statement_current))
+    statement_history = _alias_parser(
+        statement_actions,
+        "history",
+        help="Page through supporting Rating Revision history",
+    )
+    statement_history.add_argument(
+        "--statement-id", metavar="STATEMENT-ID", help="Immutable revision to inspect"
+    )
+    statement_history.add_argument(
+        "--limit",
+        type=_bounded_int(1, 100),
+        metavar="1..100",
+        help="Page size (default: 25)",
+    )
+    statement_history.add_argument(
+        "--cursor", metavar="CURSOR", help="Next page cursor"
+    )
+    billing_leaves.extend(
+        (statement_list, statement_get, statement_current, statement_history)
+    )
     for billing_leaf in billing_leaves:
         billing_leaf.add_argument(
             "-v",
@@ -1146,6 +1165,10 @@ async def _execute(
         if args.billing_action == "list":
             return await billing_client.list_statements(
                 limit=args.limit, cursor=args.cursor
+            )
+        if args.billing_action == "history":
+            return await billing_client.list_rating_revisions(
+                statement_id=args.statement_id, limit=args.limit, cursor=args.cursor
             )
         return await billing_client.get_statement(args.statement_id)
     if args.command == "ai":
@@ -1759,7 +1782,9 @@ def _render_billing(result: object, args: argparse.Namespace, *, as_json: bool) 
         "plan": "Billing Plan",
         "usage": "Current Usage",
         "statement": (
-            "Usage Statements"
+            "Rating Revision History"
+            if getattr(args, "billing_action", None) == "history"
+            else "Usage Statements"
             if getattr(args, "billing_action", None) == "list"
             else "Current Usage Statement"
             if getattr(args, "billing_action", None) == "current"
@@ -1771,7 +1796,7 @@ def _render_billing(result: object, args: argparse.Namespace, *, as_json: bool) 
         title=title,
         verbose=args.verbose,
         split_usage_meters=args.billing_resource == "statement"
-        and args.billing_action != "list",
+        and args.billing_action not in {"list", "history"},
     )
 
 
