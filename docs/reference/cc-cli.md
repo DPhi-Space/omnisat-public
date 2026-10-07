@@ -87,16 +87,18 @@ with their units; it is separate from included billing-period usage.
 `--verbose` also shows the original enrolled meter terms. JSON retains the
 original `meterTerms` and includes the active limits as `effectiveCapacity`.
 
-`usage` shows only period-to-date monthly usage and overage by default.
+`usage` shows period-to-date monthly usage, resource overage, and provisioned
+storage usage by default.
 
 Every billing command accepts `-v` / `--verbose`; the `Details` metadata box
 appears only when requested. Statement pagination cursors remain visible without
 verbose output, and Statement resource quantities appear as a compact summary.
 
-`bl control get` reads the billing admission decisions for CPU, memory, and GPU:
-whether new work can use included quantities or overage, the remaining compute
-resource allowances, and the validity of the decision data. It does not change
-the Plan, increase capacity, or report available Kubernetes resources.
+`bl control get` shows each resource as **Allowed** or **Blocked**, with its
+reason, remaining allowance, and decision validity. Reservation uncertainty and
+expired control snapshots are displayed separately. Use `--verbose` for decision
+codes and timestamps, or `--json` for exact decimal quantities. See
+[Resource Overage](../billing/usage.md#resource-overage) for allowance rules.
 
 Use `--storage` to show only the storage reservation table, even with `--verbose`.
 Use `--compute` to add compute reservations, and repeat
@@ -211,22 +213,3 @@ cc-cli> bl s c
 
 Interactive builtins also accept `h` (help), `c` (clear), and `q`
 (quit). Tab completion and contextual help recognize aliases.
-
-### Reading billing admission
-
-`bl control` shows each resource as **Allowed** or **Blocked**, with the reason.
-For example, GPU may be blocked because its included allowance is exhausted and
-overage is unavailable, while CPU and memory still have included usage available.
-A workload must pass every resource it requests.
-
-Each compute meter shows included usage, actual overage, and remaining resource
-allowance. Disabled overage admits no additional quantity; finite overage admits
-its explicit additional quantity; unlimited overage displays `Unlimited`.
-Concurrent limits apply independently. Storage reports provisioned GiB-hours and
-does not consume a compute allowance. Administrator grants increase a finite
-allowance for the current UTC month and expire without rollover. Running and
-already accepted queued work continues after exhaustion. Reservation uncertainty
-and expired control snapshots are displayed separately. Use `--verbose` for
-decision codes and timestamps, or `--json` for exact decimal quantities.
-
-Resource accounting evaluates CPU, memory, and GPU allowances independently. Explicit unlimited overage displays `Unlimited`. Reservation uncertainty is evidence metadata; freshness still governs admission. GPU exhaustion permits CPU-only work when CPU and memory allowances remain available.

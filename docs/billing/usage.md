@@ -53,7 +53,8 @@ when OpenCost is unavailable.
 Persistent storage is independent of compute. A provisioned 5-GiB volume existing
 for 24 hours contributes 120 GiB-hours even when it is empty, unmounted, or no
 workload is running. Deleting files does not release the reservation; platform
-release of the volume ends it.
+release of the volume ends it. Customer volume creation, resizing, and deletion
+remain outside this CLI's scope.
 
 ## Reservation evidence
 
@@ -179,12 +180,6 @@ the default limit is 25 and the permitted range is 1–100. Use the displayed ne
 cursor with the same Statement selection to continue. Selected-revision history
 stops at its immutable cutoff, even after later evidence or corrections arrive.
 `--json` preserves the exact returned page or Statement document.
-
-The API is `GET /api/v1/rating-revisions` with optional `statementId`, `limit`, and
-`cursor`, returning `{items, nextCursor}`. A malformed or mismatched cursor returns
-400, an unknown or inaccessible Statement returns 404, and invalid parameters
-return 422. Install the companion CLI release when this backend contract is
-released; history reads have no unbounded fallback.
 
 ## Precision and displayed rounding
 
