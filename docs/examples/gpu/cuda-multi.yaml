@@ -5,7 +5,7 @@ spec:
     - name: gpu-check-1
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |
@@ -30,7 +30,7 @@ spec:
     - name: gpu-check-2
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |
@@ -55,7 +55,7 @@ spec:
     - name: gpu-check-3
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |
@@ -80,7 +80,7 @@ spec:
     - name: gpu-check-4
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |

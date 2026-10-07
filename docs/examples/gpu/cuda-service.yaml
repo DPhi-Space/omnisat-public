@@ -4,7 +4,7 @@ spec:
     - name: gpu-api
       mode: service
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |

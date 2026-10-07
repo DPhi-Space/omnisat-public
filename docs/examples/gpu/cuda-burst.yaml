@@ -1,11 +1,14 @@
-# Capacity test: ten concurrent GPU jobs. Run only with platform approval.
+# Capacity test: ten concurrent GPU jobs. Requires a Tenant budget of at least
+# ten GPU accesses and ten CPUs; the Standard Plan template permits 16 of each.
+# Existing Tenants may retain lower limits. Thor advertises four shared GPU tokens.
+# Run only with platform approval and a sufficient Tenant budget.
 # Each job verifies CUDA, waits for 15 to 60 seconds, and exits.
 spec:
   components:
     - name: gpu-check-01
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |
@@ -24,7 +27,7 @@ spec:
     - name: gpu-check-02
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |
@@ -43,7 +46,7 @@ spec:
     - name: gpu-check-03
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |
@@ -62,7 +65,7 @@ spec:
     - name: gpu-check-04
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |
@@ -81,7 +84,7 @@ spec:
     - name: gpu-check-05
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |
@@ -100,7 +103,7 @@ spec:
     - name: gpu-check-06
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |
@@ -119,7 +122,7 @@ spec:
     - name: gpu-check-07
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |
@@ -138,7 +141,7 @@ spec:
     - name: gpu-check-08
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |
@@ -157,7 +160,7 @@ spec:
     - name: gpu-check-09
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |
@@ -176,7 +179,7 @@ spec:
     - name: gpu-check-10
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command: ["python", "-c"]
       args:
         - |

@@ -25,7 +25,7 @@ spec:
     - name: models
       mode: service
       image: docker.io/vllm/vllm-openai@sha256:2cc49b81319f7a66a33dd8bd63a7bfddae079122b33ce51989b6828a1f038c37
-      gpuRequest: 1
+      gpuRequest: true
       command: ["bash", "-ec"]
       args:
         - |

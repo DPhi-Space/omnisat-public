@@ -3,7 +3,8 @@
 This repository contains the customer documentation and `cc-cli` command-line
 client for the OmniCloud controlled pilot.
 
-The client also exposes Tenant Billing Manager reads. See the
+The client also exposes Tenant Billing Manager reads. Start with
+[Understand billing usage](billing/usage.md), then see the
 [`cc-cli` reference](reference/cc-cli.md#billing-manager) for commands and
 availability requirements.
 
@@ -31,3 +32,8 @@ cc-cli --help
 The client requires Python 3.12 or newer and is not published to PyPI. See the
 [complete installation instructions](getting-started.md#install-cc-cli) before
 connecting.
+
+## Provisioned storage reporting
+
+See [Understand billing usage](billing/usage.md#reservation-based-quantities)
+for provisioned storage quantities and reporting limits.

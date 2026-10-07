@@ -30,6 +30,9 @@ class BillingManagerClient:
         # Billing Manager currently exposes this read at /usage.
         return await self._get("/api/v1/usage")
 
+    async def get_current_statement(self) -> dict:
+        return await self._get("/api/v1/statement")
+
     async def list_statements(
         self, *, limit: int | None = None, cursor: str | None = None
     ) -> dict:
@@ -39,6 +42,24 @@ class BillingManagerClient:
             if value is not None
         }
         return await self._get("/api/v1/statements", params=params or None)
+
+    async def list_rating_revisions(
+        self,
+        *,
+        statement_id: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> dict:
+        params = {
+            name: str(value)
+            for name, value in {
+                "statementId": statement_id,
+                "limit": limit,
+                "cursor": cursor,
+            }.items()
+            if value is not None
+        }
+        return await self._get("/api/v1/rating-revisions", params=params or None)
 
     async def get_statement(self, statement_id: str) -> dict:
         return await self._get(f"/api/v1/statements/{quote(statement_id, safe='')}")

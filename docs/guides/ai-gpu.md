@@ -34,7 +34,7 @@ prove that a workload or mission activity completed.
 ## Request GPU capacity
 
 The runnable candidate in `docs/examples/gpu-workload.yaml` requests one GPU
-capacity unit and verifies that PyTorch can see a CUDA device:
+access token and verifies that PyTorch can see a CUDA device:
 
 ```yaml
 spec:
@@ -42,7 +42,7 @@ spec:
     - name: gpu-check
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
-      gpuRequest: 1
+      gpuRequest: true
       command:
         - python
         - -c
@@ -66,7 +66,7 @@ A successful log contains `CUDA device:` followed by the accelerator name. The
 Run must reach `Succeeded`; request acceptance alone does not prove that GPU
 capacity was allocated or CUDA was available.
 
-A positive request is placement intent, not a reservation or a promise of an
+`gpuRequest: true` requests one shared GPU access token. It does not promise an
 exclusive physical GPU. A valid run can remain `Pending` with
 `GPUUnavailable`. Continue observing within your operational deadline or
 cancel the run; resubmitting with another idempotency key does not create
