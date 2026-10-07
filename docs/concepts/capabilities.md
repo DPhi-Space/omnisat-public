@@ -15,7 +15,7 @@ than internal authorization-role strings.
 | Imaging | Single-tenant experimental | A complete flatsat example is available for synthetic capture and best-effort callback; multi-tenant use is prohibited. |
 | Historical telemetry | Experimental; example validated | A finite workload queries retained metrics and logs for analysis, never current control. |
 | Relay downlink | Not available pending validation | Tenant isolation and session correctness must be validated before customer use. |
-| Full-pipeline imaging CONOPS | Advanced single-tenant experiment | Composes imaging, GPU segmentation, historical telemetry, AI inference, and relay downlink. Current end-to-end validation is pending. |
+| Full-pipeline imaging CONOPS | Advanced single-tenant experiment | Composes imaging, GPU segmentation, a capture-window record, AI inference, and relay downlink. Current end-to-end validation is pending. |
 
 “Validation pending” means the documented workflow has not yet passed its
 required flatsat test. “Not available pending validation” means you must not

@@ -26,20 +26,10 @@ spec:
         # searches.
         - name: ACCESS_HORIZON_SECONDS
           value: "7200"
-        # Phase 6 sends structured facts, not image pixels, to this text model. If AI
-        # inference is unavailable, the job creates a placeholder report and continues.
+        # Phase 6 sends the captured image and the target name to this vision model.
+        # If AI inference is unavailable, the job writes a placeholder report and continues.
         - name: VLLM_MODEL
-          value: qwen2.5-0.5b-instruct
-        # Optional telemetry-query settings. The defaults keep the response bounded and
-        # allow delayed samples to arrive after capture.
-        # - name: PASS_STEP_SECONDS
-        #   value: "5"
-        # - name: PASS_MAX_POINTS
-        #   value: "720"
-        # - name: PASS_QUERY_SLACK_SECONDS
-        #   value: "60"
-        # - name: PASS_RELAY_DEADLINE_SECONDS
-        #   value: "180"
+          value: qwen2.5-vl-3b-instruct
         # Set both coordinates to use one target instead of the built-in catalog.
         # - name: TARGET_LAT
         #   value: "45.4408"

@@ -18,7 +18,7 @@ interface.
 | Imaging | Plan access, request capture, and observe camera state | Single-tenant flatsat example available; multi-tenant use prohibited |
 | Historical telemetry | Query retained metrics and logs | Experimental workload example validated on the flatsat |
 | Relay downlink | Submit and observe a relay message session | Not available pending tenant-isolation and correctness validation |
-| Full-pipeline imaging CONOPS | Compose imaging, GPU processing, telemetry, inference, and relay downlink | Advanced single-tenant flatsat exception; current validation pending |
+| Full-pipeline imaging CONOPS | Compose imaging, GPU processing, a capture-window record, inference, and relay downlink | Advanced single-tenant flatsat exception; current validation pending |
 
 Storage management is not granted to workload machine identities. It does not
 imply Storage listing, upload, or download access, nor do those features imply

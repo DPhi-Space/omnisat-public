@@ -2,16 +2,15 @@
 
 This advanced example runs a complete imaging concept of operations (CONOPS) as
 one job in your tenant. It requests a capture, processes the image on a GPU,
-records the spacecraft telemetry, creates an AI report, and submits the results
-for downlink.
+records the capture window, asks a vision model to describe the image, and
+submits the results for downlink.
 
 :::warning Single-tenant experiment
 Run this example only on an approved single-tenant flatsat. Before starting,
 ask the platform operator to confirm that:
 
 - your tenant has `camera.capture.write`, `camera.request.read`,
-  `camera.product.read`, `orbit.passes.read`, `telemetry.read`, and
-  `ai.inference.invoke`, plus
+  `camera.product.read`, `orbit.passes.read`, and `ai.inference.invoke`, plus
   `downlink.message.create` if phase 7 should downlink;
 - the flatsat camera returns frames with scene content (see
   [The capture needs scene content](#the-capture-needs-scene-content)); and
@@ -44,8 +43,8 @@ The job has eight phases:
 | 2 `capture` | Wait for the exposure and for camera-service to deliver the product. |
 | 3 `fetch` | Download the product and verify its size and checksum. |
 | 4 `segment` | Use MobileSAM on the GPU to segment the image. |
-| 5 `characterise` | Query historical telemetry to describe the spacecraft during the pass. |
-| 6 `analyse` | Ask the platform AI service to write a short observation report. |
+| 5 `characterise` | Write the target name, coordinates, capture start and end, and duration. |
+| 6 `analyse` | Send the captured image and the target name to the platform AI service and ask for a description of at most five sentences. |
 | 7 `downlink` | Submit the segmentation, report, and pass record for downlink and monitor each transfer. Skipped, with the reason, when downlink-service answers `403`. |
 
 camera-service chooses the pass. It searches up to two hours of mission time
@@ -100,7 +99,7 @@ NumPy installation during the build, so an incompatible image fails before you
 submit a workload.
 
 ```text
-cc-cli> build create docs/examples/conops-imaging/image-build.yaml --idempotency-key conops-imaging-v2
+cc-cli> build create docs/examples/conops-imaging/image-build.yaml --idempotency-key conops-imaging-v1
 cc-cli> build wait YOUR_BUILD_ID --timeout 3600
 cc-cli> build logs YOUR_BUILD_ID
 ```
@@ -111,7 +110,7 @@ Edit these two values in `workload.yaml` before submitting it:
 
 | Setting | Example value | What to change |
 | --- | --- | --- |
-| Workload image | `registry.dphi.space/tenant-a/conops/imaging:v2` | Replace `tenant-a` with your Tenant ID. Keep the tag equal to the tag in `image-build.yaml`. |
+| Workload image | `registry.dphi.space/tenant-a/conops/imaging:v1` | Replace `tenant-a` with your Tenant ID. Keep the tag equal to the tag in `image-build.yaml`. |
 | Downlink callback | `https://example.invalid/replace-with-public-downlink-webhook` | Replace the whole value with a public HTTPS webhook that the satellite's on-board computer (OBC) can reach. |
 
 ### Connections
@@ -122,7 +121,6 @@ flowchart TD
     gateway["OmniCloud gateway"]
     camera["Camera service"]
     orbit["Orbit service"]
-    telemetry["Telemetry service"]
     ai["AI inference"]
     downlink["Downlink service"]
     storage["Tenant storage"]
@@ -131,11 +129,9 @@ flowchart TD
 
     job -->|"search target passes"| gateway
     gateway --> orbit
-    job -->|"query pass telemetry"| gateway
-    gateway --> telemetry
     job -->|"request capture, poll status,<br/>download product"| gateway
     gateway --> camera
-    job -->|"request report"| gateway
+    job -->|"describe the captured image"| gateway
     gateway --> ai
     job -->|"submit files and poll status"| gateway
     gateway --> downlink
@@ -157,7 +153,7 @@ cc-cli> run wait YOUR_RUN_ID --timeout 86400
 
 While phases 1 and 2 run, the flatsat Grafana dashboard shows the spacecraft
 turning toward the target. The `3DSat`, `Yaw-Pitch-Roll`, pointing-error, and
-target visibility panels show the same activity reported in the job logs.
+target visibility panels show that slew.
 
 ### Optional settings
 
@@ -170,10 +166,7 @@ You can add these environment variables to the `conops-driver` component:
 | `MIN_WINDOW_SECONDS` | Set the capture duration, which is also the shortest pass window camera-service accepts. |
 | `POLL_SECONDS` | Set how often the job checks capture and downlink status. |
 | `WAIT_SLACK`, `WAIT_MARGIN_SECONDS` | Increase the delivery deadline when mission time is running slowly. |
-| `PASS_STEP_SECONDS`, `PASS_MAX_POINTS` | Control the resolution and maximum size of the telemetry query. |
-| `PASS_QUERY_SLACK_SECONDS` | Include telemetry from shortly after the product is delivered. |
-| `PASS_RELAY_DEADLINE_SECONDS` | Set how long phase 5 waits for delayed telemetry. |
-| `VLLM_URL`, `VLLM_MODEL` | Select the AI endpoint and text model used for the report. |
+| `VLLM_URL`, `VLLM_MODEL` | Select the AI endpoint and vision model used to describe the image. |
 | `DOWNLINK_DEADLINE_SECONDS` | Set the maximum wait for each downlink session. |
 
 ## 4. Retrieve the result
@@ -186,9 +179,9 @@ cc-cli> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-report.txt .
 cc-cli> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-pass.json ./pass.json
 ```
 
-The job always writes `<image-name>-pass.json` to tenant storage. If telemetry
-was unavailable, the file explains why and the job does not submit that file for
-downlink.
+The job always writes `<image-name>-pass.json` to tenant storage and submits it
+for downlink with the other results. The file contains the target name,
+coordinates, the capture start and end from camera-service, and `duration_s`.
 
 ## Before you rerun it
 
@@ -232,47 +225,21 @@ camera-service applies its default two-hour deadline.
 When the capture is committed, the job logs the committed window next to the
 predicted pass start, so you can compare the two.
 
-## How the telemetry phase works
+## How the pass record and the description are written
 
-Phase 5 makes one historical query for the period between the capture request
-and one minute after the product is delivered:
+Phase 5 reads the delivered `GET /camera/api/v1/capture/status` response and
+writes `<image-name>-pass.json` with only:
 
-```text
-GET /telemetry/api/v1/telemetry/metrics/range
-    ?query=telemetry_value{name=~"obc\\.satellite\\.pointing\\.final_target_error_deg|..."}
-    &start=<wall epoch>&end=<wall epoch>&step=5s
-```
+- `target`, the catalog name
+- `coordinates`, as `latitude_deg` and `longitude_deg`
+- `start` and `end`, the committed capture window
+- `duration_s`, the imaging duration requested for that capture
 
-The response describes the spacecraft during the pass, including pointing
-error, body rate, wheel saturation, battery use, camera power and temperature,
-and ground position. The job stores the full series and gives a short summary to
-the AI model. The summary leaves pointing error out: it spikes to tens of
-degrees around the exposure, so neither its value at capture nor its peak
-describes how well the target was held. The full series is still in the pass
-record.
-
-### Why phase 5 may wait
-
-Telemetry can arrive several seconds after the product is delivered. A query
-made immediately can return HTTP `200` with valid but incomplete data. The job
-repeats the query until samples cover the requested period. If the data does not
-catch up before `PASS_RELAY_DEADLINE_SECONDS`, the job saves the partial
-telemetry instead of discarding it.
-
-### Mission time and wall time
-
-camera-service plans and reports the committed window in mission time, which
-the simulator may run faster than real time. The telemetry database uses
-wall-clock timestamps from when each sample was stored. Phase 5 therefore uses
-`time.time()` values recorded when the capture was requested, when it was first
-seen executing, and when it was delivered. Using a mission timestamp could
-return HTTP `200` with no samples, so the job treats an empty result as missing
-telemetry rather than as a series of zeroes.
-
-Historical telemetry is for describing a completed pass, never for controlling
-the spacecraft. If telemetry returns `403`, `503`, or another error, the job
-records the reason in `<image-name>-pass.json` and continues. AI analysis follows the same rule: a failed report does not discard
-an image that was already captured.
+Phase 6 sends the captured image to the vision model, together with the target
+name, and asks for a description of at most five sentences. The request does
+not include telemetry or a recommendation. If the model cannot be reached, the
+job writes a placeholder report and continues: a failed description does not
+discard an image that was already captured.
 
 ## The capture needs scene content
 

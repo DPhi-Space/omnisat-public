@@ -13,8 +13,8 @@ The imaging workflow has three steps:
 Follow the [imaging example](../examples/imaging/README.md) for a
 finite workload that performs all three steps and saves the result to `/data`.
 
-For an advanced composition of live capture, GPU segmentation, historical
-telemetry, AI analysis, and relay downlink, see the
+For an advanced composition of live capture, GPU segmentation, a capture-window
+record, an image description, and relay downlink, see the
 [full-pipeline imaging CONOPS](../examples/conops-imaging/README.md). That
 scenario is restricted to an explicitly approved single-tenant flatsat test and
 is not evidence of multi-tenant support.
