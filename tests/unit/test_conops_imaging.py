@@ -12,7 +12,6 @@ import hashlib
 import importlib.util
 import io
 import json
-import math
 import urllib.parse
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +26,7 @@ EXAMPLE = EXAMPLE_DIRECTORY / "conops_imaging.py"
 CAMERA_API = "https://api.dphi.space/camera/api/v1"
 DOWNLINK_API = "https://api.dphi.space/downlink/api/v1"
 TELEMETRY_API = "https://api.dphi.space/telemetry/api/v1"
+ORBIT_API = "https://api.dphi.space/orbit/api/v1"
 VLLM_URL = "https://api.dphi.space/vllm/v1/chat/completions"
 
 
@@ -86,77 +86,59 @@ def test_a_partial_target_override_fails_instead_of_selecting_another_target(
 # ---------------------------------------------------------------------------
 
 MISSION_START = datetime(2026, 5, 26, 10, 0, tzinfo=UTC)
-ORBIT_RADIUS_KM = 6921.0
-ORBIT_SPEED_KM_S = 7.59
-INCLINATION = math.radians(51.6)
-ICRF = "obc.satellite.position.cartesian.icrf"
-
-
-def _orbit_state():
-    """A circular 550 km orbit, crossing the equator northbound over lon 0 at GMST 0."""
-    return {
-        "r": [ORBIT_RADIUS_KM, 0.0, 0.0],
-        "v": [
-            0.0,
-            ORBIT_SPEED_KM_S * math.cos(INCLINATION),
-            ORBIT_SPEED_KM_S * math.sin(INCLINATION),
-        ],
-        "gmst_rad": 0.0,
-        "observed_at": MISSION_START,
-    }
-
-
-def _ground_track(seconds):
-    """The sub-satellite point of that orbit, `seconds` later."""
-    angle = ORBIT_SPEED_KM_S / ORBIT_RADIUS_KM * seconds
-    x = math.cos(angle)
-    y = math.sin(angle) * math.cos(INCLINATION)
-    z = math.sin(angle) * math.sin(INCLINATION)
-    longitude = math.atan2(y, x) - conops_imaging.EARTH_ROTATION_RAD_S * seconds
-    return math.degrees(math.asin(z)), math.degrees(longitude)
-
-
-def _state_vector(**overrides):
-    """That orbit as the telemetry instant query returns it."""
-    state = _orbit_state() | overrides
-    values = {
-        **{f"{ICRF}.{axis}": value for axis, value in zip("xyz", state["r"])},
-        **{f"{ICRF}.v{axis}": value for axis, value in zip("xyz", state["v"])},
-        "obc.satellite.ground.position.gmst_rad": 0.0,
-        f"{ICRF}.x.observed_at_epsec": MISSION_START.timestamp(),
-    }
-    return {
-        "status": "success",
-        "data": {
-            "resultType": "vector",
-            "result": [
-                {
-                    "metric": {"name": name, "user_type": "global"},
-                    "value": [1780000000.0, str(value)],
-                }
-                for name, value in values.items()
-            ],
-        },
-    }
-
+PASS_SEARCH_URL = f"{ORBIT_API}/passes/search"
 
 CATALOG = {
-    # A 51.6 deg orbit never gets within 30 deg off-nadir of 80 N.
     "Pole": (80.0, 0.0),
-    "Later": _ground_track(3000),
-    "Soon": _ground_track(600),
+    "Later": (10.0, 20.0),
+    "Soon": (-5.0, 30.0),
 }
 
 
-def _gateway(telemetry, refusals=None):
-    """Telemetry answers `telemetry`; capture/create refuses the targets in `refusals`."""
+def _pass(start):
+    return {
+        "start": start,
+        "end": start,
+        "max_elevation_deg": 80.0,
+        "max_elevation_at": start,
+    }
+
+
+def _passes(body, starts=None):
+    """orbit-service's answer to `body`: one first-pass start per target, or no pass."""
+    starts = (
+        {"Soon": "2026-05-26T10:09:15Z", "Later": "2026-05-26T10:50:00Z"}
+        if starts is None
+        else starts
+    )
+    return {
+        "from": "2026-05-26T10:00:00Z",
+        "to": "2026-05-27T10:00:00Z",
+        "min_elevation_deg": body["min_elevation_deg"],
+        "targets": [
+            {
+                "id": target["id"],
+                "passes": [_pass(starts[target["id"]])]
+                if target["id"] in starts
+                else [],
+            }
+            for target in body["targets"]
+        ],
+    }
+
+
+def _gateway(orbit=_passes, refusals=None):
+    """orbit-service answers via `orbit`; capture/create refuses the targets in `refusals`."""
     created = []
+    searches = []
 
     def http(method, url, body=None, timeout=None, headers=None, raw=False):
-        if url.startswith(f"{TELEMETRY_API}/telemetry/metrics?"):
-            if isinstance(telemetry, Exception):
-                raise telemetry
-            return telemetry
+        if url == PASS_SEARCH_URL:
+            assert method == "POST"
+            searches.append(body)
+            if isinstance(orbit, Exception):
+                raise orbit
+            return orbit(body)
         assert (method, url) == ("POST", f"{CAMERA_API}/capture/create")
         name = headers["Idempotency-Key"].removeprefix("run-1-")
         created.append({"name": name, "body": body, "headers": headers})
@@ -164,47 +146,61 @@ def _gateway(telemetry, refusals=None):
             raise _refusal(422, refusals[name])
         return {"capture_id": f"capture-{name}", "status": "queued"}
 
+    http.searches = searches
     return http, created
 
 
-def _plan(http, catalog=CATALOG):
+def _plan(http, catalog=CATALOG, log=_quiet):
     return conops_imaging.plan_capture(
         http,
         CAMERA_API,
-        TELEMETRY_API,
+        ORBIT_API,
         catalog,
         image_name="run-1",
         horizon_s=7200.0,
         min_window_s=2.0,
-        log=_quiet,
+        log=log,
     )
 
 
-def test_the_estimate_finds_a_target_under_the_upcoming_ground_track():
-    estimates = conops_imaging.estimate_first_visible(_orbit_state(), CATALOG, 7200.0)
+def test_one_pass_search_asks_for_every_target_at_the_imaging_elevation():
+    http, _created = _gateway()
 
-    # It enters the 30 deg cone before it is overhead: about 45 s at this altitude.
-    assert 540.0 <= estimates["Soon"] <= 600.0
-    assert 2940.0 <= estimates["Later"] <= 3000.0
-    assert estimates["Pole"] is None
+    _plan(http)
+
+    # No `from`/`to`: orbit-service searches 24 h from the mission clock's own "now".
+    assert http.searches == [
+        {
+            "targets": [
+                {"id": "Pole", "latitude_deg": 80.0, "longitude_deg": 0.0},
+                {"id": "Later", "latitude_deg": 10.0, "longitude_deg": 20.0},
+                {"id": "Soon", "latitude_deg": -5.0, "longitude_deg": 30.0},
+            ],
+            "min_elevation_deg": 57,
+            "limit_per_target": 1,
+        }
+    ]
 
 
-def test_the_catalog_is_offered_soonest_first_and_never_visible_last():
-    http, created = _gateway(
-        _state_vector(),
-        {name: "no_qualifying_pass" for name in CATALOG},
-    )
+def test_the_catalog_is_offered_soonest_pass_first_and_passless_last():
+    logged = []
+    http, created = _gateway(refusals={name: "no_qualifying_pass" for name in CATALOG})
 
     with pytest.raises(conops_imaging.ConopsAborted, match="any of the 3 targets"):
-        _plan(http)
+        _plan(http, log=lambda message, **_kwargs: logged.append(message))
 
     assert [attempt["name"] for attempt in created] == ["Soon", "Later", "Pole"]
+    ranked = [line for line in logged if line.startswith("[plan]  ")]
+    assert ranked == [
+        "[plan]  1. Soon             visible in ~09m15s",
+        "[plan]  2. Later            visible in ~50m00s",
+        "[plan]  3. Pole             no estimate",
+    ]
 
 
 def test_a_target_without_a_pass_is_skipped_until_one_is_admitted():
     http, created = _gateway(
-        _state_vector(),
-        {"Soon": "unsatisfiable_geometry", "Later": "no_qualifying_pass"},
+        refusals={"Soon": "unsatisfiable_geometry", "Later": "no_qualifying_pass"},
     )
 
     plan = _plan(http)
@@ -212,10 +208,11 @@ def test_a_target_without_a_pass_is_skipped_until_one_is_admitted():
     assert [attempt["name"] for attempt in created] == ["Soon", "Later", "Pole"]
     assert plan["name"] == "Pole"
     assert plan["capture_id"] == "capture-Pole"
+    assert plan["estimated_at"] is None
 
 
 def test_a_refusal_that_would_refuse_every_target_ends_the_run():
-    http, created = _gateway(_state_vector(), {"Soon": "admission_closed"})
+    http, created = _gateway(refusals={"Soon": "admission_closed"})
 
     with pytest.raises(conops_imaging.ConopsAborted, match="admission_closed"):
         _plan(http)
@@ -225,7 +222,7 @@ def test_a_refusal_that_would_refuse_every_target_ends_the_run():
 
 
 def test_the_request_uses_the_one_profile_camera_service_accepts():
-    http, created = _gateway(_state_vector())
+    http, created = _gateway()
 
     plan = _plan(http)
 
@@ -236,25 +233,56 @@ def test_the_request_uses_the_one_profile_camera_service_accepts():
         "imaging": {"resolution": "high", "bands": ["PAN"]},
         "timing": {"kind": "asap"},
         "delivery": "offline",
-        # Mission time from the telemetry companion series, plus the horizon.
+        # orbit-service's `from` -- the mission clock's "now" -- plus the horizon.
         "deadline": {"kind": "expire_at", "expire_at": "2026-05-26T12:00:00Z"},
         "duration_s": 2.0,
     }
     assert plan["mission_time"] == MISSION_START
-    assert plan["estimated_at"].startswith("2026-05-26T10:09:")
+    assert plan["estimated_at"] == "2026-05-26T10:09:15Z"
+
+
+def test_a_catalog_larger_than_one_search_is_searched_in_chunks():
+    catalog = {f"T{index:03d}": (0.0, float(index)) for index in range(205)}
+    http, created = _gateway(
+        lambda body: _passes(body, {"T150": "2026-05-26T10:05:00Z"})
+    )
+
+    plan = _plan(http, catalog=catalog)
+
+    assert [len(search["targets"]) for search in http.searches] == [100, 100, 5]
+    assert [
+        target["id"] for search in http.searches for target in search["targets"]
+    ] == list(catalog)
+    # A pass found in a later chunk still ranks first.
+    assert plan["name"] == "T150"
+    assert [attempt["name"] for attempt in created] == ["T150"]
 
 
 @pytest.mark.parametrize(
-    "telemetry",
+    "orbit",
     [
-        _refusal(403, "missing scope telemetry.read"),
-        {"status": "success", "data": {"resultType": "vector", "result": []}},
-        _state_vector(r=[0.0, 0.0, 0.0], v=[0.0, 0.0, 0.0]),
+        _refusal(403, "missing capability orbit.passes.read"),
+        _refusal(503, "mission clock unavailable"),
+        lambda body: {"from": "2026-05-26T10:00:00Z"},
+        lambda body: _passes(body) | {"targets": _passes(body)["targets"][:1]},
+        lambda body: _passes(body) | {"from": "not a time"},
+        lambda body: _passes(body) | {"from": "2026-05-26T10:00:00"},
+        lambda body: _passes(body, {"Soon": None}),
+        lambda body: _passes(body) | {"targets": _passes(body)["targets"][::-1]},
     ],
-    ids=["refused", "empty", "degenerate"],
+    ids=[
+        "refused",
+        "unavailable",
+        "no-targets",
+        "short",
+        "bad-from",
+        "naive-from",
+        "bad-start",
+        "reordered",
+    ],
 )
-def test_without_telemetry_the_catalog_is_offered_in_its_own_order(telemetry):
-    http, created = _gateway(telemetry, {"Pole": "no_qualifying_pass"})
+def test_without_orbit_service_the_catalog_is_offered_in_its_own_order(orbit):
+    http, created = _gateway(orbit, {"Pole": "no_qualifying_pass"})
 
     plan = _plan(http)
 
@@ -418,12 +446,12 @@ def test_a_capture_the_manager_rejects_is_left_for_the_next_target():
 
 
 def test_a_rejected_target_is_not_offered_again():
-    http, created = _gateway(_state_vector())
+    http, created = _gateway()
 
     plan = conops_imaging.plan_capture(
         http,
         CAMERA_API,
-        TELEMETRY_API,
+        ORBIT_API,
         CATALOG,
         image_name="run-1",
         horizon_s=7200.0,
@@ -1075,6 +1103,7 @@ def test_a_non_finite_sample_is_dropped_rather_than_read_as_zero():
 def test_public_example_uses_current_gateway_routes():
     assert conops_imaging.CAMERA_API == f"{conops_imaging.GATEWAY}/camera/api/v1"
     assert conops_imaging.TELEMETRY_API == f"{conops_imaging.GATEWAY}/telemetry/api/v1"
+    assert conops_imaging.ORBIT_API == f"{conops_imaging.GATEWAY}/orbit/api/v1"
     assert conops_imaging.DOWNLINK_API == f"{conops_imaging.GATEWAY}/downlink/api/v1"
     assert (
         conops_imaging.VLLM_URL == f"{conops_imaging.GATEWAY}/vllm/v1/chat/completions"
