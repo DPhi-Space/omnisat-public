@@ -15,8 +15,9 @@ spec:
       memory: "8"
       command: ["python", "/app/conops_imaging.py"]
       env:
-        # Replace this with a public HTTPS webhook that the off-cluster OBC can reach.
-        # The job monitors downlink through the API and does not wait for this callback.
+        # Public HTTPS address of the local results dashboard. Start dashboard.py and
+        # forward this URL to its /webhook path before submitting the job. The on-board
+        # computer delivers the capture, segmentation, description and pass record there.
         - name: DOWNLINK_CALLBACK_URL
           value: https://example.invalid/replace-with-public-downlink-webhook
         # The job adds its unique runtime name to this prefix for its files and requests.

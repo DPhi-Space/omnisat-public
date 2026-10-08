@@ -586,6 +586,60 @@ def test_a_product_that_does_not_match_its_checksum_is_not_kept(tmp_path):
 # ---------------------------------------------------------------------------
 
 
+def test_phase_7_sends_the_capture_segmentation_description_and_pass(
+    tmp_path, monkeypatch
+):
+    image = tmp_path / "capture.png"
+    segmented = tmp_path / "segmented.png"
+    report = tmp_path / "report.txt"
+    record = tmp_path / "pass.json"
+    image.write_bytes(b"\x89PNG-capture")
+    segmented.write_bytes(b"\x89PNG-segmented")
+    report.write_text("a river delta\n")
+    record.write_text('{"target": "Rome"}\n')
+    posted = []
+
+    def fake_downlink(_http, _api, name, content, webhook_url, **_options):
+        posted.append((name, content, webhook_url))
+        return {"downlink_id": name, "status": "accepted"}
+
+    def fake_wait(_http, _api, accepted, **_options):
+        return {"downlink_id": accepted["downlink_id"], "status": "completed"}
+
+    monkeypatch.setattr(conops_imaging, "downlink", fake_downlink)
+    monkeypatch.setattr(conops_imaging, "wait_for_downlink_completion", fake_wait)
+
+    delivered = conops_imaging._downlink_artifacts(
+        "conops_capture-pod",
+        (image, segmented, report, record),
+        "https://results.example/webhook",
+    )
+
+    assert delivered is True
+    assert posted == [
+        (
+            "conops_capture-pod-capture",
+            b"\x89PNG-capture",
+            "https://results.example/webhook",
+        ),
+        (
+            "conops_capture-pod-segmented",
+            b"\x89PNG-segmented",
+            "https://results.example/webhook",
+        ),
+        (
+            "conops_capture-pod-report",
+            b"a river delta\n",
+            "https://results.example/webhook",
+        ),
+        (
+            "conops_capture-pod-pass",
+            b'{"target": "Rome"}\n',
+            "https://results.example/webhook",
+        ),
+    ]
+
+
 def test_a_tenant_that_may_not_downlink_skips_the_downlink_with_the_reason():
     logged = []
 

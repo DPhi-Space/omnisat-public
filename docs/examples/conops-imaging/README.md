@@ -26,6 +26,7 @@ Everything you need is in `docs/examples/conops-imaging/`:
 | File | Purpose |
 | --- | --- |
 | `conops_imaging.py` | Runs the workflow. |
+| `dashboard.py` | Local webhook and page that show the results. |
 | `Dockerfile` | Builds the application on the OmniCloud PyTorch base image. |
 | `image-build.yaml` | Describes how to build the container image. |
 | `workload.yaml` | Describes the GPU job. Replace `tenant-a` before submitting it. |
@@ -45,7 +46,7 @@ The job has eight phases:
 | 4 `segment` | Use MobileSAM on the GPU to segment the image. |
 | 5 `characterise` | Write the target name, coordinates, capture start and end, and duration. |
 | 6 `analyse` | Send the captured image and the target name to the platform AI service and ask for a description of at most five sentences. |
-| 7 `downlink` | Submit the segmentation, report, and pass record for downlink and monitor each transfer. Skipped, with the reason, when downlink-service answers `403`. |
+| 7 `downlink` | Submit the capture, segmentation, description, and pass record for downlink and monitor each transfer. Skipped, with the reason, when downlink-service answers `403`. |
 
 camera-service chooses the pass. It searches up to two hours of mission time
 ahead and refuses a target it cannot image in that time, so you can submit the
@@ -104,14 +105,48 @@ cc-cli> build wait YOUR_BUILD_ID --timeout 3600
 cc-cli> build logs YOUR_BUILD_ID
 ```
 
-## 3. Run it
+## 3. Start the results dashboard
+
+On your computer, start the webhook listener. It opens a page that fills in the
+captured image, segmented image, description, and pass record as each one arrives:
+
+```bash
+python docs/examples/conops-imaging/dashboard.py
+```
+
+The page is at `http://127.0.0.1:8080/`. The listener is at
+`http://127.0.0.1:8080/webhook`.
+
+The workload runs inside OmniCloud, and the satellite's on-board computer (OBC)
+is what calls the webhook. That address has to be public HTTPS. Leave the
+dashboard running, then in a second terminal open a Cloudflare quick tunnel to
+port 8080:
+
+```bash
+curl -L --output cloudflared \
+  https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+chmod +x cloudflared
+./cloudflared tunnel --url http://127.0.0.1:8080
+```
+
+Copy the `https://….trycloudflare.com` address it prints and add `/webhook`.
+Put that full URL in `DOWNLINK_CALLBACK_URL` in the next step. Keep both the
+dashboard and the tunnel running until the page shows the results; relay
+delivery waits on a satellite pass. A new tunnel run gets a new address, so
+update `DOWNLINK_CALLBACK_URL` if you restart it.
+
+Each delivery is a JSON object with `name` and `content`. `content` is the
+base64-encoded file: the capture (`-capture`), the segmentation (`-segmented`),
+the description (`-report`), or the pass record (`-pass`).
+
+## 4. Run it
 
 Edit these two values in `workload.yaml` before submitting it:
 
 | Setting | Example value | What to change |
 | --- | --- | --- |
 | Workload image | `registry.dphi.space/tenant-a/conops/imaging:v1` | Replace `tenant-a` with your Tenant ID. Keep the tag equal to the tag in `image-build.yaml`. |
-| Downlink callback | `https://example.invalid/replace-with-public-downlink-webhook` | Replace the whole value with a public HTTPS webhook that the satellite's on-board computer (OBC) can reach. |
+| Downlink callback | `https://YOUR-NAME.trycloudflare.com/webhook` | Replace the whole value with the Cloudflare tunnel URL ending in `/webhook`. |
 
 ### Connections
 
@@ -125,7 +160,7 @@ flowchart TD
     downlink["Downlink service"]
     storage["Tenant storage"]
     obc["Satellite OBC"]
-    webhook["Public HTTPS webhook"]
+    webhook["Results dashboard"]
 
     job -->|"search target passes"| gateway
     gateway --> orbit
@@ -137,13 +172,13 @@ flowchart TD
     gateway --> downlink
     job -->|"save results"| storage
     downlink -->|"send artifacts"| obc
-    obc -.->|"delivery callback"| webhook
+    obc -.->|"deliver each artifact"| webhook
 ```
 
-The job only makes outgoing requests. The downlink callback is sent by the
-satellite OBC from outside OmniCloud, so it must use a public HTTPS address. The
-job does not rely on that callback; it checks each downlink session through the
-API instead.
+The job only makes outgoing requests to the OmniCloud gateway. The OBC, from
+outside OmniCloud, posts each artifact to the dashboard webhook, so that address
+has to be public HTTPS. The job also checks each downlink session through the
+API.
 
 ```text
 cc-cli> run create docs/examples/conops-imaging/workload.yaml --idempotency-key conops-imaging-run-v1
@@ -169,7 +204,10 @@ You can add these environment variables to the `conops-driver` component:
 | `VLLM_URL`, `VLLM_MODEL` | Select the AI endpoint and vision model used to describe the image. |
 | `DOWNLINK_DEADLINE_SECONDS` | Set the maximum wait for each downlink session. |
 
-## 4. Retrieve the result
+## 5. Retrieve the result
+
+The dashboard shows the same four files as the relay delivers them. They are
+also kept in tenant storage:
 
 ```text
 cc-cli> storage files default conops-imaging-run

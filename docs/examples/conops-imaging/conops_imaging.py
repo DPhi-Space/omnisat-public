@@ -10,8 +10,8 @@ One module, one Job. The driver runs eight phases, each announced with a `phase=
     4 segment      MobileSAM on the GPU, plus the structured facts about what it found
     5 characterise write the target, its coordinates, and the capture window
     6 analyse      a short description of the captured image from the platform's vLLM endpoint
-    7 downlink     downlink the segmentation, the report and the pass record, and wait for
-                   `completed`
+    7 downlink     downlink the capture, the segmentation, the description and the pass
+                   record to the results webhook, and wait for `completed`
 
 Phase 0 is what makes this runnable at any time. camera-service owns the orbital maths: it
 searches for the next pass itself and refuses a target it cannot image in time, so this
@@ -869,11 +869,18 @@ def phase(number: int, name: str, detail: str = "") -> None:
 
 def _downlink_artifacts(
     image_name: str,
-    paths: tuple[Path, Path, Path],
+    paths: tuple[Path, Path, Path, Path],
     callback_url: str,
 ) -> bool:
-    segmented_path, report_path, pass_path = paths
+    """Send the four results to the webhook the local dashboard is listening on.
+
+    Each artefact is one relay message. The on-board computer posts it to `callback_url`
+    as JSON `{"name", "content"}`, with `content` the base64 file bytes. The dashboard
+    assembles the capture, segmentation, description and pass record from those posts.
+    """
+    image_path, segmented_path, report_path, pass_path = paths
     artefacts = [
+        (f"{image_name}-capture", image_path.read_bytes()),
         (f"{image_name}-segmented", segmented_path.read_bytes()),
         (f"{image_name}-report", report_path.read_bytes()),
         (f"{image_name}-pass", pass_path.read_bytes()),
@@ -954,7 +961,7 @@ def run_driver() -> None:
 
     downlinked = _downlink_artifacts(
         image_name,
-        (segmented_path, report_path, pass_path),
+        (image_path, segmented_path, report_path, pass_path),
         downlink_callback_url,
     )
     outcome = "downlinked" if downlinked else f"left in {RUN_DIRECTORY}"
