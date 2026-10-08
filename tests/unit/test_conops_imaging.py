@@ -1,17 +1,19 @@
 """Behaviour of the CONOPS imaging example's decisions.
 
-Every test here guards a way the demo has actually failed: polling the wrong endpoint for
-completion, letting a camera hiccup strand a delivered frame, waiting on a window that was
-never coming, and letting an optional analysis step cost the Run its downlink. They are
-exercised through injected HTTP and clock callables rather than by matching strings in the
-example source -- a string match would pass on code that still hangs forever.
+Every test here guards a way the demo can fail: offering targets in an order that wastes
+the horizon, retrying a refusal that will refuse every target, waiting on a capture that
+is never coming, keeping a product whose bytes do not match their catalogue entry, and
+letting an optional step cost the Run its downlink. They are exercised through injected
+HTTP and clock callables rather than by matching strings in the example source -- a string
+match would pass on code that still hangs forever.
 """
 
+import hashlib
 import importlib.util
+import io
 import json
 import urllib.parse
-import urllib.request
-from functools import partial
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import HTTPError
 
@@ -24,6 +26,7 @@ EXAMPLE = EXAMPLE_DIRECTORY / "conops_imaging.py"
 CAMERA_API = "https://api.dphi.space/camera/api/v1"
 DOWNLINK_API = "https://api.dphi.space/downlink/api/v1"
 TELEMETRY_API = "https://api.dphi.space/telemetry/api/v1"
+ORBIT_API = "https://api.dphi.space/orbit/api/v1"
 VLLM_URL = "https://api.dphi.space/vllm/v1/chat/completions"
 
 
@@ -39,92 +42,26 @@ def _load_example():
 conops_imaging = _load_example()
 
 
-def test_the_job_callback_receiver_delivers_http_payloads_in_process():
-    receiver = conops_imaging.CallbackServer(port=0)
-    receiver.start()
-    try:
-        payload = {
-            "image_name": "conops_capture",
-            "image_content_base64": "aGk=",
-            "image_content_type": "image/jpeg",
-        }
-        request = urllib.request.Request(
-            f"{receiver.url}/webhook/image",
-            data=json.dumps(payload).encode(),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(request) as response:
-            assert response.status == 200
-
-        assert receiver.poll() == payload
-    finally:
-        receiver.stop()
+def _quiet(*_args, **_kwargs):
+    pass
 
 
-def test_the_job_ignores_a_callback_for_another_capture():
-    receiver = conops_imaging.CallbackServer(
-        port=0, expected_image_name="conops_capture"
-    )
-    receiver.start()
-    try:
-        for payload in (
-            {"image_name": "another-run", "image_content_base64": "Zm9yZWlnbg=="},
-            {"image_name": "conops_capture", "image_content_base64": "aGk="},
-        ):
-            request = urllib.request.Request(
-                f"{receiver.url}/webhook/image",
-                data=json.dumps(payload).encode(),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(request):
-                pass
+class FakeClock:
+    """A monotonic clock that only advances when the code under test sleeps."""
 
-        logged = []
-        capture = conops_imaging.wait_for_capture(
-            lambda *_args, **_kwargs: pytest.fail("camera status is not needed"),
-            CAMERA_API,
-            partial(
-                conops_imaging._delivered,
-                "conops_capture",
-                set(),
-                receiver,
-                log=lambda message, **_kwargs: logged.append(message),
-            ),
-            deadline_seconds=1,
-            log=lambda message, **_kwargs: logged.append(message),
-        )
+    def __init__(self) -> None:
+        self.now = 0.0
 
-        assert capture["image_name"] == "conops_capture"
-        assert not logged
-    finally:
-        receiver.stop()
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
 
 
-def test_the_job_listens_before_running_the_imaging_workflow(monkeypatch):
-    events = []
-
-    class FakeReceiver:
-        def __init__(self, **_kwargs):
-            pass
-
-        def start(self):
-            events.append("listening")
-
-        def stop(self):
-            events.append("stopped")
-
-    monkeypatch.setattr(conops_imaging, "CallbackServer", FakeReceiver)
-    monkeypatch.setattr(
-        conops_imaging,
-        "_run_driver",
-        lambda receiver: events.append("workflow"),
-    )
-
-    conops_imaging.run_driver()
-
-    assert events == ["listening", "workflow", "stopped"]
+def _refusal(code, detail):
+    body = io.BytesIO(json.dumps({"detail": detail}).encode())
+    return HTTPError("url", code, "refused", {}, body)
 
 
 def test_each_job_capture_name_is_unique_to_its_pod(monkeypatch):
@@ -144,37 +81,545 @@ def test_a_partial_target_override_fails_instead_of_selecting_another_target(
         conops_imaging.requested_catalog()
 
 
-class FakeClock:
-    """A monotonic clock that only advances when the code under test sleeps."""
+# ---------------------------------------------------------------------------
+# Phase 0
+# ---------------------------------------------------------------------------
 
-    def __init__(self) -> None:
-        self.now = 0.0
+MISSION_START = datetime(2026, 5, 26, 10, 0, tzinfo=UTC)
+PASS_SEARCH_URL = f"{ORBIT_API}/passes/search"
 
-    def monotonic(self):
-        return self.now
+CATALOG = {
+    "Pole": (80.0, 0.0),
+    "Later": (10.0, 20.0),
+    "Soon": (-5.0, 30.0),
+}
 
-    def sleep(self, seconds):
-        self.now += seconds
 
-
-def _access_response(windows, now="2026-05-26T10:00:00Z"):
+def _pass(start):
     return {
-        "now": now,
-        "min_elevation_deg": 30.0,
-        "horizon_s": 21600.0,
-        "windows": windows,
+        "start": start,
+        "end": start,
+        "max_elevation_deg": 80.0,
+        "max_elevation_at": start,
     }
 
 
-def _window(starts_in_s, duration_s):
-    return [
+def _passes(body, starts=None):
+    """orbit-service's answer to `body`: one first-pass start per target, or no pass."""
+    starts = (
+        {"Soon": "2026-05-26T10:09:15Z", "Later": "2026-05-26T10:50:00Z"}
+        if starts is None
+        else starts
+    )
+    return {
+        "from": "2026-05-26T10:00:00Z",
+        "to": "2026-05-27T10:00:00Z",
+        "min_elevation_deg": body["min_elevation_deg"],
+        "targets": [
+            {
+                "id": target["id"],
+                "passes": [_pass(starts[target["id"]])]
+                if target["id"] in starts
+                else [],
+            }
+            for target in body["targets"]
+        ],
+    }
+
+
+def _gateway(orbit=_passes, refusals=None):
+    """orbit-service answers via `orbit`; capture/create refuses the targets in `refusals`."""
+    created = []
+    searches = []
+
+    def http(method, url, body=None, timeout=None, headers=None, raw=False):
+        if url == PASS_SEARCH_URL:
+            assert method == "POST"
+            searches.append(body)
+            if isinstance(orbit, Exception):
+                raise orbit
+            return orbit(body)
+        assert (method, url) == ("POST", f"{CAMERA_API}/capture/create")
+        name = headers["Idempotency-Key"].removeprefix("run-1-")
+        created.append({"name": name, "body": body, "headers": headers})
+        if name in (refusals or {}):
+            raise _refusal(422, refusals[name])
+        return {"capture_id": f"capture-{name}", "status": "queued"}
+
+    http.searches = searches
+    return http, created
+
+
+def _plan(http, catalog=CATALOG, log=_quiet):
+    return conops_imaging.plan_capture(
+        http,
+        CAMERA_API,
+        ORBIT_API,
+        catalog,
+        image_name="run-1",
+        horizon_s=7200.0,
+        min_window_s=2.0,
+        log=log,
+    )
+
+
+def test_one_pass_search_asks_for_every_target_at_the_imaging_elevation():
+    http, _created = _gateway()
+
+    _plan(http)
+
+    # No `from`/`to`: orbit-service searches 24 h from the mission clock's own "now".
+    assert http.searches == [
         {
-            "start": "2026-05-26T10:09:30Z",
-            "end": "2026-05-26T10:13:15Z",
-            "starts_in_s": starts_in_s,
-            "duration_s": duration_s,
+            "targets": [
+                {"id": "Pole", "latitude_deg": 80.0, "longitude_deg": 0.0},
+                {"id": "Later", "latitude_deg": 10.0, "longitude_deg": 20.0},
+                {"id": "Soon", "latitude_deg": -5.0, "longitude_deg": 30.0},
+            ],
+            "min_elevation_deg": 57,
+            "limit_per_target": 1,
         }
     ]
+
+
+def test_the_catalog_is_offered_soonest_pass_first_and_passless_last():
+    logged = []
+    http, created = _gateway(refusals={name: "no_qualifying_pass" for name in CATALOG})
+
+    with pytest.raises(conops_imaging.ConopsAborted, match="any of the 3 targets"):
+        _plan(http, log=lambda message, **_kwargs: logged.append(message))
+
+    assert [attempt["name"] for attempt in created] == ["Soon", "Later", "Pole"]
+    ranked = [line for line in logged if line.startswith("[plan]  ")]
+    assert ranked == [
+        "[plan]  1. Soon             visible in ~09m15s",
+        "[plan]  2. Later            visible in ~50m00s",
+        "[plan]  3. Pole             no estimate",
+    ]
+
+
+def test_a_target_without_a_pass_is_skipped_until_one_is_admitted():
+    http, created = _gateway(
+        refusals={"Soon": "unsatisfiable_geometry", "Later": "no_qualifying_pass"},
+    )
+
+    plan = _plan(http)
+
+    assert [attempt["name"] for attempt in created] == ["Soon", "Later", "Pole"]
+    assert plan["name"] == "Pole"
+    assert plan["capture_id"] == "capture-Pole"
+    assert plan["estimated_at"] is None
+
+
+def test_a_refusal_that_would_refuse_every_target_ends_the_run():
+    http, created = _gateway(refusals={"Soon": "admission_closed"})
+
+    with pytest.raises(conops_imaging.ConopsAborted, match="admission_closed"):
+        _plan(http)
+
+    # Walking on would only collect the same refusal 75 more times.
+    assert [attempt["name"] for attempt in created] == ["Soon"]
+
+
+def test_the_request_uses_the_one_profile_camera_service_accepts():
+    http, created = _gateway()
+
+    plan = _plan(http)
+
+    assert created[0]["headers"] == {"Idempotency-Key": "run-1-Soon"}
+    latitude, longitude = CATALOG["Soon"]
+    assert created[0]["body"] == {
+        "target": {"type": "point", "coordinates": [longitude, latitude]},
+        "imaging": {"resolution": "high", "bands": ["PAN"]},
+        "timing": {"kind": "asap"},
+        "delivery": "offline",
+        # orbit-service's `from` -- the mission clock's "now" -- plus the horizon.
+        "deadline": {"kind": "expire_at", "expire_at": "2026-05-26T12:00:00Z"},
+        "duration_s": 2.0,
+    }
+    assert plan["mission_time"] == MISSION_START
+    assert plan["estimated_at"] == "2026-05-26T10:09:15Z"
+
+
+def test_a_catalog_larger_than_one_search_is_searched_in_chunks():
+    catalog = {f"T{index:03d}": (0.0, float(index)) for index in range(205)}
+    http, created = _gateway(
+        lambda body: _passes(body, {"T150": "2026-05-26T10:05:00Z"})
+    )
+
+    plan = _plan(http, catalog=catalog)
+
+    assert [len(search["targets"]) for search in http.searches] == [100, 100, 5]
+    assert [
+        target["id"] for search in http.searches for target in search["targets"]
+    ] == list(catalog)
+    # A pass found in a later chunk still ranks first.
+    assert plan["name"] == "T150"
+    assert [attempt["name"] for attempt in created] == ["T150"]
+
+
+@pytest.mark.parametrize(
+    "orbit",
+    [
+        _refusal(403, "missing capability orbit.passes.read"),
+        _refusal(503, "mission clock unavailable"),
+        lambda body: {"from": "2026-05-26T10:00:00Z"},
+        lambda body: _passes(body) | {"targets": _passes(body)["targets"][:1]},
+        lambda body: _passes(body) | {"from": "not a time"},
+        lambda body: _passes(body) | {"from": "2026-05-26T10:00:00"},
+        lambda body: _passes(body, {"Soon": None}),
+        lambda body: _passes(body) | {"targets": _passes(body)["targets"][::-1]},
+    ],
+    ids=[
+        "refused",
+        "unavailable",
+        "no-targets",
+        "short",
+        "bad-from",
+        "naive-from",
+        "bad-start",
+        "reordered",
+    ],
+)
+def test_without_orbit_service_the_catalog_is_offered_in_its_own_order(orbit):
+    http, created = _gateway(orbit, {"Pole": "no_qualifying_pass"})
+
+    plan = _plan(http)
+
+    assert [attempt["name"] for attempt in created] == ["Pole", "Later"]
+    # No mission time to add a horizon to: camera-service defaults the deadline itself.
+    assert created[0]["body"]["deadline"] == {"kind": "expire_at", "expire_at": None}
+    assert plan["mission_time"] is None
+    assert plan["estimated_at"] is None
+
+
+# ---------------------------------------------------------------------------
+# Phases 1-2
+# ---------------------------------------------------------------------------
+
+WINDOW = {
+    "start": "2026-05-26T10:10:00+00:00",
+    "end": "2026-05-26T10:10:02+00:00",
+    "committed": True,
+}
+STATUS_URL = f"{CAMERA_API}/capture/status?capture_id=c1"
+
+
+def _admitted(**overrides):
+    return {
+        "name": "Rome",
+        "lat": 41.9028,
+        "lon": 12.4964,
+        "capture_id": "c1",
+        "mission_time": MISSION_START,
+        "planned_at": 0.0,
+        "estimated_at": "2026-05-26T10:09:50Z",
+    } | overrides
+
+
+def _status(status, **fields):
+    return {
+        "capture_id": "c1",
+        "status": status,
+        "reason_code": None,
+        "window": WINDOW if status != "queued" else None,
+        "assets": [],
+        "activity_state": None,
+        "activity_reason": None,
+    } | fields
+
+
+def _camera(statuses, cancel=None):
+    """camera-service answering status reads in order, repeating the last one."""
+    calls = []
+
+    def http(method, url, body=None, timeout=None, headers=None, raw=False):
+        calls.append({"method": method, "url": url, "body": body, "headers": headers})
+        if url == f"{CAMERA_API}/capture/cancel":
+            if isinstance(cancel, Exception):
+                raise cancel
+            return {"capture_id": "c1", "status": "committed"}
+        assert (method, url) == ("GET", STATUS_URL)
+        return statuses.pop(0) if len(statuses) > 1 else statuses[0]
+
+    return http, calls
+
+
+def _follow(http, clock, plan=None, **options):
+    return conops_imaging.follow_capture(
+        http,
+        CAMERA_API,
+        plan or _admitted(),
+        sleep=clock.sleep,
+        monotonic=clock.monotonic,
+        wall=lambda: 1000.0 + clock.now,
+        log=options.pop("log", _quiet),
+        **options,
+    )
+
+
+def test_a_capture_is_followed_from_queued_to_delivered():
+    delivered = _status("delivered", assets=["p1"])
+    http, calls = _camera(
+        [
+            _status("queued"),
+            _status("committed"),
+            _status("executing"),
+            _status("processing"),
+            delivered,
+        ]
+    )
+    clock = FakeClock()
+
+    status, exposed_wall = _follow(http, clock)
+
+    assert status == delivered
+    # Stamped when `executing` was first seen: the instant phase 5 centres the pass on.
+    assert exposed_wall == 1005.0
+    assert all(call["url"] == STATUS_URL for call in calls)
+
+
+@pytest.mark.parametrize("terminal", ["failed", "expired", "cancelled", "rejected"])
+def test_a_terminal_failure_ends_the_run_with_the_camera_reason(terminal):
+    http, _calls = _camera(
+        [
+            _status("queued"),
+            _status("committed"),
+            _status(
+                terminal,
+                reason_code="activity_window_missed",
+                activity_reason="attitude_not_settled",
+            ),
+        ]
+    )
+
+    with pytest.raises(conops_imaging.ConopsAborted) as aborted:
+        _follow(http, FakeClock())
+
+    assert f"is {terminal}" in str(aborted.value)
+    assert "activity_window_missed" in str(aborted.value)
+    assert "attitude_not_settled" in str(aborted.value)
+
+
+def test_a_capture_that_never_arrives_expires_and_is_cancelled():
+    logged = []
+    http, calls = _camera(
+        [_status("committed")],
+        # A failing cancel must not mask the reason the Run gave up.
+        cancel=_refusal(409, "preparation has begun; withdrawal is closed"),
+    )
+    clock = FakeClock()
+
+    with pytest.raises(conops_imaging.ConopsAborted) as aborted:
+        _follow(http, clock, log=lambda message, **_kwargs: logged.append(message))
+
+    # Two mission seconds to the end of the window, doubled, plus the margin.
+    assert (
+        clock.now >= 2 * conops_imaging.WAIT_SLACK + conops_imaging.WAIT_MARGIN_SECONDS
+    )
+    assert "had not reached executing" in str(aborted.value)
+    assert "status=committed" in str(aborted.value)
+    cancel = calls[-1]
+    assert (cancel["method"], cancel["url"]) == ("POST", f"{CAMERA_API}/capture/cancel")
+    assert cancel["body"] == {"capture_id": "c1"}
+    assert cancel["headers"] == {"Idempotency-Key": "cancel-c1"}
+    assert "withdrawal is closed" in logged[-1]
+
+
+def test_a_capture_the_manager_rejects_is_left_for_the_next_target():
+    http, calls = _camera(
+        [
+            _status("queued"),
+            _status(
+                "rejected",
+                reason_code="submission_refused",
+                activity_reason="no_feasible_interval",
+            ),
+        ]
+    )
+
+    with pytest.raises(conops_imaging.CaptureRejected):
+        _follow(http, FakeClock())
+
+    # Rejected is terminal on camera-service; there is nothing left to withdraw.
+    assert all(call["url"] == STATUS_URL for call in calls)
+
+
+def test_a_rejected_target_is_not_offered_again():
+    http, created = _gateway()
+
+    plan = conops_imaging.plan_capture(
+        http,
+        CAMERA_API,
+        ORBIT_API,
+        CATALOG,
+        image_name="run-1",
+        horizon_s=7200.0,
+        min_window_s=2.0,
+        log=_quiet,
+        skip={"Soon"},
+    )
+
+    assert plan["name"] == "Later"
+    assert [attempt["name"] for attempt in created] == ["Later"]
+
+
+def test_an_unexpected_error_after_admission_still_cancels_the_capture():
+    naive_window = WINDOW | {"end": "2026-05-26T10:10:02"}
+    http, calls = _camera([_status("committed", window=naive_window)])
+
+    with pytest.raises(TypeError):
+        _follow(http, FakeClock())
+
+    assert calls[-1]["url"] == f"{CAMERA_API}/capture/cancel"
+
+
+def test_a_cancelled_run_withdraws_its_capture_on_the_way_out():
+    http, calls = _camera([_status("committed")])
+
+    def terminated(_seconds):
+        # What the SIGTERM handler raises while the driver is sleeping between polls.
+        raise SystemExit(143)
+
+    with pytest.raises(SystemExit):
+        conops_imaging.follow_capture(
+            http,
+            CAMERA_API,
+            _admitted(),
+            sleep=terminated,
+            monotonic=FakeClock().monotonic,
+            log=_quiet,
+        )
+
+    assert calls[-1]["url"] == f"{CAMERA_API}/capture/cancel"
+
+
+def test_without_a_mission_time_the_capture_wait_falls_back_to_the_horizon():
+    http, _calls = _camera([_status("committed")])
+    clock = FakeClock()
+
+    with pytest.raises(conops_imaging.ConopsAborted):
+        _follow(http, clock, plan=_admitted(mission_time=None, estimated_at=None))
+
+    budget = (
+        conops_imaging.ACCESS_HORIZON_SECONDS * conops_imaging.WAIT_SLACK
+        + conops_imaging.WAIT_MARGIN_SECONDS
+    )
+    assert budget <= clock.now < budget + conops_imaging.POLL_SECONDS * 2
+
+
+def test_a_failing_status_read_is_retried_rather_than_ending_the_run():
+    responses = [
+        HTTPError(STATUS_URL, 503, "Service Unavailable", None, None),
+        _status("committed"),
+    ]
+
+    def http(method, url, body=None, timeout=None, headers=None, raw=False):
+        response = responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    clock = FakeClock()
+    status = conops_imaging.wait_for_capture(
+        http,
+        CAMERA_API,
+        "c1",
+        reached="committed",
+        deadline_seconds=60,
+        sleep=clock.sleep,
+        monotonic=clock.monotonic,
+        log=_quiet,
+    )
+
+    assert status["status"] == "committed"
+    assert clock.now == conops_imaging.POLL_SECONDS
+
+
+# ---------------------------------------------------------------------------
+# Phase 3
+# ---------------------------------------------------------------------------
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"pixels" * 10
+
+
+def _asset_service(content):
+    def http(method, url, body=None, timeout=None, headers=None, raw=False):
+        if raw:
+            assert url == f"{CAMERA_API}/asset/read?product_id=p1&download=true"
+            return content
+        assert url == f"{CAMERA_API}/asset/read?product_id=p1"
+        return {
+            "product_id": "p1",
+            "byte_size": len(PNG),
+            "checksum": f"sha256:{hashlib.sha256(PNG).hexdigest()}",
+            "content_type": "image/png",
+            "acquired_at": "2026-05-26T10:10:01+00:00",
+            # Not fetchable from a Workload; the bytes come from `download=true`.
+            "url": "memory://camera-products/p1",
+        }
+
+    return http
+
+
+def test_a_verified_product_is_saved_under_its_content_type(tmp_path):
+    path, metadata = conops_imaging.fetch_product(
+        _asset_service(PNG), CAMERA_API, "p1", tmp_path, "run-1"
+    )
+
+    assert path == tmp_path / "run-1.png"
+    assert path.read_bytes() == PNG
+    assert metadata["acquired_at"] == "2026-05-26T10:10:01+00:00"
+    assert sorted(tmp_path.iterdir()) == [path]
+
+
+def test_a_product_that_does_not_match_its_checksum_is_not_kept(tmp_path):
+    corrupted = PNG[:-1] + b"!"
+
+    with pytest.raises(conops_imaging.ConopsAborted, match="sha256"):
+        conops_imaging.fetch_product(
+            _asset_service(corrupted), CAMERA_API, "p1", tmp_path, "run-1"
+        )
+
+    assert list(tmp_path.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# Phases 6-7
+# ---------------------------------------------------------------------------
+
+
+def test_a_tenant_that_may_not_downlink_skips_the_downlink_with_the_reason():
+    logged = []
+
+    def refusing(method, url, body=None, timeout=None):
+        raise _refusal(403, "missing permission: downlink.message.create")
+
+    accepted = conops_imaging.downlink(
+        refusing,
+        DOWNLINK_API,
+        "run-1-report",
+        b"report",
+        "https://example.invalid",
+        log=lambda message, **_kwargs: logged.append(message),
+    )
+
+    assert accepted is None
+    assert "(403)" in logged[-1]
+    assert "downlink.message.create" in logged[-1]
+
+
+def test_a_failing_downlink_ends_the_run_with_the_reason():
+    def failing(method, url, body=None, timeout=None):
+        raise _refusal(503, "relay unavailable")
+
+    with pytest.raises(conops_imaging.ConopsAborted) as aborted:
+        conops_imaging.downlink(
+            failing, DOWNLINK_API, "run-1-report", b"report", "https://example.invalid"
+        )
+
+    assert "(503)" in str(aborted.value)
+    assert "relay unavailable" in str(aborted.value)
 
 
 def test_downlink_completion_polls_the_accepted_session_not_the_service_status():
@@ -231,125 +676,11 @@ def test_downlink_completion_retries_a_transient_status_failure():
         accepted,
         sleep=clock.sleep,
         monotonic=clock.monotonic,
-        log=lambda *_args, **_kwargs: None,
+        log=_quiet,
     )
 
     assert session["status"] == "completed"
     assert clock.now == conops_imaging.POLL_SECONDS
-
-
-def test_a_failing_camera_status_read_does_not_strand_a_delivered_capture():
-    capture = {"image_name": "venice", "image_content_base64": "aGk="}
-    deliveries = iter([None, capture])
-    requested = []
-
-    def http(method, url, body=None, timeout=None):
-        requested.append((method, url))
-        raise HTTPError(url, 500, "Internal Server Error", None, None)
-
-    clock = FakeClock()
-    delivered = conops_imaging.wait_for_capture(
-        http,
-        CAMERA_API,
-        lambda: next(deliveries),
-        deadline_seconds=600,
-        sleep=clock.sleep,
-        monotonic=clock.monotonic,
-        log=lambda *_args, **_kwargs: None,
-    )
-
-    assert delivered == capture
-    # Progress reporting only, and camera-service's own read rather than the deprecated
-    # telemetry snapshot. It was consulted once, while nothing had been delivered yet.
-    assert requested == [("GET", f"{CAMERA_API}/status")]
-
-
-def test_a_capture_that_never_arrives_expires_instead_of_hanging():
-    def http(method, url, body=None, timeout=None):
-        return {"state": "idle", "captured_images_count": 0}
-
-    clock = FakeClock()
-    try:
-        conops_imaging.wait_for_capture(
-            http,
-            CAMERA_API,
-            lambda: None,
-            deadline_seconds=60,
-            poll_seconds=5,
-            sleep=clock.sleep,
-            monotonic=clock.monotonic,
-            log=lambda *_args, **_kwargs: None,
-        )
-    except conops_imaging.ConopsAborted as aborted:
-        message = str(aborted)
-    else:
-        raise AssertionError(
-            "an unbounded wait is exactly the bug this demo was rewritten for"
-        )
-
-    assert clock.now >= 60
-    # What it waited for, how long, and what it last saw -- the retired demo said nothing.
-    assert "no capture" in message
-    assert "state=idle" in message
-
-
-def test_target_selection_takes_the_soonest_window_it_can_slew_into():
-    catalog = {
-        "Athens": (37.9838, 23.7275),
-        "Rome": (41.9028, 12.4964),
-        "Lima": (-12.0464, -77.04),
-    }
-    sent = {}
-
-    def http(method, url, body=None, timeout=None):
-        sent["method"], sent["url"], sent["body"] = method, url, body
-        return _access_response(
-            {
-                "Athens": _window(555.0, 90.0),
-                "Rome": _window(570.0, 225.0),
-                "Lima": _window(4000.0, 225.0),
-                "Nowhere": [],
-            }
-        )
-
-    plan = conops_imaging.plan_target(
-        http,
-        CAMERA_API,
-        catalog,
-        21600.0,
-        min_window_s=120.0,
-        log=lambda *_a, **_k: None,
-    )
-
-    assert (sent["method"], sent["url"]) == ("POST", f"{CAMERA_API}/access")
-    assert sent["body"]["horizon_s"] == 21600.0
-    assert len(sent["body"]["targets"]) == 3
-    # Athens is sooner, but 90 s is not a window the camera can slew into and expose in:
-    # it commands the slew only once the target is already in view.
-    assert plan["name"] == "Rome"
-    assert (plan["lat"], plan["lon"]) == (41.9028, 12.4964)
-    assert plan["starts_in_s"] == 570.0
-
-
-def test_an_empty_plan_fails_fast_rather_than_waiting_for_a_pass_that_is_not_coming():
-    catalog = {"Rome": (41.9028, 12.4964), "Lima": (-12.0464, -77.0428)}
-
-    def http(method, url, body=None, timeout=None):
-        return _access_response({"Rome": [], "Lima": []})
-
-    try:
-        conops_imaging.plan_target(
-            http, CAMERA_API, catalog, 21600.0, log=lambda *_a, **_k: None
-        )
-    except conops_imaging.ConopsAborted as aborted:
-        message = str(aborted)
-    else:
-        raise AssertionError(
-            "no window means no capture; tasking anyway is how this hung"
-        )
-
-    assert "2-target catalog" in message
-    assert "6h00m00s" in message
 
 
 def test_a_vllm_failure_still_carries_the_facts_into_the_downlink():
@@ -358,7 +689,7 @@ def test_a_vllm_failure_still_carries_the_facts_into_the_downlink():
     def failing(method, url, body=None, timeout=None):
         raise HTTPError(url, 403, "Forbidden", None, None)
 
-    report = conops_imaging.analyse(failing, facts, log=lambda *_a, **_k: None)
+    report = conops_imaging.analyse(failing, facts, log=_quiet)
 
     # The frame is already captured by the time this runs, so an unreachable, unauthorised
     # or slow model must cost commentary and nothing else.
@@ -382,110 +713,13 @@ def test_the_analysis_prompt_carries_the_facts_and_not_the_image():
     assert sent["url"] == VLLM_URL
     assert sent["body"]["model"] == "qwen2.5-0.5b-instruct"
     prompt = sent["body"]["messages"][0]["content"]
-    assert '"mask_count": 12' in prompt
-    # The default model is text-only with a 2048-token context; base64 pixels would blow
-    # through it and it could not read them anyway.
-    assert "image_content_base64" not in prompt
+    # The default model is text-only with a 2048-token context: the facts are the prompt.
+    assert json.loads(prompt.split("Facts:\n", 1)[1]) == facts
 
 
-def test_the_slew_countdown_is_read_off_the_mission_clock_not_the_wall_clock():
-    """The simulator's clock runs at an operator-chosen multiple of real time.
-
-    `starts_in_s` is a MISSION duration, so counting it down in wall seconds misreports the
-    wait by exactly that multiple -- at 2x it claims half an hour left as the shutter fires.
-    Here the mission clock advances 20 s per 5 s slept (4x) and the line must follow it.
-    """
-    mission = {"t": 0.0}
-    reported = []
-
-    def http(method, url, body=None, timeout=None):
-        mission["t"] += 20.0
-        second = int(mission["t"])
-        return {
-            "observed_at": f"2026-05-26T10:{second // 60:02d}:{second % 60:02d}Z",
-            "pointing_error_deg": 1.0,
-            "current_image_task": {
-                "name": "Guam",
-                "max_permitted_pointing_error_deg": 0.1,
-            },
-        }
-
-    clock = FakeClock()
-    conops_imaging.watch_slew(
-        http,
-        CAMERA_API,
-        lambda: {"image_name": "x"} if mission["t"] >= 60 else None,
-        opens_in_s=600.0,
-        opens_at="2026-05-26T10:10:00Z",
-        poll_seconds=5.0,
-        sleep=clock.sleep,
-        log=lambda message, **_: reported.append(message),
-        monotonic=clock.monotonic,
-    )
-
-    # 600 mission-seconds minus the 20 already elapsed: the mission clock, not 600 - 5.
-    assert "09m40s" in reported[0]
-    # Wall time spent is a fraction of the mission duration, so the phase must not have
-    # counted down in wall seconds -- that would still be reporting ~09m55s here.
-    assert "09m20s" in reported[1]
-
-
-def test_an_open_window_stops_counting_down_instead_of_going_negative():
-    """Past the predicted opening the exposure and the Sentinel-2 fetch are what remain."""
-    reported = []
-
-    def http(method, url, body=None, timeout=None):
-        return {
-            "observed_at": "2026-05-26T10:11:00Z",
-            "pointing_error_deg": 0.05,
-            "current_image_task": {
-                "name": "Guam",
-                "max_permitted_pointing_error_deg": 0.1,
-            },
-        }
-
-    clock = FakeClock()
-    delivered = {"n": 0}
-
-    def deliver():
-        delivered["n"] += 1
-        return {"image_name": "x"} if delivered["n"] > 2 else None
-
-    conops_imaging.watch_slew(
-        http,
-        CAMERA_API,
-        deliver,
-        opens_in_s=600.0,
-        opens_at="2026-05-26T10:10:00Z",
-        poll_seconds=5.0,
-        sleep=clock.sleep,
-        log=lambda message, **_: reported.append(message),
-        monotonic=clock.monotonic,
-    )
-
-    assert reported and all("window OPEN" in line for line in reported)
-    assert not any("-" in line.split("|")[0] for line in reported)
-
-
-def test_mission_remaining_declines_to_guess_without_a_clock():
-    """No `observed_at` (an older camera-service) falls back rather than crashing."""
-    assert conops_imaging._mission_remaining({}, "2026-05-26T10:10:00Z") is None
-    assert (
-        conops_imaging._mission_remaining({"observed_at": "2026-05-26T10:00:00Z"}, None)
-        is None
-    )
-    assert (
-        conops_imaging._mission_remaining(
-            {"observed_at": "not-a-time"}, "2026-05-26T10:10:00Z"
-        )
-        is None
-    )
-    assert (
-        conops_imaging._mission_remaining(
-            {"observed_at": "2026-05-26T10:00:00Z"}, "2026-05-26T10:10:00Z"
-        )
-        == 600.0
-    )
+# ---------------------------------------------------------------------------
+# Phase 5
+# ---------------------------------------------------------------------------
 
 
 def _matrix(series):
@@ -502,16 +736,19 @@ def _matrix(series):
     }
 
 
+CAMERA_POWER = "obc.subsystem.power.consumption.multiscape200.power_w"
+
 PASS_SERIES = {
-    "obc.subsystem.telemetry.dphicam.pointing_error_deg": [
+    "obc.satellite.pointing.final_target_error_deg": [
         [1000.0, "14.2"],
         [1005.0, "2.7"],
         [1010.0, "0.41"],
         [1070.0, "0.44"],
     ],
-    "obc.subsystem.telemetry.dphicam.captured_images_count": [
-        [1000.0, "7"],
-        [1010.0, "8"],
+    CAMERA_POWER: [[1000.0, "0.0"], [1010.0, "6.5"]],
+    "obc.subsystem.telemetry.multiscape200.ce_temperature_c": [
+        [1000.0, "21.0"],
+        [1010.0, "23.5"],
     ],
     "obc.satellite.attitude.cmd.euler.321.visible_bool": [[1000.0, "0"], [1010.0, "1"]],
     "obc.subsystem.telemetry.aocs.assembly_saturated": [[1000.0, "0"], [1010.0, "0"]],
@@ -526,7 +763,7 @@ PASS_SERIES = {
 def test_the_pass_is_queried_on_wall_clock_and_never_on_the_mission_clock():
     """VictoriaMetrics samples are stamped with the JetStream store instant: wall clock.
 
-    Every other wait in this driver is in mission seconds, which under simulator
+    camera-service's committed window is in mission seconds, which under simulator
     acceleration is a different axis entirely. A mission timestamp here returns an empty
     matrix rather than an error, so the query is silently wrong; this pins the bounds to
     exactly the wall stamps the driver took.
@@ -538,7 +775,7 @@ def test_the_pass_is_queried_on_wall_clock_and_never_on_the_mission_clock():
         return _matrix(PASS_SERIES)
 
     queried = conops_imaging.pass_telemetry(
-        http, TELEMETRY_API, start=1000.0, end=1070.0, log=lambda *_a, **_k: None
+        http, TELEMETRY_API, start=1000.0, end=1070.0, log=_quiet
     )
 
     assert queried is not None
@@ -573,7 +810,7 @@ def test_the_selector_doubles_its_backslashes_so_promql_can_parse_it():
         return _matrix(PASS_SERIES)
 
     conops_imaging.pass_telemetry(
-        http, TELEMETRY_API, start=1000.0, end=1070.0, log=lambda *_a, **_k: None
+        http, TELEMETRY_API, start=1000.0, end=1070.0, log=_quiet
     )
 
     query = urllib.parse.parse_qs(captured["url"].split("?", 1)[1])["query"][0]
@@ -581,7 +818,7 @@ def test_the_selector_doubles_its_backslashes_so_promql_can_parse_it():
     assert "obc\\.satellite\\.eps" not in query.replace("\\\\", "")
 
 
-def test_the_pass_record_reads_the_capture_off_the_spacecraft_not_off_the_camera():
+def test_the_pass_record_reads_the_capture_off_the_spacecraft():
     record = conops_imaging.summarise_pass(
         {
             "query": "telemetry_value{}",
@@ -596,9 +833,10 @@ def test_the_pass_record_reads_the_capture_off_the_spacecraft_not_off_the_camera
 
     assert headline["target_visible_during_pass"] is True
     assert headline["wheels_saturated_during_pass"] is False
-    assert headline["pointing_error_at_capture_deg"] == 0.41
-    assert headline["peak_pointing_error_deg"] == 14.2
+    assert "pointing_error_at_capture_deg" not in headline
     assert headline["battery_delta_percent"] == -1.5
+    assert headline["peak_camera_power_w"] == 6.5
+    assert headline["camera_temperature_at_capture_c"] == 23.5
     # Nearest the capture, not last in the window: 60 s later the spacecraft is over
     # somewhere else entirely.
     assert headline["sub_satellite_point_at_capture"] == [45.44, 12.31]
@@ -609,12 +847,10 @@ def test_the_pass_record_reads_the_capture_off_the_spacecraft_not_off_the_camera
 
 
 def test_a_window_the_relay_has_not_reached_yet_is_waited_for_not_reported_short():
-    """The window ends after the capture, so at capture time its tail does not exist yet.
+    """The window ends after delivery, so when the product lands its tail does not exist yet.
 
-    That tail is where the exposure is. On the cluster, querying 8 s after the frame landed
-    returned 7 of ~17 points, ending before the imager's `captured_images_count` stepped --
-    so `exposures_during_pass` read 0 for a capture that had demonstrably happened. Nothing
-    about that answer looks partial: it is a 200 with ten populated series.
+    Nothing about that answer looks partial: it is a 200 with populated series. On the
+    cluster, querying 8 s after a capture returned 7 of ~17 points.
     """
     forwarded = {"until": 1020.0}
 
@@ -623,10 +859,10 @@ def test_a_window_the_relay_has_not_reached_yet_is_waited_for_not_reported_short
         forwarded["until"] += 30.0
         return _matrix(
             {
-                "obc.subsystem.telemetry.dphicam.captured_images_count": [
+                CAMERA_POWER: [
                     # The step lands in the last few seconds of the window -- the part
-                    # that does not exist yet when the frame arrives.
-                    [timestamp, "10" if timestamp < 1065.0 else "11"]
+                    # that does not exist yet when the product arrives.
+                    [timestamp, "0.0" if timestamp < 1065.0 else "6.5"]
                     for timestamp in range(1000, int(forwarded["until"]) + 1, 5)
                 ]
             }
@@ -641,14 +877,13 @@ def test_a_window_the_relay_has_not_reached_yet_is_waited_for_not_reported_short
         step_seconds=5.0,
         sleep=clock.sleep,
         monotonic=clock.monotonic,
-        log=lambda *_a, **_k: None,
+        log=_quiet,
     )
     record = conops_imaging.summarise_pass(queried, at=1050.0)
 
-    # It waited rather than accepting the truncated answer, so the tail of the window --
-    # where the exposure is -- is in the record.
-    assert record["series"]["captured_images_count"]["last"] == 11
-    assert record["series"]["captured_images_count"]["samples"] > 10
+    # It waited rather than accepting the truncated answer, so the tail is in the record.
+    assert record["series"]["camera_power_w"]["last"] == 6.5
+    assert record["series"]["camera_power_w"]["samples"] > 10
 
 
 def test_the_wait_ends_one_step_short_because_the_last_point_can_never_be_the_end():
@@ -681,7 +916,7 @@ def test_the_wait_ends_one_step_short_because_the_last_point_can_never_be_the_en
         step_seconds=5.0,
         sleep=clock.sleep,
         monotonic=clock.monotonic,
-        log=lambda *_a, **_k: None,
+        log=_quiet,
     )
 
     assert queried is not None
@@ -710,7 +945,7 @@ def test_a_relay_that_never_catches_up_reports_the_pass_as_far_as_it_goes():
         deadline_seconds=60.0,
         sleep=clock.sleep,
         monotonic=clock.monotonic,
-        log=lambda *_a, **_k: None,
+        log=_quiet,
     )
 
     assert queried is not None
@@ -737,9 +972,8 @@ def test_a_tenant_without_telemetry_read_still_downlinks_its_capture():
         log=lambda m, **_k: logged.append(m),
     )
 
-    # `telemetry.read` is not a default Tenant capability, so this is the ordinary case on
-    # a Tenant provisioned for the earlier version of this example. The frame is already on
-    # disk by now: the pass record is commentary, exactly as the analysis step is.
+    # The product is already on disk by now: the pass record is commentary, exactly as the
+    # analysis step is.
     assert queried is None
     assert "telemetry.read" in " ".join(logged)
 
@@ -750,11 +984,7 @@ def test_an_unavailable_query_backend_is_not_a_failed_run():
 
     assert (
         conops_imaging.pass_telemetry(
-            unavailable,
-            TELEMETRY_API,
-            start=1000.0,
-            end=1070.0,
-            log=lambda *_a, **_k: None,
+            unavailable, TELEMETRY_API, start=1000.0, end=1070.0, log=_quiet
         )
         is None
     )
@@ -780,7 +1010,26 @@ def test_an_empty_matrix_is_missing_telemetry_and_not_a_pass_of_zeros():
             end=1070.0,
             sleep=clock.sleep,
             monotonic=clock.monotonic,
-            log=lambda *_a, **_k: None,
+            log=_quiet,
+        )
+        is None
+    )
+
+
+def test_series_without_samples_are_missing_telemetry_not_a_crash():
+    def hollow(method, url, body=None, timeout=None):
+        return _matrix({CAMERA_POWER: []})
+
+    clock = FakeClock()
+    assert (
+        conops_imaging.pass_telemetry(
+            hollow,
+            TELEMETRY_API,
+            start=1000.0,
+            end=1070.0,
+            sleep=clock.sleep,
+            monotonic=clock.monotonic,
+            log=_quiet,
         )
         is None
     )
@@ -793,7 +1042,6 @@ def test_a_long_wait_widens_the_step_rather_than_asking_for_every_point():
         captured["url"] = url
         return _matrix(PASS_SERIES)
 
-    # The worst first window observed across a simulated day was about 67 minutes.
     clock = FakeClock()
     conops_imaging.pass_telemetry(
         http,
@@ -804,7 +1052,7 @@ def test_a_long_wait_widens_the_step_rather_than_asking_for_every_point():
         max_points=720,
         sleep=clock.sleep,
         monotonic=clock.monotonic,
-        log=lambda *_a, **_k: None,
+        log=_quiet,
     )
 
     step = urllib.parse.parse_qs(captured["url"].split("?", 1)[1])["step"][0]
@@ -812,7 +1060,7 @@ def test_a_long_wait_widens_the_step_rather_than_asking_for_every_point():
 
 
 def test_a_non_finite_sample_is_dropped_rather_than_read_as_zero():
-    """camera-service omits a non-finite pointing error; the relay stores one as NaN.
+    """The relay stores a non-finite value as NaN.
 
     `float("NaN")` parses, so a naive minimum over the series returns NaN and a naive
     filter on parse failure keeps it. Either way "not tracking yet" is reported as a
@@ -826,7 +1074,7 @@ def test_a_non_finite_sample_is_dropped_rather_than_read_as_zero():
             "step": "5s",
             "result": _matrix(
                 {
-                    "obc.subsystem.telemetry.dphicam.pointing_error_deg": [
+                    "obc.satellite.pointing.final_target_error_deg": [
                         [1000.0, "NaN"],
                         [1005.0, "3.5"],
                         [1010.0, "0.9"],
@@ -847,9 +1095,15 @@ def test_a_non_finite_sample_is_dropped_rather_than_read_as_zero():
     }
 
 
+# ---------------------------------------------------------------------------
+# Drift guards
+# ---------------------------------------------------------------------------
+
+
 def test_public_example_uses_current_gateway_routes():
     assert conops_imaging.CAMERA_API == f"{conops_imaging.GATEWAY}/camera/api/v1"
     assert conops_imaging.TELEMETRY_API == f"{conops_imaging.GATEWAY}/telemetry/api/v1"
+    assert conops_imaging.ORBIT_API == f"{conops_imaging.GATEWAY}/orbit/api/v1"
     assert conops_imaging.DOWNLINK_API == f"{conops_imaging.GATEWAY}/downlink/api/v1"
     assert (
         conops_imaging.VLLM_URL == f"{conops_imaging.GATEWAY}/vllm/v1/chat/completions"
@@ -865,8 +1119,10 @@ def test_public_manifest_matches_driver_and_build():
 
     assert component["mode"] == "job"
     assert component["gpuRequest"] == 1
-    assert component["ports"] == [{"name": "http", "port": 8080}]
-    assert environment["CAPTURE_CALLBACK_URL"].endswith(":8080/webhook/image")
+    # Nothing calls into the Job any more: it polls camera-service instead.
+    assert "ports" not in component
+    assert "CAPTURE_CALLBACK_URL" not in environment
+    assert "DOWNLINK_CALLBACK_URL" in environment
     assert component["image"].endswith(
         f"/{build['image']['repository']}:{build['image']['tag']}"
     )

@@ -14,6 +14,8 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
@@ -31,6 +33,7 @@ from rich.tree import Tree
 
 from omnicloud_cli import exec_session
 from omnicloud_cli.billing_manager import BillingManagerClient
+from omnicloud_cli.control_display import render_control
 from omnicloud_cli.customer_controller import CustomerControllerClient
 from omnicloud_cli.keycloak_auth import KeycloakAuthenticator
 
@@ -51,10 +54,13 @@ _PLATFORM_SETUP_GUIDANCE = (
 _COMPONENT_COLORS = ("cyan", "magenta", "green", "yellow", "blue", "red")
 _COMMANDS = (
     "ai",
+    "a",
     "billing",
+    "bl",
     "storage",
     "s",
     "workload",
+    "w",
     "wl",
     "run",
     "r",
@@ -63,9 +69,95 @@ _COMMANDS = (
     "image",
     "i",
     "clear",
+    "c",
     "help",
+    "h",
     "quit",
+    "q",
 )
+_BILLING_DECIMAL_FIELDS = frozenset(
+    {
+        "capacityLimit",
+        "cpuCores",
+        "elapsedHours",
+        "memoryGib",
+        "effectiveLimit",
+        "includedQuantity",
+        "includedUsedQuantity",
+        "initialIncludedQuantity",
+        "observedQuantity",
+        "overageQuantity",
+        "overageLimitQuantity",
+        "initialOverageLimitQuantity",
+        "remainingOverageQuantity",
+        "provisionedGib",
+        "prorationFactor",
+        "quantity",
+        "quantityDelta",
+        "remaining",
+        "remainingIncludedQuantity",
+        "remainingSeconds",
+        "totalSeconds",
+    }
+)
+_BILLING_USAGE_COLUMNS = (
+    "meter",
+    "resourceClass",
+    "unit",
+    "includedQuantity",
+    "observedQuantity",
+    "remainingIncludedQuantity",
+)
+_BILLING_OVERAGE_COLUMNS = (
+    "meter",
+    "resourceClass",
+    "unit",
+    "overageQuantity",
+    "overageLimitQuantity",
+    "remainingOverageQuantity",
+)
+_BILLING_USAGE_LABELS = {
+    "includedQuantity": "Included",
+    "observedQuantity": "Observed",
+    "remainingIncludedQuantity": "Remaining Included",
+}
+_BILLING_OVERAGE_LABELS = {
+    "overageQuantity": "Overage",
+    "overageLimitQuantity": "Allowance",
+    "remainingOverageQuantity": "Remaining Overage",
+}
+_BILLING_RESERVATION_PHASES = ("active", "released", "release_missing")
+_BILLING_COMPUTE_RESERVATION_COLUMNS = (
+    "reservationId",
+    "sourceKind",
+    "sourceId",
+    "component",
+    "status",
+    "cpuCores",
+    "memoryGib",
+    "gpuAccesses",
+    "roundedDurationMinutes",
+    "uncertain",
+    "lastConfirmedAt",
+    "estimatedThroughAt",
+)
+_BILLING_STORAGE_RESERVATION_COLUMNS = (
+    "reservationId",
+    "volumeName",
+    "status",
+    "provisionedGib",
+    "elapsedHours",
+    "observedQuantity",
+    "provisionedAt",
+    "lastObservedAt",
+    "releasedAt",
+)
+_BILLING_COMPUTE_RESERVATION_LABELS = {
+    "roundedDurationMinutes": "Duration\n(min)",
+    "gpuAccesses": "GPU\nAccesses",
+    "cpuCores": "CPU\nCores",
+    "memoryGib": "Memory\nGiB",
+}
 _RUN_PHASES = (
     "Pending",
     "Running",
@@ -101,6 +193,7 @@ _RESOURCES = frozenset(
     {
         "ai",
         "billing",
+        "bl",
         "storage",
         "s",
         "workload",
@@ -245,12 +338,18 @@ def _positive_float(value: str) -> float:
 
 
 def _interactive_help_arguments(words: list[str]) -> list[str] | None:
-    if words[:1] == ["billing"]:
+    if _canonical_help_arguments(_canonical_words(words)):
+        return [*words[:-1], "--help"] if words[-1] == "help" else [*words, "--help"]
+    return None
+
+
+def _canonical_help_arguments(words: list[str]) -> list[str] | None:
+    if words[:1] in (["billing"], ["bl"]):
         if 2 <= len(words) <= 4 and words[-1] == "help":
             return [*words[:-1], "--help"]
-        if len(words) == 2 and words[1] in {"control", "plan", "usage", "statement"}:
+        if len(words) == 2 and words[1] in {"control", "statement"}:
             return [*words, "--help"]
-        if words == ["billing", "statement", "get"]:
+        if len(words) == 3 and words[1:] == ["statement", "get"]:
             return [*words, "--help"]
     if len(words) == 1 and words[0] in _RESOURCES:
         return [words[0], "--help"]
@@ -350,6 +449,62 @@ def _cached_resource_id_completer(
     )
 
 
+def _alias_parser(
+    parsers: argparse._SubParsersAction,
+    name: str,
+    *,
+    aliases: list[str] | None = None,
+    help: str,
+) -> argparse.ArgumentParser:
+    shorthand = {"billing": "bl", "workload": "w", "logs": "lo", "cancel": "ca"}.get(
+        name, name[0]
+    )
+    aliases = list(dict.fromkeys([*(aliases or []), shorthand]))
+    parser = parsers.add_parser(name, aliases=aliases, help=help)
+    parser.set_defaults(**{parsers.dest: name})
+    return parser
+
+
+def _subcommands(parser: argparse.ArgumentParser) -> argparse._SubParsersAction | None:
+    return next(
+        (
+            action
+            for action in parser._actions
+            if isinstance(action, argparse._SubParsersAction)
+        ),
+        None,
+    )
+
+
+def _canonical_words(words: list[str]) -> list[str]:
+    parser = _command_parser()
+    canonical = list(words)
+    for index, word in enumerate(words):
+        actions = _subcommands(parser)
+        if actions is None or word not in actions.choices:
+            break
+        parser = actions.choices[word]
+        canonical[index] = next(
+            name for name, choice in actions.choices.items() if choice is parser
+        )
+    return canonical
+
+
+def _command_completions(line: str, text: str) -> list[str] | None:
+    words = line.split()
+    completed = words if line.endswith(" ") else words[:-1]
+    parser = _command_parser()
+    for word in completed:
+        actions = _subcommands(parser)
+        if actions is None or word not in actions.choices:
+            return None
+        parser = actions.choices[word]
+    actions = _subcommands(parser)
+    if actions is None:
+        return None
+    return [name for name in actions.choices if name.startswith(text)]
+
+
 def _add_command_parsers(
     parser: argparse.ArgumentParser, *, required: bool
 ) -> argparse._SubParsersAction:
@@ -359,10 +514,10 @@ def _add_command_parsers(
         title="commands",
         metavar="COMMAND",
     )
-    ai = commands.add_parser("ai", help="Interact with the platform AI service")
+    ai = _alias_parser(commands, "ai", help="Interact with the platform AI service")
     ai_commands = ai.add_subparsers(dest="ai_command", required=True, metavar="ACTION")
-    ai_commands.add_parser("models", help="List available AI models")
-    chat = ai_commands.add_parser("chat", help="Send a chat completion request")
+    _alias_parser(ai_commands, "models", help="List available AI models")
+    chat = _alias_parser(ai_commands, "chat", help="Send a chat completion request")
     chat.add_argument("prompt", help="User prompt")
     chat.add_argument("--model", default="qwen2.5-0.5b-instruct", help="Model ID")
     chat.add_argument("--system", help="Optional system prompt")
@@ -370,8 +525,8 @@ def _add_command_parsers(
         "--temperature", type=float, default=0.0, help="Sampling temperature"
     )
     chat.add_argument("--max-tokens", type=_bounded_int(1, 4096), default=128)
-    storage = commands.add_parser(
-        "storage", aliases=["s"], help="Manage tenant storage"
+    storage = _alias_parser(
+        commands, "storage", aliases=["s"], help="Manage tenant storage"
     )
     storage.set_defaults(command="storage")
     storage_commands = storage.add_subparsers(
@@ -386,8 +541,8 @@ def _add_command_parsers(
     )
     storage_get = storage_commands.add_parser("get", help="Inspect a Storage Volume")
     storage_get.add_argument("name", metavar="NAME", help="Storage Volume name")
-    storage_list = storage_commands.add_parser(
-        "list", help="List tenant Storage Volumes in all lifecycle phases"
+    storage_list = _alias_parser(
+        storage_commands, "list", help="List tenant Storage Volumes in all lifecycle phases"
     )
     storage_list.add_argument(
         "--limit",
@@ -410,7 +565,9 @@ def _add_command_parsers(
         action="store_true",
         help="Skip permanent-deletion confirmation; required for automation",
     )
-    files = storage_commands.add_parser("files", help="List files in tenant storage")
+    files = _alias_parser(
+        storage_commands, "files", help="List files in tenant storage"
+    )
     files.add_argument("pvc_name", metavar="PVC", help="Storage volume to inspect")
     files.add_argument(
         "path", nargs="?", metavar="PATH", help="Optional path within the volume"
@@ -436,8 +593,8 @@ def _add_command_parsers(
         help="Traverse directories depth-first",
     )
     files.set_defaults(breadth_first=True)
-    uplink = storage_commands.add_parser(
-        "uplink", help="Upload a file to tenant storage"
+    uplink = _alias_parser(
+        storage_commands, "uplink", help="Upload a file to tenant storage"
     )
     uplink.add_argument("pvc_name", metavar="PVC", help="Destination PVC name")
     local_path = uplink.add_argument(
@@ -447,8 +604,10 @@ def _add_command_parsers(
     uplink.add_argument(
         "remote_path", metavar="REMOTE-PATH", help="Destination path in the PVC"
     )
-    downlink = storage_commands.add_parser(
-        "downlink", help="Download a file or directory from tenant storage"
+    downlink = _alias_parser(
+        storage_commands,
+        "downlink",
+        help="Download a file or directory from tenant storage",
     )
     downlink.add_argument("pvc_name", metavar="PVC", help="Source PVC name")
     downlink.add_argument(
@@ -461,19 +620,21 @@ def _add_command_parsers(
     leaf_parsers = list(ai_commands.choices.values()) + list(
         storage_commands.choices.values()
     )
-    workload = commands.add_parser("workload", aliases=["wl"], help="Manage Workloads")
+    workload = _alias_parser(
+        commands, "workload", aliases=["wl"], help="Manage Workloads"
+    )
     workload_actions = workload.add_subparsers(
         dest="workload_action", required=True, metavar="ACTION"
     )
-    definition_list = workload_actions.add_parser("list", help="List Workloads")
+    definition_list = _alias_parser(workload_actions, "list", help="List Workloads")
     definition_list.set_defaults(command="list")
-    definition_get = workload_actions.add_parser("get", help="Inspect one Workload")
+    definition_get = _alias_parser(workload_actions, "get", help="Inspect one Workload")
     definition_get.set_defaults(command="get")
     definition_get.add_argument(
         "definition_name", metavar="WORKLOAD-NAME", help="Workload to inspect"
     )
-    definition_create = workload_actions.add_parser(
-        "create", help="Create a Workload and accept its first Run"
+    definition_create = _alias_parser(
+        workload_actions, "create", help="Create a Workload and accept its first Run"
     )
     definition_create.set_defaults(command="create")
     definition_create.add_argument(
@@ -488,8 +649,8 @@ def _add_command_parsers(
     definition_create.add_argument(
         "--idempotency-key", metavar="KEY", help="Retry key; generated when omitted"
     )
-    definition_update = workload_actions.add_parser(
-        "update", help="Replace a Workload specification"
+    definition_update = _alias_parser(
+        workload_actions, "update", help="Replace a Workload specification"
     )
     definition_update.set_defaults(command="update")
     definition_update.add_argument(
@@ -501,8 +662,8 @@ def _add_command_parsers(
         metavar="WORKLOAD-YAML",
         help="YAML file containing a top-level spec",
     )
-    definition_start = workload_actions.add_parser(
-        "start", help="Accept a Workload Run"
+    definition_start = _alias_parser(
+        workload_actions, "start", help="Accept a Workload Run"
     )
     definition_start.set_defaults(command="start")
     definition_start.add_argument(
@@ -512,9 +673,9 @@ def _add_command_parsers(
         "--idempotency-key", metavar="KEY", help="Retry key; generated when omitted"
     )
 
-    run = commands.add_parser("run", aliases=["r"], help="Manage Workload Runs")
+    run = _alias_parser(commands, "run", aliases=["r"], help="Manage Workload Runs")
     run_actions = run.add_subparsers(dest="run_action", required=True, metavar="ACTION")
-    run_list = run_actions.add_parser("list", help="List active Workload Runs")
+    run_list = _alias_parser(run_actions, "list", help="List active Workload Runs")
     run_list.set_defaults(command="runs")
     run_list.add_argument(
         "--limit",
@@ -532,8 +693,8 @@ def _add_command_parsers(
         metavar="PHASE",
         help="Filter by phase; repeat to include multiple phases",
     )
-    run_history = run_actions.add_parser(
-        "history", help="List retained terminal Workload Runs"
+    run_history = _alias_parser(
+        run_actions, "history", help="List retained terminal Workload Runs"
     )
     run_history.set_defaults(command="history")
     run_history.add_argument(
@@ -552,7 +713,9 @@ def _add_command_parsers(
         metavar="PHASE",
         help="Filter by phase; repeat to include multiple phases",
     )
-    run_create = run_actions.add_parser("create", help="Accept an ad hoc Workload Run")
+    run_create = _alias_parser(
+        run_actions, "create", help="Accept an ad hoc Workload Run"
+    )
     run_create.set_defaults(command="run")
     _add_yaml_argument(
         run_create,
@@ -563,11 +726,13 @@ def _add_command_parsers(
     run_create.add_argument(
         "--idempotency-key", metavar="KEY", help="Retry key; generated when omitted"
     )
-    run_get = run_actions.add_parser("get", help="Inspect a Workload Run")
+    run_get = _alias_parser(run_actions, "get", help="Inspect a Workload Run")
     run_get.set_defaults(command="inspect")
     run_id = run_get.add_argument("run_id", metavar="RUN-ID", help="Run to inspect")
     run_id.completer = _cached_id_completer("run")
-    run_logs = run_actions.add_parser("logs", help="Read retained Workload Run logs")
+    run_logs = _alias_parser(
+        run_actions, "logs", help="Read retained Workload Run logs"
+    )
     run_logs.set_defaults(command="logs")
     run_id = run_logs.add_argument(
         "run_id", metavar="RUN-ID", help="Run whose logs to read"
@@ -585,8 +750,10 @@ def _add_command_parsers(
     run_logs.add_argument(
         "--cursor", metavar="CURSOR", help="Opaque cursor from the previous page"
     )
-    run_exec = run_actions.add_parser(
-        "exec", help="Open an interactive terminal in a Workload Run component"
+    run_exec = _alias_parser(
+        run_actions,
+        "exec",
+        help="Open an interactive terminal in a Workload Run component",
     )
     run_exec.set_defaults(command="exec")
     run_id = run_exec.add_argument(
@@ -604,13 +771,15 @@ def _add_command_parsers(
         metavar="COMMAND",
         help="Command to run after --, for example: -- /bin/bash (default: /bin/sh)",
     )
-    run_cancel = run_actions.add_parser(
-        "cancel", help="Request Workload Run cancellation"
+    run_cancel = _alias_parser(
+        run_actions, "cancel", help="Request Workload Run cancellation"
     )
     run_cancel.set_defaults(command="cancel")
     run_id = run_cancel.add_argument("run_id", metavar="RUN-ID", help="Run to cancel")
     run_id.completer = _cached_id_completer("run")
-    run_wait = run_actions.add_parser("wait", help="Wait for a Workload Run to finish")
+    run_wait = _alias_parser(
+        run_actions, "wait", help="Wait for a Workload Run to finish"
+    )
     run_wait.set_defaults(command="wait", resource="run")
     run_id = run_wait.add_argument(
         "resource_id", metavar="RUN-ID", help="Run ID to observe"
@@ -631,12 +800,12 @@ def _add_command_parsers(
         help="Delay between checks (default: 5)",
     )
 
-    build = commands.add_parser("build", aliases=["b"], help="Manage Image Builds")
+    build = _alias_parser(commands, "build", aliases=["b"], help="Manage Image Builds")
     build_actions = build.add_subparsers(
         dest="build_action", required=True, metavar="ACTION"
     )
-    build_create = build_actions.add_parser(
-        "create", help="Accept a one-shot Image Build"
+    build_create = _alias_parser(
+        build_actions, "create", help="Accept a one-shot Image Build"
     )
     build_create.set_defaults(command="build")
     _add_yaml_argument(
@@ -648,7 +817,7 @@ def _add_command_parsers(
     build_create.add_argument(
         "--idempotency-key", metavar="KEY", help="Retry key; generated when omitted"
     )
-    build_list = build_actions.add_parser("list", help="List active Image Builds")
+    build_list = _alias_parser(build_actions, "list", help="List active Image Builds")
     build_list.set_defaults(command="builds")
     build_list.add_argument(
         "--limit",
@@ -666,8 +835,8 @@ def _add_command_parsers(
         metavar="PHASE",
         help="Filter by phase; repeat to include multiple phases",
     )
-    build_history = build_actions.add_parser(
-        "history", help="List retained terminal Image Builds"
+    build_history = _alias_parser(
+        build_actions, "history", help="List retained terminal Image Builds"
     )
     build_history.set_defaults(command="build-history")
     build_history.add_argument(
@@ -686,13 +855,15 @@ def _add_command_parsers(
         metavar="PHASE",
         help="Filter by phase; repeat to include multiple phases",
     )
-    build_get = build_actions.add_parser("get", help="Inspect an Image Build")
+    build_get = _alias_parser(build_actions, "get", help="Inspect an Image Build")
     build_get.set_defaults(command="inspect-build")
     build_id = build_get.add_argument(
         "build_id", metavar="BUILD-ID", help="Build to inspect"
     )
     build_id.completer = _cached_id_completer("build")
-    build_logs = build_actions.add_parser("logs", help="Read retained Image Build logs")
+    build_logs = _alias_parser(
+        build_actions, "logs", help="Read retained Image Build logs"
+    )
     build_logs.set_defaults(command="build-logs")
     build_id = build_logs.add_argument(
         "build_id", metavar="BUILD-ID", help="Build whose logs to read"
@@ -707,16 +878,16 @@ def _add_command_parsers(
     build_logs.add_argument(
         "--cursor", metavar="CURSOR", help="Opaque cursor from the previous page"
     )
-    build_cancel = build_actions.add_parser(
-        "cancel", help="Request Image Build cancellation"
+    build_cancel = _alias_parser(
+        build_actions, "cancel", help="Request Image Build cancellation"
     )
     build_cancel.set_defaults(command="cancel-build")
     build_id = build_cancel.add_argument(
         "build_id", metavar="BUILD-ID", help="Build to cancel"
     )
     build_id.completer = _cached_id_completer("build")
-    build_wait = build_actions.add_parser(
-        "wait", help="Wait for an Image Build to finish"
+    build_wait = _alias_parser(
+        build_actions, "wait", help="Wait for an Image Build to finish"
     )
     build_wait.set_defaults(command="wait", resource="build")
     build_id = build_wait.add_argument(
@@ -738,14 +909,14 @@ def _add_command_parsers(
         help="Delay between checks (default: 5)",
     )
 
-    image = commands.add_parser(
-        "image", aliases=["i"], help="Discover tagged Tenant registry images"
+    image = _alias_parser(
+        commands, "image", aliases=["i"], help="Discover tagged Tenant registry images"
     )
     image_actions = image.add_subparsers(
         dest="image_action", required=True, metavar="ACTION"
     )
-    image_list = image_actions.add_parser(
-        "list", help="List tagged images in the Tenant registry"
+    image_list = _alias_parser(
+        image_actions, "list", help="List tagged images in the Tenant registry"
     )
     image_list.set_defaults(command="images")
     image_list.add_argument(
@@ -759,33 +930,92 @@ def _add_command_parsers(
         metavar="1..100",
         help="Number of images to return (default: 25)",
     )
-    billing = commands.add_parser("billing", help="Read Billing Manager information")
+    billing = _alias_parser(
+        commands, "billing", aliases=["bl"], help="Read Billing Manager information"
+    )
+    billing.set_defaults(command="billing")
     billing_actions = billing.add_subparsers(
         dest="billing_resource", required=True, metavar="RESOURCE"
     )
-    billing_leaves = []
-    for resource, action, help_text in (
-        ("control", "get", "Read estimated Usage Control Status"),
-        ("plan", "get", "Read the enrolled Billing Plan"),
-        ("usage", "current", "Read current estimated usage"),
-    ):
-        resource_parser = billing_actions.add_parser(resource, help=help_text)
-        action_parser = resource_parser.add_subparsers(
-            dest="billing_action", required=True, metavar="ACTION"
-        )
-        billing_leaves.append(action_parser.add_parser(action, help=help_text))
-    statements = billing_actions.add_parser("statement", help="Read Usage Statements")
+    control = _alias_parser(
+        billing_actions, "control", help="Read estimated Usage Control Status"
+    )
+    control_actions = control.add_subparsers(
+        dest="billing_action", required=True, metavar="ACTION"
+    )
+    control_get = _alias_parser(
+        control_actions, "get", help="Read estimated Usage Control Status"
+    )
+    plan = _alias_parser(billing_actions, "plan", help="Read the enrolled Billing Plan")
+    plan.set_defaults(billing_action=None)
+    usage = _alias_parser(billing_actions, "usage", help="Read current estimated usage")
+    usage.set_defaults(billing_action=None)
+    usage.add_argument(
+        "--compute", action="store_true", help="Show compute reservations"
+    )
+    usage.add_argument(
+        "--storage", action="store_true", help="Show storage reservations"
+    )
+    usage.add_argument(
+        "--enrollment",
+        action="store_true",
+        help="Show the current Tenant enrollment before usage",
+    )
+    usage.add_argument(
+        "--phase",
+        action="append",
+        choices=_BILLING_RESERVATION_PHASES,
+        metavar="PHASE",
+        help="Filter displayed reservations by phase; repeat to include several",
+    )
+    billing_leaves = [control_get, plan, usage]
+    statements = _alias_parser(
+        billing_actions, "statement", help="Read Usage Statements"
+    )
     statement_actions = statements.add_subparsers(
         dest="billing_action", required=True, metavar="ACTION"
     )
-    statement_list = statement_actions.add_parser("list", help="List Usage Statements")
+    statement_list = _alias_parser(
+        statement_actions, "list", help="List Usage Statements"
+    )
     statement_list.add_argument(
         "--limit", type=_bounded_int(1, 100), metavar="1..100", help="Page size"
     )
     statement_list.add_argument("--cursor", metavar="CURSOR", help="Next page cursor")
-    statement_get = statement_actions.add_parser("get", help="Read a Usage Statement")
+    statement_get = _alias_parser(
+        statement_actions, "get", help="Read a Usage Statement"
+    )
     statement_get.add_argument("statement_id", metavar="STATEMENT-ID")
-    billing_leaves.extend((statement_list, statement_get))
+    statement_current = _alias_parser(
+        statement_actions, "current", help="Read the current estimated Usage Statement"
+    )
+    statement_history = _alias_parser(
+        statement_actions,
+        "history",
+        help="Page through supporting Rating Revision history",
+    )
+    statement_history.add_argument(
+        "--statement-id", metavar="STATEMENT-ID", help="Immutable revision to inspect"
+    )
+    statement_history.add_argument(
+        "--limit",
+        type=_bounded_int(1, 100),
+        metavar="1..100",
+        help="Page size (default: 25)",
+    )
+    statement_history.add_argument(
+        "--cursor", metavar="CURSOR", help="Next page cursor"
+    )
+    billing_leaves.extend(
+        (statement_list, statement_get, statement_current, statement_history)
+    )
+    for billing_leaf in billing_leaves:
+        billing_leaf.add_argument(
+            "-v",
+            "--verbose",
+            action="store_true",
+            help="Show billing metadata and details; usage also shows all reservations",
+        )
     leaf_parsers.extend(
         [
             *workload_actions.choices.values(),
@@ -795,7 +1025,7 @@ def _add_command_parsers(
             *billing_leaves,
         ]
     )
-    for command_parser in leaf_parsers:
+    for command_parser in dict.fromkeys(leaf_parsers):
         command_parser.add_argument(
             "--json",
             action="store_true",
@@ -964,10 +1194,19 @@ async def _execute(
         if args.billing_resource == "plan":
             return await billing_client.get_plan()
         if args.billing_resource == "usage":
-            return await billing_client.get_current_usage()
+            usage = await billing_client.get_current_usage()
+            if not args.enrollment:
+                return usage
+            return {"usage": usage, "enrollment": await billing_client.get_plan()}
+        if args.billing_action == "current":
+            return await billing_client.get_current_statement()
         if args.billing_action == "list":
             return await billing_client.list_statements(
                 limit=args.limit, cursor=args.cursor
+            )
+        if args.billing_action == "history":
+            return await billing_client.list_rating_revisions(
+                statement_id=args.statement_id, limit=args.limit, cursor=args.cursor
             )
         return await billing_client.get_statement(args.statement_id)
     if args.command == "ai":
@@ -1137,58 +1376,30 @@ def _completion_candidates(
     known_run_ids: set[str],
     known_build_ids: set[str] | None = None,
 ) -> list[str]:
-    words = line.split()
-    if not words or (len(words) == 1 and not line.endswith(" ")):
-        return [command for command in _COMMANDS if command.startswith(text)]
-    actions = {
-        "ai": ("models", "chat"),
-        "billing": ("control", "plan", "usage", "statement"),
-        "workload": ("list", "get", "create", "update", "start"),
-        "wl": ("list", "get", "create", "update", "start"),
-        "run": ("list", "history", "create", "get", "logs", "exec", "cancel", "wait"),
-        "r": ("list", "history", "create", "get", "logs", "exec", "cancel", "wait"),
-        "build": ("list", "history", "create", "get", "logs", "cancel", "wait"),
-        "b": ("list", "history", "create", "get", "logs", "cancel", "wait"),
-        "image": ("list",),
-        "i": ("list",),
-        "storage": (
-            "create",
-            "get",
-            "list",
-            "summary",
-            "delete",
-            "files",
-            "uplink",
-            "downlink",
-        ),
-        "s": (
-            "create",
-            "get",
-            "list",
-            "summary",
-            "delete",
-            "files",
-            "uplink",
-            "downlink",
-        ),
-    }
-    if words[0] in actions and (
-        len(words) == 1 or (len(words) == 2 and not line.endswith(" "))
-    ):
-        return [action for action in actions[words[0]] if action.startswith(text)]
+    if not line.strip() or (len(line.split()) == 1 and not line.endswith(" ")):
+        candidates = [command for command in _COMMANDS if command.startswith(text)]
+        return candidates
+    if commands := _command_completions(line, text):
+        return commands
+    words = _canonical_words(line.split())
     if words[0] == "billing" and len(words) >= 2:
-        billing_actions = {
-            "control": ("get",),
-            "plan": ("get",),
-            "usage": ("current",),
-            "statement": ("list", "get"),
-        }
-        if len(words) == 2 or (len(words) == 3 and not line.endswith(" ")):
-            return [
-                action
-                for action in billing_actions.get(words[1], ())
-                if action.startswith(text)
-            ]
+        if words[1] == "usage":
+            if words[-1] == "--phase" and line.endswith(" "):
+                return list(_BILLING_RESERVATION_PHASES)
+            if len(words) >= 4 and words[-2] == "--phase":
+                return [
+                    phase
+                    for phase in _BILLING_RESERVATION_PHASES
+                    if phase.startswith(text)
+                ]
+            options = (
+                "--verbose",
+                "--compute",
+                "--storage",
+                "--enrollment",
+                "--phase",
+            )
+            return [option for option in options if option.startswith(text)]
     if (
         words[0] == "run"
         and len(words) >= 2
@@ -1256,36 +1467,385 @@ def _remember_build_ids(
     _cache_ids(tenant, "build", observed_ids)
 
 
+def _billing_label(value: str) -> str:
+    words: list[str] = []
+    start = 0
+    for index, character in enumerate(value):
+        if index > start and character.isupper():
+            words.append(value[start:index])
+            start = index
+    words.append(value[start:])
+    return " ".join(word.capitalize() for word in words)
+
+
+def _billing_value(value: object, *, field: str | None = None) -> str:
+    if value is None:
+        return "—"
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if field == "reservationId":
+        return str(value)[:12]
+    if field and field.endswith(("At", "Until")) and isinstance(value, str):
+        try:
+            return (
+                datetime.fromisoformat(value)
+                .isoformat(sep=" ", timespec="minutes")
+                .replace("+00:00", "Z")
+            )
+        except ValueError:
+            return value
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    if field in _BILLING_DECIMAL_FIELDS:
+        try:
+            return f"{Decimal(str(value)):.2f}"
+        except (InvalidOperation, ValueError):
+            pass
+    return str(value)
+
+
+def _billing_mapping_table(title: str, values: dict[str, object]) -> Table:
+    table = Table("Field", "Value", title=title)
+    for key, value in values.items():
+        table.add_row(_billing_label(key), _billing_value(value, field=key))
+    return table
+
+
+def _billing_records_table(
+    title: str,
+    records: list[dict[str, object]],
+    columns: list[str] | tuple[str, ...],
+    *,
+    labels: dict[str, str] | None = None,
+) -> Table:
+    labels = labels or {}
+    table = Table(
+        *(labels.get(key, _billing_label(key)) for key in columns), title=title
+    )
+    for record in records:
+        table.add_row(
+            *(
+                "Unlimited"
+                if key
+                in {
+                    "overageLimitQuantity",
+                    "remainingOverageQuantity",
+                    "initialOverageLimitQuantity",
+                }
+                and record.get("overageEnabled")
+                and key in record
+                and record[key] is None
+                else _billing_value(record.get(key), field=key)
+                for key in columns
+            )
+        )
+    return table
+
+
+def _billing_concurrent_limit(record: dict[str, object]) -> dict[str, object]:
+    units = {"cpu": "cores", "memory": "GiB", "gpu": "GPU accesses", "storage": "GiB"}
+    meter = str(record.get("meter"))
+    if meter not in units or not {
+        "capacityLimit",
+        "concurrentAccessLimit",
+    }.intersection(record):
+        return record
+    limit = record.get("concurrentAccessLimit") or record.get("capacityLimit")
+    display = {
+        key: value
+        for key, value in record.items()
+        if key not in {"capacityLimit", "concurrentAccessLimit"}
+    }
+    display["concurrentLimit"] = (
+        None if limit is None else f"{Decimal(str(limit)).normalize():f} {units[meter]}"
+    )
+    return display
+
+
+def _billing_list_table(title: str, values: list[object]) -> Table:
+    records = [
+        _billing_concurrent_limit(value) for value in values if isinstance(value, dict)
+    ]
+    if len(records) == len(values) and records:
+        columns = list(dict.fromkeys(key for record in records for key in record))
+        return _billing_records_table(title, records, columns)
+
+    table = Table("Value", title=title)
+    if not values:
+        table.add_row("(empty)")
+    else:
+        for value in values:
+            table.add_row(_billing_value(value))
+    return table
+
+
+def _billing_compute_reservations(values: list[object]) -> Table:
+    records: list[dict[str, object]] = []
+    for value in values:
+        if not isinstance(value, dict):
+            continue
+        allocations = value.get("allocations")
+        flattened = dict(value)
+        if isinstance(allocations, dict):
+            flattened.update(allocations)
+        records.append(flattened)
+    return _billing_records_table(
+        "Compute Reservations",
+        records,
+        _BILLING_COMPUTE_RESERVATION_COLUMNS,
+        labels=_BILLING_COMPUTE_RESERVATION_LABELS,
+    )
+
+
+def _render_compute_reservations(values: list[object]) -> None:
+    console.print(_billing_compute_reservations(values))
+    for reservation in values:
+        if not isinstance(reservation, dict):
+            continue
+        corrections = reservation.get("corrections")
+        if not isinstance(corrections, list):
+            continue
+        for correction in corrections:
+            if isinstance(correction, dict):
+                console.print(
+                    _billing_mapping_table(
+                        "Compute Reservation Correction",
+                        {
+                            "reservationId": reservation.get("reservationId"),
+                            **correction,
+                        },
+                    )
+                )
+
+
+def _billing_storage_reservations(values: list[object]) -> Table:
+    records = [value for value in values if isinstance(value, dict)]
+    return _billing_records_table(
+        "Storage Reservations", records, _BILLING_STORAGE_RESERVATION_COLUMNS
+    )
+
+
+def _billing_usage_tables(meters: object) -> tuple[Table, Table]:
+    values = meters if isinstance(meters, list) else []
+    records = [value for value in values if isinstance(value, dict)]
+    return (
+        _billing_records_table(
+            "Monthly Usage",
+            records,
+            _BILLING_USAGE_COLUMNS,
+            labels=_BILLING_USAGE_LABELS,
+        ),
+        _billing_records_table(
+            "Resource Overage",
+            records,
+            _BILLING_OVERAGE_COLUMNS,
+            labels=_BILLING_OVERAGE_LABELS,
+        ),
+    )
+
+
+def _filter_billing_reservations(
+    values: object, phases: list[str] | None
+) -> list[object]:
+    records = values if isinstance(values, list) else []
+    if not phases:
+        return records
+    selected = set(phases)
+    return [
+        record
+        for record in records
+        if isinstance(record, dict) and record.get("status") in selected
+    ]
+
+
+def _render_billing_usage(result: object, args: argparse.Namespace) -> None:
+    usage = result
+    if args.storage:
+        if args.enrollment and isinstance(result, dict):
+            usage = result.get("usage")
+        console.print(
+            _billing_storage_reservations(
+                _filter_billing_reservations(
+                    usage.get("storageReservations")
+                    if isinstance(usage, dict)
+                    else None,
+                    args.phase,
+                )
+            )
+        )
+        return
+    if args.enrollment and isinstance(result, dict):
+        enrollment = result.get("enrollment")
+        usage = result.get("usage")
+        _render_billing_tables(
+            enrollment, title="Tenant Enrollment", verbose=args.verbose
+        )
+
+    console.print("[bold]Billing Manager · Current Usage[/bold]")
+    if not isinstance(usage, dict):
+        if args.verbose:
+            console.print(_billing_mapping_table("Details", {"value": usage}))
+        else:
+            console.print(_billing_value(usage))
+        return
+
+    if args.verbose:
+        scalar_values = {
+            key: value
+            for key, value in usage.items()
+            if not isinstance(value, (dict, list))
+        }
+        if scalar_values:
+            console.print(_billing_mapping_table("Details", scalar_values))
+        for key, value in usage.items():
+            if key in {
+                "meters",
+                "computeReservations",
+                "storageReservations",
+                "storageUsage",
+            }:
+                continue
+            if isinstance(value, dict):
+                console.print(_billing_mapping_table(_billing_label(key), value))
+            elif isinstance(value, list):
+                console.print(_billing_list_table(_billing_label(key), value))
+
+    for table in _billing_usage_tables(usage.get("meters")):
+        console.print(table)
+
+    summary = usage.get("storageUsage")
+    if isinstance(summary, dict):
+        table = Table(
+            "Observed (GiB-hours)", title="Provisioned Storage Usage", min_width=32
+        )
+        table.add_row(
+            _billing_value(summary.get("observedQuantity"), field="observedQuantity")
+        )
+        console.print(table)
+
+    phases = args.phase
+    show_compute = args.verbose or args.compute or (bool(phases) and not args.storage)
+    show_storage = args.verbose or args.storage
+    if show_compute:
+        _render_compute_reservations(
+            _filter_billing_reservations(usage.get("computeReservations"), phases)
+        )
+    if show_storage:
+        console.print(
+            _billing_storage_reservations(
+                _filter_billing_reservations(usage.get("storageReservations"), phases)
+            )
+        )
+
+
+def _render_billing_tables(
+    result: object,
+    *,
+    title: str,
+    split_usage_meters: bool = False,
+    verbose: bool = False,
+) -> None:
+    heading = f"Billing Manager · {title}"
+    if not isinstance(result, dict):
+        console.print(f"[bold]{heading}[/bold]")
+        if verbose:
+            console.print(_billing_mapping_table("Details", {"value": result}))
+        else:
+            console.print(_billing_value(result))
+        return
+
+    console.print(f"[bold]{heading}[/bold]")
+    scalar_values = {
+        key: value
+        for key, value in result.items()
+        if not isinstance(value, (dict, list))
+    }
+    sections = {
+        key: value for key, value in result.items() if isinstance(value, (dict, list))
+    }
+    if verbose and scalar_values:
+        console.print(_billing_mapping_table("Details", scalar_values))
+    elif result.get("nextCursor"):
+        console.print(f"Next Cursor: {result['nextCursor']}")
+    for key, value in sections.items():
+        section_title = _billing_label(key)
+        if isinstance(value, dict):
+            console.print(_billing_mapping_table(section_title, value))
+        elif split_usage_meters and key == "meters" and isinstance(value, list):
+            for table in _billing_usage_tables(value):
+                console.print(table)
+        elif key == "computeReservations" and isinstance(value, list):
+            _render_compute_reservations(value)
+        elif key == "storageReservations" and isinstance(value, list):
+            console.print(_billing_storage_reservations(value))
+        else:
+            console.print(_billing_list_table(section_title, value))
+
+
+def _billing_plan_display(result: object, *, verbose: bool) -> object:
+    if not isinstance(result, dict) or not isinstance(
+        result.get("effectiveCapacity"), dict
+    ):
+        return result
+    display = {
+        key: value for key, value in result.items() if key != "effectiveCapacity"
+    }
+    terms = result.get("meterTerms")
+    if not isinstance(terms, list):
+        return result
+    effective = result["effectiveCapacity"]
+    current_terms = []
+    for term in terms:
+        if not isinstance(term, dict):
+            current_terms.append(term)
+            continue
+        current = dict(term)
+        meter = term.get("meter")
+        field = "concurrentAccessLimit" if meter == "gpu" else "capacityLimit"
+        if meter in effective and effective[meter] is not None:
+            current[field] = effective[meter]
+        current_terms.append(current)
+    display["meterTerms"] = current_terms
+    if verbose:
+        display["enrolledMeterTerms"] = terms
+    return display
+
+
 def _render_billing(result: object, args: argparse.Namespace, *, as_json: bool) -> None:
     if as_json:
         console.print_json(json.dumps(result))
+        return
+    if args.billing_resource == "control" and isinstance(result, dict):
+        render_control(console, result)
+        if args.verbose:
+            _render_billing_tables(result, title="Control Details", verbose=True)
+        return
+    if args.billing_resource == "plan":
+        result = _billing_plan_display(result, verbose=args.verbose)
+    if args.billing_resource == "usage":
+        _render_billing_usage(result, args)
         return
     title = {
         "control": "Usage Control Status",
         "plan": "Billing Plan",
         "usage": "Current Usage",
-        "statement": "Usage Statements"
-        if args.billing_action == "list"
-        else "Usage Statement",
+        "statement": (
+            "Rating Revision History"
+            if getattr(args, "billing_action", None) == "history"
+            else "Usage Statements"
+            if getattr(args, "billing_action", None) == "list"
+            else "Current Usage Statement"
+            if getattr(args, "billing_action", None) == "current"
+            else "Usage Statement"
+        ),
     }[args.billing_resource]
-    tree = Tree(f"Billing Manager · {title}")
-
-    def add(parent: Tree, value: object) -> None:
-        if isinstance(value, dict):
-            for key, item in value.items():
-                child = parent.add(str(key))
-                add(child, item)
-        elif isinstance(value, list):
-            if not value:
-                parent.add("(empty)")
-            for index, item in enumerate(value, start=1):
-                child = parent.add(str(index))
-                add(child, item)
-        else:
-            parent.add(json.dumps(value, ensure_ascii=False))
-
-    add(tree, result)
-    console.print(tree)
+    _render_billing_tables(
+        result,
+        title=title,
+        verbose=args.verbose,
+        split_usage_meters=args.billing_resource == "statement"
+        and args.billing_action not in {"list", "history"},
+    )
 
 
 def _render_storage(result: dict, action: str) -> None:
@@ -1799,11 +2359,13 @@ async def _prompt(
         command = line.strip()
         if command:
             readline.add_history(command)
-        if command in {"quit", "exit"}:
+        if command in {"quit", "exit", "q"}:
             return
-        if command == "clear":
+        if command in {"clear", "c"}:
             console.clear()
             continue
+        if command == "h" or command.startswith("h "):
+            command = "help" + command[1:]
         if command == "help" or command.startswith("help "):
             help_command = shlex.split(command)
             if len(help_command) == 1:
@@ -1965,7 +2527,7 @@ def _parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  cc-cli USERNAME TENANT\n"
             "  cc-cli USERNAME TENANT --json workload list\n"
-            "  cc-cli USERNAME TENANT billing plan get\n"
+            "  cc-cli USERNAME TENANT billing plan\n"
             "  cc-cli USERNAME TENANT run logs RUN-ID --limit 100\n"
             "  cc-cli USERNAME TENANT run exec RUN-ID -- /bin/bash\n\n"
             "Interactive: omit COMMAND to keep one authenticated session.\n"

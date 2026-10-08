@@ -27,7 +27,7 @@ use and should be reserved for intentional local development.
 | `image` | `i` | `list` |
 | `storage` | `s` | `create`, `get`, `list`, `summary`, `delete`, `files`, `uplink`, `downlink` |
 | `ai` | None | `models`, `chat` |
-| `billing` | None | `control get`, `plan get`, `usage current`, `statement list`, `statement get` |
+| `billing` | `bl` | `control get`, `plan`, `usage`, `statement current`, `statement list`, `statement get`, `statement history` |
 
 Run `help RESOURCE ACTION` in the interactive shell or this command without
 authenticating:
@@ -116,23 +116,62 @@ a Tenant ID:
 
 ```bash
 cc-cli USERNAME TENANT billing control get
-cc-cli USERNAME TENANT billing plan get
-cc-cli USERNAME TENANT billing usage current
+cc-cli USERNAME TENANT billing plan
+cc-cli USERNAME TENANT billing usage
+cc-cli USERNAME TENANT bl usage --compute --phase active
+cc-cli USERNAME TENANT bl usage --storage --enrollment
+cc-cli USERNAME TENANT billing statement current
 cc-cli USERNAME TENANT billing statement list --limit 25
 cc-cli USERNAME TENANT billing statement get STATEMENT-ID
+cc-cli USERNAME TENANT billing statement history --statement-id STATEMENT-ID --limit 25
+cc-cli USERNAME TENANT billing statement history --statement-id STATEMENT-ID --cursor NEXT-CURSOR
 ```
 
-`statement list` accepts `--cursor` from the previous page. Use `--json` for
-automation; monetary amounts and quantities retain their exact decimal strings.
-The same commands work in the interactive shell under `billing`.
+`bl plan` shows the effective capacity limits, including administrator increases.
+The `Concurrent Limit` column combines CPU cores, memory GiB, and GPU accesses
+with their units; it is separate from included billing-period usage.
+`--verbose` also shows the original enrolled meter terms. JSON retains the
+original `meterTerms` and includes the active limits as `effectiveCapacity`.
+
+`usage` shows period-to-date monthly usage, resource overage, and provisioned
+storage usage by default.
+
+Every billing command accepts `-v` / `--verbose`; the `Details` metadata box
+appears only when requested. Statement pagination cursors remain visible without
+verbose output, and Statement resource quantities appear as a compact summary.
+
+`bl control get` shows each resource as **Allowed** or **Blocked**, with its
+reason, remaining allowance, and decision validity. Reservation uncertainty and
+expired control snapshots are displayed separately. Use `--verbose` for decision
+codes and timestamps, or `--json` for exact decimal quantities. See
+[Resource Overage](../billing/usage.md#resource-overage) for allowance rules.
+
+Use `--storage` to show only the storage reservation table, even with `--verbose`.
+Use `--compute` to add compute reservations, and repeat
+`--phase active|released|release_missing` to filter displayed reservations. A
+phase filter by itself shows matching compute reservations. `--verbose` restores
+all usage metadata and both reservation tables unless `--storage` is selected;
+`--enrollment` also displays the current Tenant enrollment before usage unless
+`--storage` is selected.
+
+`statement current` adds resource quantities, operation attribution,
+and completeness information. `statement list` and `statement get` read immutable
+closed history; list accepts `--cursor` from the previous page. Use `--json` for
+automation; resource quantities retain their exact decimal strings.
+For `usage`, JSON always contains the full raw usage response, regardless of
+display flags. With `--enrollment`, it is wrapped as `usage` plus `enrollment`.
+The same commands and `bl` shorthand work in the interactive shell.
+
+See [Understand billing usage](../billing/usage.md) for the meaning of included
+usage, remaining allowance, actual resource overage, and each displayed
+meter unit.
 
 The Billing Manager client uses the public gateway at
 `https://api.dphi.space/billing-manager` by default. Set `BILLING_MANAGER_URL`
-only for an approved development endpoint. Control Status and Statement history
-commands are available in the client ahead of their server routes; until those
-routes are deployed, they return a server error. Billing Plan and usage reads
-require Billing Reader access, which may also be unavailable until the platform
-assigns that capability.
+only for an approved development endpoint. Billing reads require Billing Reader
+access; Control Status requires the corresponding Usage Control permission. The
+CLI derives Tenant identity from the signed-in token and never accepts a Tenant
+override for these reads.
 
 ## Interactive terminal
 
@@ -192,3 +231,31 @@ Default URLs can be overridden for approved development environments with
 `CUSTOMER_CONTROLLER_URL`, `DOWNLINK_SERVICE_URL`, `VLLM_BASE_URL`,
 `BILLING_MANAGER_URL`, `KEYCLOAK_URL`, and related authentication variables. Normal pilot users should
 use the supplied defaults.
+
+
+## Command shorthands
+
+Full names and aliases can be mixed in interactive and noninteractive commands.
+Resource aliases are `a` (AI), `w` / `wl` (workload), `r` (run),
+`b` (build), `i` (image), `s` (storage), and `bl` (billing).
+
+Actions use their first letter: `l` list, `g` get, `c` create,
+`u` update or uplink, `s` start, `h` history, `e` exec,
+`w` wait, `m` models, `f` files, and `d` downlink.
+For AI, `c` means chat. To resolve collisions, logs uses `lo` and cancel
+uses `ca`.
+
+Billing aliases are `c` control, `p` plan, `u` usage, and `s`
+statement. Statement `c` means current. For example:
+
+```text
+cc-cli> wl c cuda docs/examples/gpu/cuda-multi.yaml
+cc-cli> r l
+cc-cli> r lo RUN-ID
+cc-cli> bl p
+cc-cli> bl u --storage
+cc-cli> bl s c
+```
+
+Interactive builtins also accept `h` (help), `c` (clear), and `q`
+(quit). Tab completion and contextual help recognize aliases.

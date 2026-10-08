@@ -350,7 +350,7 @@ def test_run_exec_command_grammar():
         ["alice", "tenant-a", "run", "exec", "run-1", "--", "ls", "-la"]
     )
     assert (top_level.tenant, top_level.exec_command) == ("tenant-a", ["ls", "-la"])
-    assert command_line._completion_candidates("run e", "e", set()) == ["exec"]
+    assert command_line._completion_candidates("run e", "e", set()) == ["exec", "e"]
 
 
 async def test_interactive_shell_points_exec_to_the_terminal(monkeypatch):
