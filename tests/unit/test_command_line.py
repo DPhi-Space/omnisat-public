@@ -676,6 +676,7 @@ def test_storage_rendering(monkeypatch, storage_results, action, as_json):
     elif action == "list":
         for value in ("datasets", "Pending", "1536Mi", "customer", "no", "opaque+/="):
             assert value in text
+        assert "Access" not in text
     else:
         for value in (
             "datasets",
@@ -756,9 +757,10 @@ def test_storage_detail_populated_fields_and_all_lifecycle_phases(
             "Lost",
             "yes",
             "no",
-            "Ready",
         ):
             assert value in output.getvalue()
+        assert "Access" not in output.getvalue()
+        assert "Ready" not in output.getvalue()
         assert "Next cursor:" not in output.getvalue()
 
 

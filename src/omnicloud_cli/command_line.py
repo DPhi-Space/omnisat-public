@@ -1323,7 +1323,6 @@ def _render_storage(result: dict, action: str) -> None:
                 "Requested",
                 "Ownership",
                 "Deleting",
-                "Access",
                 title="Tenant Storage Volumes",
             )
             for volume in result["items"]:
@@ -1333,7 +1332,6 @@ def _render_storage(result: dict, action: str) -> None:
                     volume["requestedSize"],
                     volume["ownership"],
                     "yes" if volume["deleting"] else "no",
-                    volume.get("accessPhase") or "-",
                 )
             console.print(table)
         else:

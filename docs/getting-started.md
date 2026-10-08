@@ -56,7 +56,7 @@ Before installing the certificate, confirm its SHA-256 fingerprint through the
 separate channel provided during onboarding:
 
 ```text
-E1:BD:C0:ED:2F:DF:6D:3C:F8:AB:C0:F4:0C:A7:9A:AA:F0:67:E0:E0:CC:E6:68:0B:DF:7C:CC:E2:9B:75:BD:C2
+0A:FA:FB:04:63:CF:BB:3B:CA:65:0A:27:31:E1:88:6D:55:53:44:37:9A:04:8E:DA:42:3F:5E:B8:D4:A9:76:40
 ```
 
 Verify that the file in this repository has the expected fingerprint:
@@ -64,6 +64,19 @@ Verify that the file in this repository has the expected fingerprint:
 ```bash
 openssl x509 -in certs/omnicloud-platform-root-ca.crt -noout -fingerprint -sha256
 ```
+
+For a local CLI session, you can select the verified CA without changing system
+trust. Run from this repository root after installing the client:
+
+```bash
+SSL_CERT_FILE="$PWD/certs/omnicloud-platform-root-ca.crt" cc-cli YOUR_USERNAME YOUR_TENANT_ID
+```
+
+This keeps certificate and hostname verification enabled. It is also useful when
+Conda or a virtual environment uses a different trust store from your system.
+For repeated use, export `SSL_CERT_FILE` in that terminal before starting the CLI.
+The bundled certificate must match the target cluster's current CA; an old root
+cannot verify certificates issued after a cluster CA replacement.
 
 On Arch Linux, install it into the system trust store:
 
