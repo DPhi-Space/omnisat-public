@@ -8,7 +8,7 @@ spec:
   components:
     - name: conops-driver
       mode: job
-      image: registry.dphi.space/tenant-a/conops/imaging:v1
+      image: registry.dphi.space/tenant-a/conops/imaging:v2
       gpuRequest: true
       # MobileSAM on the GPU needs more than the 1 GiB default: Thor's GPU memory is
       # system memory, so CUDA allocations count against this limit.
