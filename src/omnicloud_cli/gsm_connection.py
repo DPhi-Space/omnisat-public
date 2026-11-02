@@ -7,15 +7,53 @@ import time
 import httpx
 
 
+class GSMStatus:
+    """Poll the public status endpoint without exposing request details."""
+
+    def __init__(self, url, mode, verify):
+        self.url, self.mode = url, mode
+        self.connection = "GSM unreachable"
+        self.client = httpx.AsyncClient(verify=verify, timeout=5, trust_env=False)
+        self.invalidate = lambda: None
+
+    def label(self):
+        suffix = " (direct access)" if self.mode == "dev" else ""
+        return f"GSM {self.mode}{suffix} | communication: {self.connection}"
+
+    async def poll_once(self):
+        try:
+            response = await self.client.get(self.url + "/gsm/status")
+            response.raise_for_status()
+            value = response.json().get("connection")
+            if value not in {"connected", "disconnected", "unknown"}:
+                raise ValueError("invalid status")
+        except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+            value = "GSM unreachable"
+        if value != self.connection:
+            self.connection = value
+            self.invalidate()
+
+    async def run(self):
+        while True:
+            await self.poll_once()
+            await asyncio.sleep(1)
+
+
 class GSMTransport(httpx.AsyncBaseTransport):
     def __init__(self, url, mode, wait_timeout, verify, request_timeout=120.0):
         self.url, self.mode = url, mode
+        self.wait_timeout = wait_timeout
         self.remaining = wait_timeout
         self.request_timeout = request_timeout
         self.transport = httpx.AsyncHTTPTransport(verify=verify, retries=0)
         self.status_client = httpx.AsyncClient(
             verify=verify, timeout=5, trust_env=False
         )
+        self.dispatched = 0
+
+    def begin_command(self):
+        """Start a sequential command, including any authentication refresh."""
+        self.remaining = self.wait_timeout
         self.dispatched = 0
 
     def unsent(self):

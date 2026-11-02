@@ -287,16 +287,25 @@ dev mode must be enabled by the operator. Error policy is stored for subsequent 
 timeout bounds pre-dispatch waiting as described below. Interactive exec over WebSocket
 is not yet supported through GSM.
 
-### Realistic one-shot execution
+Interactive GSM sessions show a live communication status below the prompt.
+The status is GSM's current observation: connected, disconnected, unknown, or
+unreachable. In dev mode, direct access remains available independently of
+the observed communication status. GSM does not currently predict the next
+communication window.
+
+### Realistic execution
 
 Realistic GSM commands capture credentials at startup, poll `/gsm/status`, then
 log in and execute when connected. Polling continues through unknown or stale
-status. Dev mode skips this wait. Realistic interactive sessions are deferred.
+status. Dev mode skips this wait. Omit the command to open a sequential interactive
+session after login succeeds. A submitted command waits for connected status;
+Ctrl-C cancels that command and returns to the prompt. No background queue is used.
 
 Connection waiting is unlimited by default. Set JSON `connection_timeout` to
 `null` for unlimited or to positive seconds, or use `--connection-timeout SECONDS`.
-This budget accumulates connection waiting across login, refresh and execution;
-it is separate from HTTP I/O timeouts. `--request-timeout SECONDS` or JSON
+Initial login gets its own budget. Each command gets a fresh budget shared by
+its token refresh and all its requests; idle prompt time consumes none of it.
+Connection waiting is separate from HTTP I/O timeouts. `--request-timeout SECONDS` or JSON
 `request_timeout` controls the GSM HTTP timeout floor (default 120 seconds),
 retaining longer operation-specific values. Progress goes to stderr.
 
@@ -307,7 +316,6 @@ and backend errors retain their original meaning. A definite 401 can refresh the
 token once and repeat the rejected request. Compound commands can partially
 complete; a later unsent request does not erase earlier execution.
 
-The later interactive queue must retain these boundaries: queue commands rather
-than prepared requests, obtain current authentication at dispatch, and never
-replay ambiguous submissions. Streamed uploads refused by a gate race are
-reported unsent rather than replaying a consumed input stream.
+Commands run sequentially with current authentication at dispatch. Streamed
+uploads refused by a gate race are reported unsent rather than replaying a
+consumed input stream.

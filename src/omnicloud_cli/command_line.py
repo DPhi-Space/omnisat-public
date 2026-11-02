@@ -26,6 +26,8 @@ import argcomplete
 import httpx
 import yaml
 from argcomplete.completers import FilesCompleter
+from prompt_toolkit import PromptSession
+from prompt_toolkit.completion import Completer, Completion
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -36,7 +38,7 @@ from omnicloud_cli import exec_session
 from omnicloud_cli.billing_manager import BillingManagerClient
 from omnicloud_cli.control_display import render_control
 from omnicloud_cli.customer_controller import CustomerControllerClient
-from omnicloud_cli.gsm_connection import GSMTransport
+from omnicloud_cli.gsm_connection import GSMStatus, GSMTransport
 from omnicloud_cli.keycloak_auth import KeycloakAuthenticator
 
 console = Console()
@@ -1098,6 +1100,7 @@ async def _session(
     mode: str = "realistic",
     connection_timeout: float | None = None,
     request_timeout: float = 120.0,
+    command_transport: GSMTransport | None = None,
 ):
     password = os.environ.get("KEYCLOAK_PASSWORD")
     if not password:
@@ -1123,7 +1126,7 @@ async def _session(
         token_url = f"{gsm_url}/keycloak/realms/{realm}/protocol/openid-connect/token"
         headers = {"X-GSM-Mode": mode}
     timeout = httpx.Timeout(request_timeout if gsm_url else 15.0)
-    transport = (
+    transport = command_transport or (
         GSMTransport(
             gsm_url,
             mode,
@@ -2392,6 +2395,8 @@ async def _prompt(
     tenant: str | None = None,
     *,
     billing_client: BillingManagerClient | None = None,
+    gsm_status: GSMStatus | None = None,
+    command_transport: GSMTransport | None = None,
 ) -> None:
     parser = _command_parser()
     known_run_ids = set(_cached_ids(tenant, "run"))
@@ -2406,13 +2411,38 @@ async def _prompt(
     readline.parse_and_bind("set enable-keypad on")
     readline.parse_and_bind("tab: complete")
     readline.set_completer(complete)
+    session = None
+    if gsm_status is not None:
+
+        class CLICompleter(Completer):
+            def get_completions(self, document, complete_event):
+                word = document.get_word_before_cursor(WORD=True)
+                for candidate in _completion_candidates(
+                    document.text_before_cursor, word, known_run_ids, known_build_ids
+                ):
+                    yield Completion(candidate, start_position=-len(word))
+
+        session = PromptSession(
+            completer=CLICompleter(), bottom_toolbar=gsm_status.label
+        )
+
+        def update_status():
+            if session.app.is_running:
+                session.app.invalidate()
+            else:
+                print(gsm_status.label(), file=sys.stderr)
+
+        gsm_status.invalidate = update_status
     console.print("Connected. Type help for commands, or quit to exit.")
     while True:
         try:
             # Read on the main thread so readline handles Ctrl-C itself. From a
             # worker thread, macOS libedit leaves SIGINT blocked afterwards.
-            with _sigint_handler(signal.default_int_handler):
-                line = input("cc-cli> ")
+            if session is not None:
+                line = await session.prompt_async("cc-cli> ")
+            else:
+                with _sigint_handler(signal.default_int_handler):
+                    line = input("cc-cli> ")
         except KeyboardInterrupt:
             print()
             continue
@@ -2456,6 +2486,8 @@ async def _prompt(
                 )
                 continue
             _confirm_storage_delete(args)
+            if command_transport is not None:
+                command_transport.begin_command()
             command_task = asyncio.create_task(
                 _execute(
                     client, args, billing_client=billing_client, progress=console.print
@@ -2523,12 +2555,27 @@ def _confirm_storage_delete(args: argparse.Namespace) -> None:
 
 async def _run(args: argparse.Namespace) -> int:
     _confirm_storage_delete(args)
-    if (
-        getattr(args, "gsm_url", None)
-        and args.mode == "realistic"
-        and args.command is None
-    ):
-        raise ValueError("Realistic mode currently supports one-shot commands only.")
+    if not getattr(args, "gsm_url", None):
+        return await _run_session(args)
+    status = GSMStatus(args.gsm_url, args.mode, _tls_context(args.insecure))
+
+    # The password prompt is synchronous; polling starts after credentials are captured.
+    def report():
+        print(status.label(), file=sys.stderr)
+
+    status.invalidate = report
+    task = asyncio.create_task(status.run())
+    try:
+        return await _run_session(args, status)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await status.client.aclose()
+
+
+async def _run_session(
+    args: argparse.Namespace, status: GSMStatus | None = None
+) -> int:
     if getattr(args, "gsm_url", None) and args.command == "exec":
         raise ValueError("Exec is not supported through GSM yet.")
     if args.command == "exec":
@@ -2548,57 +2595,82 @@ async def _run(args: argparse.Namespace) -> int:
         _check_keycloak_dns(_keycloak_token_url())
     tls_context = _tls_context(args.insecure)
     session_options: dict[str, Any] = {"tls_context": tls_context}
+    command_transport = None
     if getattr(args, "gsm_url", None):
+        command_transport = GSMTransport(
+            args.gsm_url,
+            args.mode,
+            args.connection_timeout,
+            tls_context,
+            args.request_timeout,
+        )
         session_options.update(
+            command_transport=command_transport,
             gsm_url=args.gsm_url,
             mode=args.mode,
             connection_timeout=args.connection_timeout,
             request_timeout=args.request_timeout,
         )
-    async with _session(args.username, args.tenant, **session_options) as (
-        client,
-        billing_client,
-    ):
-        if args.command == "exec":
-            return await exec_session.run_exec(
-                exec_session.exec_url(
-                    controller_url,
-                    args.run_id,
-                    component=args.component,
-                    command=args.exec_command,
-                ),
-                access_token=client.access_token,
-                ssl_context=tls_context,
+    try:
+        async with _session(args.username, args.tenant, **session_options) as (
+            client,
+            billing_client,
+        ):
+            if args.command == "exec":
+                return await exec_session.run_exec(
+                    exec_session.exec_url(
+                        controller_url,
+                        args.run_id,
+                        component=args.component,
+                        command=args.exec_command,
+                    ),
+                    access_token=client.access_token,
+                    ssl_context=tls_context,
+                )
+            # Login has its own wait budget. Idle prompt time consumes none of it.
+            if command_transport is not None:
+                command_transport.begin_command()
+            if args.command is None:
+                prompt_options = {}
+                if status is not None:
+                    prompt_options = {
+                        "gsm_status": status,
+                        "command_transport": command_transport,
+                    }
+                await _prompt(
+                    client, args.tenant, billing_client=billing_client, **prompt_options
+                )
+                return 0
+            progress = (
+                (lambda message: print(message, file=sys.stderr))
+                if args.json
+                else console.print
             )
-        if args.command is None:
-            await _prompt(client, args.tenant, billing_client=billing_client)
-            return 0
-        progress = (
-            (lambda message: print(message, file=sys.stderr))
-            if args.json
-            else console.print
-        )
-        result = await _execute(
-            client, args, billing_client=billing_client, progress=progress
-        )
-        if args.command == "billing":
-            _render_billing(result, args, as_json=args.json)
-            return 0
-        _remember_run_ids(result, set(), tenant=args.tenant)
-        _remember_build_ids(result, set(), tenant=args.tenant)
-        _render(
-            result,
-            as_json=args.json,
-            detail=args.command == "inspect",
-            history=args.command in {"history", "build-history"},
-            file_tree_root=_file_tree_root(args),
-            storage_action=getattr(args, "storage_command", None),
-        )
-        return int(
-            args.command == "wait"
-            and isinstance(result, dict)
-            and result.get("phase") in {"Failed", "Canceled"}
-        )
+            result = await _execute(
+                client, args, billing_client=billing_client, progress=progress
+            )
+            if args.command == "billing":
+                _render_billing(result, args, as_json=args.json)
+                return 0
+            _remember_run_ids(result, set(), tenant=args.tenant)
+            _remember_build_ids(result, set(), tenant=args.tenant)
+            _render(
+                result,
+                as_json=args.json,
+                detail=args.command == "inspect",
+                history=args.command in {"history", "build-history"},
+                file_tree_root=_file_tree_root(args),
+                storage_action=getattr(args, "storage_command", None),
+            )
+            return int(
+                args.command == "wait"
+                and isinstance(result, dict)
+                and result.get("phase") in {"Failed", "Canceled"}
+            )
+
+    finally:
+        if command_transport is not None:
+            await command_transport.aclose()
 
 
 def _parser() -> argparse.ArgumentParser:
