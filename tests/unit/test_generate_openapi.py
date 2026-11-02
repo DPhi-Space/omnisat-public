@@ -231,9 +231,9 @@ def test_checked_in_workload_mount_schemas():
             for item in component["properties"]["mounts"]["anyOf"]
             if item["type"] == "array"
         )
-        assert mounts["maxItems"] == 5
+        assert mounts["maxItems"] == 4
         mount = components[mounts["items"]["$ref"].rsplit("/", 1)[-1]]
-        assert set(mount["required"]) == {"volume"}
+        assert set(mount["required"]) == {"volume", "path"}
         assert mount["additionalProperties"] is False
-        assert set(mount["properties"]) == {"volume"}
+        assert set(mount["properties"]) == {"volume", "path"}
         assert mount["properties"]["volume"]["maxLength"] == 63

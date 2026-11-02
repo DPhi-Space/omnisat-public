@@ -37,7 +37,7 @@ The server rejects unknown fields.
 | `memory` | No | Positive plain decimal string in GiB, such as `"2"`. Defaults to `"1"`. |
 | `gpuRequest` | No | Strict boolean: `true` requests one shared GPU access token; `false` or omission requests none. Integers are rejected. Access does not guarantee an exclusive physical GPU. |
 | `ports` | No | Internal TCP endpoints exposed only within permitted platform networking. |
-| `mounts` | No | Up to five additional read-write named volume mounts per component; see below. |
+| `mounts` | No | Complete list of up to four writable volume/path mounts per component; see below. |
 
 A specification must contain between one and ten components with unique names.
 Environment variable names must begin with a letter or underscore and then use
@@ -55,28 +55,26 @@ not run two port-bearing components with the same name at the same time.
 
 ## Mount fields
 
-Every component always mounts the tenant `default` volume implicitly at `/data`,
-including when `mounts` is omitted, null, empty, or non-empty. Explicit entries
-add named volumes at `/pvc/<volume-name>`; they never replace the default mount.
-Listing `default` explicitly is prohibited. Custom mount paths are not supported.
+Omitted `mounts` (or null) retains the Tenant's `default` volume at `/data`.
+`mounts: []` attaches no persistent storage. A nonempty list describes exactly
+which volumes are mounted, including `default` only if explicitly selected.
+Each component supports up to four writable mounts, with each volume listed once.
+Different components may share a volume. Each entry requires `volume` and `path`;
+`readOnly` and other unknown fields are rejected.
+
+Paths must be clean absolute paths of at most 4096 characters, such as `/output` or `/app/results`. Root,
+trailing/repeated slashes, control characters, `.`/`..` segments, duplicate paths,
+and nested mount paths are rejected. `/output` and `/output2` do not overlap.
 
 ```yaml
 mounts:
-  - volume: results
-  - volume: datasets
+  - volume: experiment-a
+    path: /output
 ```
 
-| Field | Required | Rules |
-| --- | --- | --- |
-| `volume` | Yes | Tenant volume name other than `default`; 1–63 lowercase letters, numbers, or hyphens, starting and ending with a letter or number. Unique within the component. |
-
-All mounts are read-write; there is no `readOnly` field. Each explicit entry
-contains only `volume`; `path` and other unknown fields are rejected. At most five
-additional named mounts are allowed per component, besides the implicit default.
-For example, `results` is always mounted at `/pvc/results`. The same volume may
-be shared by different components at that same derived path.
-See the [named mount example](../examples/workloads/storage/README.md).
-Human-readable `workload get NAME` displays mounts for inspection.
+To save another execution on `experiment-b`, change only `volume`; application
+code continues to write to `/output`. The `default` volume remains automatically
+provisioned and protected from deletion regardless of attachment.
 
 Every component runs without root privileges. Platform machine-identity variables are injected
 unless the manifest incorrectly overrides those reserved names.

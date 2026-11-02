@@ -1161,12 +1161,15 @@ def test_storage_detail_populated_fields_and_all_lifecycle_phases(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["create", "update", "ad-hoc"])
-async def test_workload_yaml_mounts_pass_through(monkeypatch, tmp_path, action):
+@pytest.mark.parametrize("selection", ["configured", "empty", "omitted"])
+async def test_workload_yaml_mounts_pass_through(
+    monkeypatch, tmp_path, action, selection
+):
     path = tmp_path / "workload.yaml"
     path.write_text(
         "metadata: ignored\nspec:\n  components:\n    - name: worker\n"
         "      image: example:latest\n      mounts:\n"
-        "        - volume: datasets\n"
+        "        - volume: datasets\n          path: /input\n"
         "          futureOption: keep\n  futureSpecField: true\n"
     )
     spec = {
@@ -1177,6 +1180,7 @@ async def test_workload_yaml_mounts_pass_through(monkeypatch, tmp_path, action):
                 "mounts": [
                     {
                         "volume": "datasets",
+                        "path": "/input",
                         "futureOption": "keep",
                     }
                 ],
@@ -1184,6 +1188,12 @@ async def test_workload_yaml_mounts_pass_through(monkeypatch, tmp_path, action):
         ],
         "futureSpecField": True,
     }
+    if selection != "configured":
+        if selection == "empty":
+            spec["components"][0]["mounts"] = []
+        else:
+            del spec["components"][0]["mounts"]
+        path.write_text(json.dumps({"spec": spec}))
     calls = []
 
     class Client:
@@ -1235,7 +1245,10 @@ async def test_workload_get_renders_implicit_and_explicit_mounts(
             "components": [
                 {
                     "name": "worker",
-                    "mounts": [{"volume": "datasets"}, {"volume": "outputs"}],
+                    "mounts": [
+                        {"volume": "datasets", "path": "/datasets"},
+                        {"volume": "outputs", "path": "/outputs"},
+                    ],
                 },
                 {"name": "helper", "mounts": None},
                 {"name": "sidecar"},
@@ -1258,10 +1271,10 @@ async def test_workload_get_renders_implicit_and_explicit_mounts(
     else:
         text = output.getvalue()
         assert "Workload Mounts (read-write)" in text
-        assert text.count("default (implicit)") == 4
-        assert text.count("/data ") == 4
-        assert "datasets" in text and "/pvc/datasets" in text
-        assert "outputs" in text and "/pvc/outputs" in text
+        assert text.count("default (implicit)") == 2
+        assert text.count("/data ") == 2
+        assert "datasets" in text and "/datasets" in text
+        assert "outputs" in text and "/outputs" in text
         for name in ("worker", "helper", "sidecar", "empty"):
             assert name in text
 
@@ -1515,7 +1528,7 @@ async def test_one_shot_workload_get_offline(
             "components": [
                 {
                     "name": "worker",
-                    "mounts": [{"volume": "datasets"}],
+                    "mounts": [{"volume": "datasets", "path": "/datasets"}],
                 },
             ]
         },
@@ -1547,9 +1560,7 @@ async def test_one_shot_workload_get_offline(
             "example",
             "worker",
             "datasets",
-            "/pvc/datasets",
-            "default (implicit)",
-            "/data",
+            "/datasets",
         ):
             assert value in output.getvalue()
 

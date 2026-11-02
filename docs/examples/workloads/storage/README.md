@@ -2,13 +2,11 @@
 
 **Pilot status: reference example; execution validation pending.**
 
-`named-mounts.yaml` has two jobs sharing one named volume at `/pvc/results`.
-The writer creates `/pvc/results/artifact.txt`; the reader sees the same file
-at that path. Each explicit entry contains only `volume`; the platform derives
-the path. Both jobs also keep the implicit `default` volume at `/data`, which
-is always mounted and must not be listed explicitly.
-The [build-storage example](../../build-storage/README.md) deliberately
-omits `mounts` and uses only that default volume.
+`named-mounts.yaml` has two jobs sharing the results volume at `/output`.
+The writer creates `/output/artifact.txt`; the reader waits for and reads it.
+Neither job attaches default. To use another volume for another execution,
+change both volume selections and retain `/output` and the application commands.
+The minimal example omits mounts and uses default at `/data`.
 
 ## Create and inspect
 
@@ -72,7 +70,6 @@ quota is released. There is no storage wait, resize, or force-delete command.
 
 See [Storage](../../../concepts/storage.md) and the
 [mount reference](../../../reference/workload-manifest.md#mount-fields) for
-the full rules: up to five additional read-write named mounts, unique volumes
-per component, and fixed `/pvc/<volume-name>` paths. Custom paths and explicit
-`default` entries are prohibited. Sharing a volume across different components
-is allowed; the implicit default always remains at `/data`.
+the full rules: up to four writable volume/path mounts per component,
+unique volumes, clean absolute paths, and no overlapping mount paths. Explicit
+default is allowed; omitted mounts retain default and an empty list opts out.

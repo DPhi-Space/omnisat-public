@@ -83,10 +83,11 @@ an opaque `nextCursor` when another page is available.
 
 Human-readable output shows lifecycle and summary tables; global `--json`
 preserves structured API fields for automation. `workload get NAME` shows each
-component's mounts, always including the implicit `default` at `/data`.
-Explicit entries contain only `volume` and add named volumes at `/pvc/<volume-name>`.
-Custom paths and explicit `default` entries are prohibited. JSON output preserves
-the API response without adding implicit mounts or derived paths.
+component's mounts. Omitted mounts use implicit `default` at `/data`; an empty
+list attaches no persistent storage. Explicit entries require `volume` and
+`path` and attach exactly those volumes at their selected paths.
+Explicit `default` is permitted. JSON output preserves the API response without
+adding implicit mounts or derived paths.
 
 `delete NAME` asks for interactive confirmation. Non-interactive deletion is
 refused without `--yes`; that flag skips confirmation, not server protections.

@@ -57,14 +57,12 @@ Updating a definition never changes a run that OmniCloud has already accepted.
 
 ## Select storage mounts
 
-Every component always has the tenant `default` volume at `/data`, as in the
-[build-storage example](../examples/build-storage/README.md). To add named
-volumes, follow the [named mount walkthrough](../examples/workloads/storage/README.md).
-Each component can have up to five additional read-write mounts, each containing
-only `volume`. Named volumes appear at `/pvc/<volume-name>`; custom paths and
-explicit `default` entries are prohibited. Volumes must be unique within each
-component. Different components can share one volume at the same derived path.
-See the [manifest reference](../reference/workload-manifest.md#mount-fields).
+Omitted mounts retain default at `/data`; an empty list attaches no persistent
+storage. Explicit lists select all volumes and their paths, up to four per
+component. To select another PVC without changing application code, keep the
+path fixed and change the volume name. See the
+[manifest reference](../reference/workload-manifest.md#mount-fields) and
+[named mount walkthrough](../examples/workloads/storage/README.md).
 
 Human-readable `workload get NAME` shows the component mounts. A saved
 definition referencing a volume protects it from deletion even after its run

@@ -2,10 +2,10 @@
 
 OmniCloud storage lets your workstation, image builder, and workloads exchange
 files. Storage is organized into named **volumes**. Pilot tenants receive a
-`default` volume. Every workload component always sees that volume at `/data`.
-Explicit mounts contain only `volume` and add named volumes at
-`/pvc/<volume-name>`. Custom paths and explicit `default` entries are prohibited; see
-[mount rules](../reference/workload-manifest.md#mount-fields).
+`default` volume, automatically provisioned and protected from deletion.
+Workloads that omit mounts see it at `/data`; an empty list opts out of storage.
+Explicit mounts select up to four `{volume, path}` pairs and do not implicitly
+add default. See [mount rules](../reference/workload-manifest.md#mount-fields).
 
 ```mermaid
 flowchart LR

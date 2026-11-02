@@ -74,20 +74,20 @@ def test_workload_manifests_have_current_component_shape():
             assert component["mode"] in {"job", "service"}, manifest_path
             assert component["image"], manifest_path
             for mount in component.get("mounts") or []:
-                assert set(mount) == {"volume"}, manifest_path
-                assert mount["volume"] != "default", manifest_path
+                assert set(mount) == {"volume", "path"}, manifest_path
+                assert mount["path"].startswith("/"), manifest_path
 
 
-def test_named_mount_example_shares_volume_at_derived_path():
+def test_named_mount_example_shares_volume_at_configured_path():
     manifest = yaml.safe_load(
         (EXAMPLES / "workloads/storage/named-mounts.yaml").read_text()
     )
     writer, reader = manifest["spec"]["components"]
 
-    assert writer["mounts"] == [{"volume": "results"}]
-    assert reader["mounts"] == [{"volume": "results"}]
-    assert "/pvc/results/artifact.txt" in writer["command"][-1]
-    assert "/pvc/results/artifact.txt" in reader["command"][-1]
+    assert writer["mounts"] == [{"volume": "results", "path": "/output"}]
+    assert reader["mounts"] == [{"volume": "results", "path": "/output"}]
+    assert "/output/artifact.txt" in writer["command"][-1]
+    assert "/output/artifact.txt" in reader["command"][-1]
 
 
 def test_build_storage_example_preserves_omitted_default_mount():

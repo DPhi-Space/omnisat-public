@@ -542,7 +542,9 @@ def _add_command_parsers(
     storage_get = storage_commands.add_parser("get", help="Inspect a Storage Volume")
     storage_get.add_argument("name", metavar="NAME", help="Storage Volume name")
     storage_list = _alias_parser(
-        storage_commands, "list", help="List tenant Storage Volumes in all lifecycle phases"
+        storage_commands,
+        "list",
+        help="List tenant Storage Volumes in all lifecycle phases",
     )
     storage_list.add_argument(
         "--limit",
@@ -1996,12 +1998,13 @@ def _render(
             "Component", "Volume", "Path", title="Workload Mounts (read-write)"
         )
         for component in result["spec"]["components"]:
-            mounts.add_row(component["name"], "default (implicit)", "/data")
+            if component.get("mounts") is None:
+                mounts.add_row(component["name"], "default (implicit)", "/data")
+            if component.get("mounts") == []:
+                mounts.add_row(component["name"], "none", "—")
             explicit_mounts = component.get("mounts") or []
             for mount in explicit_mounts:
-                mounts.add_row(
-                    component["name"], mount["volume"], f"/pvc/{mount['volume']}"
-                )
+                mounts.add_row(component["name"], mount["volume"], mount["path"])
         console.print(mounts)
         return
     if (
