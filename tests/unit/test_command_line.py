@@ -1089,6 +1089,59 @@ def test_storage_rendering(monkeypatch, storage_results, action, as_json):
         assert text.count("-") >= 4
 
 
+@pytest.mark.parametrize("allowance", ["missing", None, "20Gi"])
+@pytest.mark.parametrize("namespace_limit", ["missing", None, "30Gi"])
+@pytest.mark.parametrize("as_json", [False, True])
+def test_storage_summary_unavailable_policy(
+    monkeypatch, storage_results, allowance, namespace_limit, as_json
+):
+    result = storage_results["summary"]
+    for key, value in (
+        ("customerMaximumTotalSize", allowance),
+        ("namespaceMaximumSize", namespace_limit),
+    ):
+        if value == "missing":
+            result.pop(key)
+        else:
+            result[key] = value
+    before = json.loads(json.dumps(result))
+    output = io.StringIO()
+    monkeypatch.setattr(command_line, "console", Console(file=output, width=160))
+
+    command_line._render(result, as_json=as_json, storage_action="summary")
+
+    assert result == before
+    if as_json:
+        assert json.loads(output.getvalue()) == before
+    else:
+        text = output.getvalue()
+        assert text.count("Unavailable") == sum(
+            value in ("missing", None) for value in (allowance, namespace_limit)
+        )
+        assert "Active requested" in text and "1536Mi" in text
+        for value in (allowance, namespace_limit):
+            if value not in ("missing", None):
+                assert value in text
+
+
+@pytest.mark.asyncio
+async def test_interactive_storage_summary_without_policy_keeps_shell_open(
+    monkeypatch, capsys, storage_client, storage_results
+):
+    storage_results["summary"].pop("customerMaximumTotalSize")
+    storage_results["summary"].pop("namespaceMaximumSize")
+    output = _interactive_shell(
+        monkeypatch, (lambda: "s summary", lambda: "s get datasets", lambda: "quit")
+    )
+
+    await command_line._prompt(storage_client)
+
+    assert storage_client.calls == [("summary", (), {}), ("get", ("datasets",), {})]
+    assert "Unavailable" in output.getvalue()
+    assert "Storage Volume" in output.getvalue()
+    assert capsys.readouterr().err == ""
+
+
 @pytest.mark.parametrize("cursor", [None, "opaque+/="])
 @pytest.mark.parametrize("as_json", [False, True])
 def test_empty_storage_page_preserves_cursor(monkeypatch, cursor, as_json):
@@ -1421,6 +1474,31 @@ async def test_one_shot_storage_commands_offline(
         assert (
             "Tenant Storage Summary" if action == "summary" else "datasets"
         ) in output.getvalue()
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("as_json", [False, True])
+async def test_one_shot_summary_without_policy(
+    monkeypatch, capsys, offline_session, storage_client, storage_results, as_json
+):
+    result = storage_results["summary"]
+    result.pop("customerMaximumTotalSize")
+    result["namespaceMaximumSize"] = None
+    output = io.StringIO()
+    monkeypatch.setattr(command_line, "console", Console(file=output, width=160))
+    args = command_line._parser().parse_args(
+        ["alice", "tenant-a", "storage", "summary", *(["--json"] if as_json else [])]
+    )
+
+    assert await command_line._run(args) == 0
+
+    assert offline_session == ["controller DNS", "auth DNS", "session"]
+    assert storage_client.calls == [("summary", (), {})]
+    if as_json:
+        assert json.loads(output.getvalue()) == result
+    else:
+        assert output.getvalue().count("Unavailable") == 2
     assert capsys.readouterr().err == ""
 
 

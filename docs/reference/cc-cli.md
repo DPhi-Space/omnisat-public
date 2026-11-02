@@ -76,6 +76,10 @@ cc-cli USERNAME TENANT storage delete results --yes
 
 `create NAME SIZE` takes a Kubernetes storage quantity such as `1Gi`. Inspect
 `summary` for the current minimum, maximum, and total requested-capacity limits.
+Summary policy limits display `Unavailable` when the API omits them or returns
+null. This does not mean unlimited storage; an entitlement or verified quota
+limit may be unavailable.
+
 Creation does not wait for provisioning. Use `get NAME` to observe `phase` and
 `accessPhase`: even `Bound` can have file access `Pending`, `Failed`, or `Ready`.
 `list` defaults to 10 volumes and accepts page sizes from 1 to 10. It returns

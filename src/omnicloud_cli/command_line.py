@@ -1871,10 +1871,14 @@ def _render_storage(result: dict, action: str) -> None:
             ("Terminating volumes", "terminatingVolumeCount"),
             ("Minimum volume size", "minimumVolumeSize"),
             ("Maximum volume size", "maximumVolumeSize"),
+        ):
+            policy.add_row(label, str(result[key]))
+        for label, key in (
             ("Customer aggregate allowance", "customerMaximumTotalSize"),
             ("Namespace maximum", "namespaceMaximumSize"),
         ):
-            policy.add_row(label, str(result[key]))
+            value = result.get(key)
+            policy.add_row(label, "Unavailable" if value is None else str(value))
         console.print(policy)
         return
     if action == "list":
