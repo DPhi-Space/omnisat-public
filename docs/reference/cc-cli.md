@@ -264,3 +264,25 @@ cc-cli> bl s c
 
 Interactive builtins also accept `h` (help), `c` (clear), and `q`
 (quit). Tab completion and contextual help recognize aliases.
+
+### Ground Station Manager
+
+Configure defaults in `$XDG_CONFIG_HOME/omnisat/config.json` (or
+`~/.config/omnisat/config.json` when XDG_CONFIG_HOME is unset), or select a
+file with `--config`. For example:
+
+```json
+{"gsm_url":"http://127.0.0.1:8000","username":"alice","tenant":"team-a","mode":"dev","error_policy":"fail","connection_timeout":15}
+```
+
+Run `cc-cli --dev --json workload list`. `--gsm-url`, `--username`, `--tenant`,
+`--mode` and `--dev` override configuration; the original `USERNAME TENANT`
+positionals remain supported. Set `KEYCLOAK_PASSWORD` or enter the password at
+an interactive prompt. Never put passwords in the configuration file.
+
+The CLI sends `X-GSM-Mode` on every HTTP request. GSM routes `/keycloak/` to
+Keycloak and the other customer paths to the satellite gateway. Realistic mode
+is the default and returns unavailable until scheduled operation is implemented;
+dev mode must be enabled by the operator. Error policy and connection timeout
+are stored for subsequent queue/wait behavior. Interactive exec over WebSocket
+is not yet supported through GSM.

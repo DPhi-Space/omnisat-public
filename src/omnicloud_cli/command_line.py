@@ -18,6 +18,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
+from typing import Any
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -1088,9 +1089,21 @@ def _command_parser() -> argparse.ArgumentParser:
 
 @asynccontextmanager
 async def _session(
-    username: str, tenant: str, *, tls_context: ssl.SSLContext | None = None
+    username: str,
+    tenant: str,
+    *,
+    tls_context: ssl.SSLContext | None = None,
+    gsm_url: str | None = None,
+    mode: str = "realistic",
+    connection_timeout: float = 15.0,
 ):
-    password = os.environ.get("KEYCLOAK_PASSWORD") or getpass.getpass("Password: ")
+    password = os.environ.get("KEYCLOAK_PASSWORD")
+    if not password:
+        if not sys.stdin.isatty():
+            raise ValueError(
+                "Set KEYCLOAK_PASSWORD or provide an interactive terminal."
+            )
+        password = getpass.getpass("Password: ")
     controller_url = (
         os.environ.get("CUSTOMER_CONTROLLER_URL", _DEFAULT_CONTROLLER_URL).rstrip("/")
         + "/"
@@ -1100,15 +1113,28 @@ async def _session(
         + "/"
     )
     token_url = _keycloak_token_url()
+    headers = {}
+    if gsm_url:
+        controller_url = gsm_url + "/customer-controller/"
+        billing_manager_url = gsm_url + "/billing-manager/"
+        realm = _setting("KEYCLOAK_REALM", "omnisat")
+        token_url = f"{gsm_url}/keycloak/realms/{realm}/protocol/openid-connect/token"
+        headers = {"X-GSM-Mode": mode}
+    timeout = httpx.Timeout(15.0, connect=connection_timeout)
     tls_context = tls_context or _tls_context(False)
     async with httpx.AsyncClient(
-        base_url=controller_url, verify=tls_context
+        base_url=controller_url, verify=tls_context, headers=headers, timeout=timeout
     ) as controller_http:
         async with (
             httpx.AsyncClient(
-                base_url=billing_manager_url, verify=tls_context
+                base_url=billing_manager_url,
+                verify=tls_context,
+                headers=headers,
+                timeout=timeout,
             ) as billing_http,
-            httpx.AsyncClient(verify=tls_context) as keycloak_http,
+            httpx.AsyncClient(
+                verify=tls_context, headers=headers, timeout=timeout
+            ) as keycloak_http,
         ):
             authenticator = KeycloakAuthenticator(
                 keycloak_http, token_url=token_url, tenant_id=tenant
@@ -1125,9 +1151,15 @@ async def _session(
                 controller_http,
                 access_token=tokens.access_token,
                 refresh_access_token=refresh_access_token,
-                ai_base_url=os.environ.get("VLLM_BASE_URL", _DEFAULT_VLLM_URL),
-                downlink_base_url=os.environ.get(
-                    "DOWNLINK_SERVICE_URL", _DEFAULT_DOWNLINK_URL
+                ai_base_url=(
+                    gsm_url + "/vllm"
+                    if gsm_url
+                    else os.environ.get("VLLM_BASE_URL", _DEFAULT_VLLM_URL)
+                ),
+                downlink_base_url=(
+                    gsm_url + "/downlink"
+                    if gsm_url
+                    else os.environ.get("DOWNLINK_SERVICE_URL", _DEFAULT_DOWNLINK_URL)
                 ),
             )
             billing = BillingManagerClient(
@@ -2468,9 +2500,13 @@ def _confirm_storage_delete(args: argparse.Namespace) -> None:
 
 async def _run(args: argparse.Namespace) -> int:
     _confirm_storage_delete(args)
+    if getattr(args, "gsm_url", None) and args.command == "exec":
+        raise ValueError("Exec is not supported through GSM yet.")
     if args.command == "exec":
         exec_session.require_terminal(sys.stdin, sys.stdout)
-    if args.command == "billing":
+    if getattr(args, "gsm_url", None):
+        print(f"GSM mode: {args.mode}", file=sys.stderr)
+    elif args.command == "billing":
         _check_billing_dns(
             os.environ.get("BILLING_MANAGER_URL", _DEFAULT_BILLING_MANAGER_URL)
         )
@@ -2479,9 +2515,17 @@ async def _run(args: argparse.Namespace) -> int:
             "CUSTOMER_CONTROLLER_URL", _DEFAULT_CONTROLLER_URL
         )
         _check_controller_dns(controller_url)
-    _check_keycloak_dns(_keycloak_token_url())
+    if not getattr(args, "gsm_url", None):
+        _check_keycloak_dns(_keycloak_token_url())
     tls_context = _tls_context(args.insecure)
-    async with _session(args.username, args.tenant, tls_context=tls_context) as (
+    session_options: dict[str, Any] = {"tls_context": tls_context}
+    if getattr(args, "gsm_url", None):
+        session_options.update(
+            gsm_url=args.gsm_url,
+            mode=args.mode,
+            connection_timeout=args.connection_timeout,
+        )
+    async with _session(args.username, args.tenant, **session_options) as (
         client,
         billing_client,
     ):
@@ -2543,6 +2587,15 @@ def _parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    parser.add_argument("--config", help="JSON configuration file")
+    parser.add_argument("--gsm-url", help="Ground Station Manager URL")
+    parser.add_argument("--username", dest="username_option")
+    parser.add_argument("--tenant", dest="tenant_option")
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument("--mode", choices=("dev", "realistic"))
+    mode_group.add_argument("--dev", dest="mode", action="store_const", const="dev")
+    parser.add_argument("--error-policy")
+    parser.add_argument("--connection-timeout", type=_positive_float)
     parser.add_argument("username", help="Keycloak username")
     parser.add_argument("tenant", help="Expected tenant_id claim")
     parser.add_argument(
@@ -2560,8 +2613,116 @@ def _parser() -> argparse.ArgumentParser:
 def main() -> None:
     parser = _parser()
     argcomplete.autocomplete(parser)
-    parsed = parser.parse_args()
     try:
+        args = sys.argv[1:]
+        if "--help" in args or "-h" in args:
+            parser.parse_args(args)
+        config_parser = argparse.ArgumentParser(add_help=False)
+        config_parser.add_argument("--config")
+        config_arg, _ = config_parser.parse_known_args(args)
+        path = (
+            Path(config_arg.config).expanduser()
+            if config_arg.config
+            else Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+            / "omnisat/config.json"
+        )
+        config = json.loads(path.read_text()) if path.exists() else {}
+        if config_arg.config and not path.exists():
+            raise ValueError(f"Configuration file not found: {path}")
+        if not isinstance(config, dict):
+            raise ValueError("Configuration must be a JSON object.")
+        allowed = {
+            "gsm_url",
+            "username",
+            "tenant",
+            "mode",
+            "error_policy",
+            "connection_timeout",
+        }
+        if set(config) - allowed:
+            raise ValueError(
+                "Unknown configuration keys: "
+                + ", ".join(sorted(set(config) - allowed))
+            )
+        for key in ("gsm_url", "username", "tenant", "mode", "error_policy"):
+            if key in config and (not isinstance(config[key], str) or not config[key]):
+                raise ValueError(f"Configuration {key} must be a nonempty string.")
+        if config.get("mode", "realistic") not in ("dev", "realistic"):
+            raise ValueError("Configuration mode must be dev or realistic.")
+        timeout = config.get("connection_timeout", 15.0)
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not 0 < timeout < float("inf")
+        ):
+            raise ValueError(
+                "Configuration connection_timeout must be a positive number."
+            )
+        # Fill positional credentials when the command begins immediately or arguments are absent.
+        command_names = set(_COMMANDS) | {"exec", "list", "inspect", "history", "wait"}
+        positionals = []
+        skip = False
+        for arg in args:
+            if skip:
+                skip = False
+                continue
+            if arg in {
+                "--config",
+                "--gsm-url",
+                "--username",
+                "--tenant",
+                "--mode",
+                "--error-policy",
+                "--connection-timeout",
+            }:
+                skip = True
+            elif not arg.startswith("-"):
+                if arg in command_names:
+                    break
+                positionals.append(arg)
+                if len(positionals) == 2:
+                    break
+        option_values = {}
+        for name in ("username", "tenant"):
+            for i, arg in enumerate(args):
+                if arg == "--" + name and i + 1 < len(args):
+                    option_values[name] = args[i + 1]
+                elif arg.startswith("--" + name + "="):
+                    option_values[name] = arg.split("=", 1)[1]
+        missing = [
+            option_values.get(name, config.get(name))
+            for name in ("username", "tenant")[len(positionals) :]
+        ]
+        if any(value is None for value in missing):
+            raise ValueError(
+                "Username and tenant are required (arguments or configuration)."
+            )
+        # Insert immediately after existing positional credentials, or at the beginning.
+        if missing:
+            index = args.index(positionals[-1]) + 1 if positionals else 0
+            args[index:index] = [str(value) for value in missing]
+        parsed = parser.parse_args(args)
+        parsed.username = parsed.username_option or parsed.username
+        parsed.tenant = parsed.tenant_option or parsed.tenant
+        parsed.gsm_url = parsed.gsm_url or config.get("gsm_url")
+        parsed.mode = parsed.mode or config.get("mode", "realistic")
+        parsed.error_policy = parsed.error_policy or config.get("error_policy")
+        parsed.connection_timeout = parsed.connection_timeout or timeout
+        if parsed.gsm_url:
+            url = urlparse(parsed.gsm_url)
+            if (
+                url.scheme not in ("http", "https")
+                or not url.netloc
+                or url.username
+                or url.password
+                or url.query
+                or url.fragment
+                or url.path not in ("", "/")
+            ):
+                raise ValueError(
+                    "GSM URL must be an HTTP(S) origin without credentials, path, query or fragment."
+                )
+            parsed.gsm_url = parsed.gsm_url.rstrip("/")
         exit_code = asyncio.run(_run(parsed))
         if exit_code:
             parser.exit(exit_code)
