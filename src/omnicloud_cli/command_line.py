@@ -36,6 +36,7 @@ from omnicloud_cli import exec_session
 from omnicloud_cli.billing_manager import BillingManagerClient
 from omnicloud_cli.control_display import render_control
 from omnicloud_cli.customer_controller import CustomerControllerClient
+from omnicloud_cli.gsm_connection import GSMTransport
 from omnicloud_cli.keycloak_auth import KeycloakAuthenticator
 
 console = Console()
@@ -1095,7 +1096,8 @@ async def _session(
     tls_context: ssl.SSLContext | None = None,
     gsm_url: str | None = None,
     mode: str = "realistic",
-    connection_timeout: float = 15.0,
+    connection_timeout: float | None = None,
+    request_timeout: float = 120.0,
 ):
     password = os.environ.get("KEYCLOAK_PASSWORD")
     if not password:
@@ -1120,10 +1122,25 @@ async def _session(
         realm = _setting("KEYCLOAK_REALM", "omnisat")
         token_url = f"{gsm_url}/keycloak/realms/{realm}/protocol/openid-connect/token"
         headers = {"X-GSM-Mode": mode}
-    timeout = httpx.Timeout(15.0, connect=connection_timeout)
+    timeout = httpx.Timeout(request_timeout if gsm_url else 15.0)
+    transport = (
+        GSMTransport(
+            gsm_url,
+            mode,
+            connection_timeout,
+            tls_context or _tls_context(False),
+            request_timeout,
+        )
+        if gsm_url
+        else None
+    )
     tls_context = tls_context or _tls_context(False)
     async with httpx.AsyncClient(
-        base_url=controller_url, verify=tls_context, headers=headers, timeout=timeout
+        base_url=controller_url,
+        verify=tls_context,
+        headers=headers,
+        timeout=timeout,
+        transport=transport,
     ) as controller_http:
         async with (
             httpx.AsyncClient(
@@ -1131,9 +1148,13 @@ async def _session(
                 verify=tls_context,
                 headers=headers,
                 timeout=timeout,
+                transport=transport,
             ) as billing_http,
             httpx.AsyncClient(
-                verify=tls_context, headers=headers, timeout=timeout
+                verify=tls_context,
+                headers=headers,
+                timeout=timeout,
+                transport=transport,
             ) as keycloak_http,
         ):
             authenticator = KeycloakAuthenticator(
@@ -1143,6 +1164,8 @@ async def _session(
             tokens = await authenticator.password_grant(
                 username=username, password=password, client_id=client_id
             )
+
+            password = None
 
             async def refresh_access_token() -> str:
                 return (await authenticator.refresh(client_id=client_id)).access_token
@@ -2500,6 +2523,12 @@ def _confirm_storage_delete(args: argparse.Namespace) -> None:
 
 async def _run(args: argparse.Namespace) -> int:
     _confirm_storage_delete(args)
+    if (
+        getattr(args, "gsm_url", None)
+        and args.mode == "realistic"
+        and args.command is None
+    ):
+        raise ValueError("Realistic mode currently supports one-shot commands only.")
     if getattr(args, "gsm_url", None) and args.command == "exec":
         raise ValueError("Exec is not supported through GSM yet.")
     if args.command == "exec":
@@ -2524,6 +2553,7 @@ async def _run(args: argparse.Namespace) -> int:
             gsm_url=args.gsm_url,
             mode=args.mode,
             connection_timeout=args.connection_timeout,
+            request_timeout=args.request_timeout,
         )
     async with _session(args.username, args.tenant, **session_options) as (
         client,
@@ -2596,6 +2626,7 @@ def _parser() -> argparse.ArgumentParser:
     mode_group.add_argument("--dev", dest="mode", action="store_const", const="dev")
     parser.add_argument("--error-policy")
     parser.add_argument("--connection-timeout", type=_positive_float)
+    parser.add_argument("--request-timeout", type=_positive_float)
     parser.add_argument("username", help="Keycloak username")
     parser.add_argument("tenant", help="Expected tenant_id claim")
     parser.add_argument(
@@ -2638,6 +2669,7 @@ def main() -> None:
             "mode",
             "error_policy",
             "connection_timeout",
+            "request_timeout",
         }
         if set(config) - allowed:
             raise ValueError(
@@ -2649,15 +2681,22 @@ def main() -> None:
                 raise ValueError(f"Configuration {key} must be a nonempty string.")
         if config.get("mode", "realistic") not in ("dev", "realistic"):
             raise ValueError("Configuration mode must be dev or realistic.")
-        timeout = config.get("connection_timeout", 15.0)
-        if (
+        timeout = config.get("connection_timeout")
+        if timeout is not None and (
             isinstance(timeout, bool)
             or not isinstance(timeout, (int, float))
             or not 0 < timeout < float("inf")
         ):
             raise ValueError(
-                "Configuration connection_timeout must be a positive number."
+                "Configuration connection_timeout must be null or a positive number."
             )
+        request_timeout = config.get("request_timeout", 120.0)
+        if (
+            isinstance(request_timeout, bool)
+            or not isinstance(request_timeout, (int, float))
+            or not 0 < request_timeout < float("inf")
+        ):
+            raise ValueError("Configuration request_timeout must be a positive number.")
         # Fill positional credentials when the command begins immediately or arguments are absent.
         command_names = set(_COMMANDS) | {"exec", "list", "inspect", "history", "wait"}
         positionals = []
@@ -2674,6 +2713,7 @@ def main() -> None:
                 "--mode",
                 "--error-policy",
                 "--connection-timeout",
+                "--request-timeout",
             }:
                 skip = True
             elif not arg.startswith("-"):
@@ -2708,6 +2748,7 @@ def main() -> None:
         parsed.mode = parsed.mode or config.get("mode", "realistic")
         parsed.error_policy = parsed.error_policy or config.get("error_policy")
         parsed.connection_timeout = parsed.connection_timeout or timeout
+        parsed.request_timeout = parsed.request_timeout or request_timeout
         if parsed.gsm_url:
             url = urlparse(parsed.gsm_url)
             if (
