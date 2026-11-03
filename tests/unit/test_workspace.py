@@ -76,7 +76,7 @@ async def test_async_results_typing_layout_resize_and_clear(
         entered.set()
         await release.wait()
         kwargs["progress"]("progress message")
-        return {"pvcs": []}
+        return {"items": []}
 
     monkeypatch.setattr(cli, "_execute", execute)
     terminal = Terminal()
@@ -499,7 +499,7 @@ async def test_command_only_clear_during_execution(
         entered.set()
         kwargs["progress"]("\n".join(f"remote {i}" for i in range(80)))
         await release.wait()
-        return {"pvcs": []}
+        return {"items": []}
 
     monkeypatch.setattr(cli, "_execute", execute)
     with create_pipe_input() as pipe:
@@ -592,7 +592,7 @@ async def test_transfer_footer_survives_typing_resize_and_layout(
         await release.wait()
         callback(TransferProgress("uplink", 100, 100, "confirming"))
         await asyncio.sleep(0.3)
-        return {"bytes": 100}
+        return {"items": []}
 
     monkeypatch.setattr(cli, "_execute", execute)
     terminal = Terminal()

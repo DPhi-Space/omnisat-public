@@ -95,6 +95,8 @@ adding implicit mounts or derived paths.
 
 `delete NAME` asks for interactive confirmation. Non-interactive deletion is
 refused without `--yes`; that flag skips confirmation, not server protections.
+Queued deletion also requires `--yes`; use a one-shot command for interactive
+confirmation.
 Deletion is asynchronous: acceptance is not completion. Only customer-owned
 volumes can be deleted, not `default` or external volumes. Active Pods and
 references in current Workload Definitions block deletion. Cancel runs and

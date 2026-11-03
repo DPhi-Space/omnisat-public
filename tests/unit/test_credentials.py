@@ -243,7 +243,7 @@ async def test_one_shot_json_with_real_password_reader(monkeypatch, capsys):
     async def session(*args, **kwargs):
         assert kwargs["password"] == "secret"
         yield (
-            SimpleNamespace(list_storage_pvcs=AsyncMock(return_value={"items": []})),
+            SimpleNamespace(list_storage_volumes=AsyncMock(return_value={"items": []})),
             object(),
         )
 

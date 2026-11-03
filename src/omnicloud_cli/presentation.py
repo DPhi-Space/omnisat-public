@@ -40,4 +40,5 @@ def render_record(record, console):
                 detail=record.args.command == "inspect",
                 history=record.args.command in {"history", "build-history"},
                 file_tree_root=cli._file_tree_root(record.args),
+                storage_action=getattr(record.args, "storage_command", None),
             )

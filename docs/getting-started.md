@@ -56,7 +56,7 @@ Before installing the certificate, confirm its SHA-256 fingerprint through the
 separate channel provided during onboarding:
 
 ```text
-0A:FA:FB:04:63:CF:BB:3B:CA:65:0A:27:31:E1:88:6D:55:53:44:37:9A:04:8E:DA:42:3F:5E:B8:D4:A9:76:40
+E1:BD:C0:ED:2F:DF:6D:3C:F8:AB:C0:F4:0C:A7:9A:AA:F0:67:E0:E0:CC:E6:68:0B:DF:7C:CC:E2:9B:75:BD:C2
 ```
 
 Verify that the file in this repository has the expected fingerprint:

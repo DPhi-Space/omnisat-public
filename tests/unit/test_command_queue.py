@@ -66,7 +66,7 @@ async def test_offline_fifo_and_new_submissions_during_execution(
         if len(calls) == 1:
             entered.set()
             await finish.wait()
-        return {"pvcs": []}
+        return {"items": []}
 
     monkeypatch.setattr(cli, "_execute", execute)
     first, second = submit(queue), submit(queue)
@@ -366,7 +366,7 @@ async def test_real_session_refresh_partial_command_loss_and_new_budget(monkeypa
             if not rejected:
                 rejected = True
                 return httpx.Response(401)
-            return httpx.Response(200, json={"pvcs": []})
+            return httpx.Response(200, json={"items": []})
         # The compound billing command has dispatched its first read before losing communication.
         status.connection = "disconnected"
         return httpx.Response(200, json={})
@@ -402,3 +402,24 @@ async def test_real_session_refresh_partial_command_loss_and_new_budget(monkeypa
     finally:
         await queue.close(worker)
         await transport.aclose()
+
+
+def test_queued_storage_delete_requires_explicit_confirmation(setup_queue):
+    queue, _, _ = setup_queue
+    with pytest.raises(ValueError, match="--yes"):
+        submit(queue, "storage delete disposable")
+    assert not queue.records
+    record = submit(queue, "storage delete disposable --yes")
+    assert record.args.yes
+
+
+def test_queued_storage_result_uses_storage_renderer(monkeypatch):
+    from omnicloud_cli.command_queue import QueuedCommand
+    from omnicloud_cli.presentation import render_record
+
+    render = Mock()
+    monkeypatch.setattr(cli, "_render", render)
+    args = cli._command_parser().parse_args(["storage", "summary"])
+    record = QueuedCommand(1, args, result={"volumeCount": 0})
+    render_record(record, cli.console)
+    assert render.call_args.kwargs.get("storage_action") == "summary"

@@ -62,6 +62,11 @@ def capture_inputs(args):
                 args.input_request = cli._build_request(path)
     if args.command == "storage":
         action = args.storage_command
+        if action == "delete" and not args.yes:
+            raise ValueError(
+                "Queued storage deletion requires --yes; use a one-shot command "
+                "for interactive confirmation."
+            )
         remote = getattr(args, "remote_path", None)
         if remote is not None:
             cli.CustomerControllerClient._validate_remote_path(remote)
