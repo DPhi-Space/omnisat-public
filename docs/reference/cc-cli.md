@@ -7,7 +7,7 @@ It requires a username and Tenant ID:
 cc-cli USERNAME TENANT [--json] [--insecure] [COMMAND]
 ```
 
-Omit `COMMAND` to enter the interactive shell. The shell authenticates once,
+Omit `COMMAND` to enter the interactive shell. Direct sessions authenticate once,
 uses human-readable output, remembers observed Run and Build IDs for tab
 completion, and remains open after a command error.
 
@@ -95,6 +95,8 @@ adding implicit mounts or derived paths.
 
 `delete NAME` asks for interactive confirmation. Non-interactive deletion is
 refused without `--yes`; that flag skips confirmation, not server protections.
+Queued deletion also requires `--yes`; use a one-shot command for interactive
+confirmation.
 Deletion is asynchronous: acceptance is not completion. Only customer-owned
 volumes can be deleted, not `default` or external volumes. Active Pods and
 references in current Workload Definitions block deletion. Cancel runs and
@@ -205,7 +207,7 @@ default. Change these with `--interval` and `--timeout`.
 A wait observes only. A timeout, Ctrl-C, or closed terminal does not cancel the
 remote resource. Use `run cancel` or `build cancel` separately.
 
-In the interactive shell, Ctrl-C stops the running command and returns to the
+In the direct interactive shell, Ctrl-C stops the running command and returns to the
 `cc-cli>` prompt. A command that changes state, such as `run create`, may
 already have taken effect. At the prompt, Ctrl-C discards the current line; use
 `quit`, `exit`, or Ctrl-D to leave the shell.
@@ -224,8 +226,12 @@ itself succeeds. Use the returned phase when writing automation.
 
 ## Credentials and local state
 
-If `KEYCLOAK_PASSWORD` is unset, the client prompts without displaying the
-password. The client never persists your password or tokens.
+At startup, the client uses a nonempty `KEYCLOAK_PASSWORD` when available;
+otherwise it prompts automatically, showing `*` characters as you type. This
+applies to direct access, dev and realistic modes, and one-shot commands.
+Empty passwords prompt again. Without interactive stdin, set `KEYCLOAK_PASSWORD`.
+Passwords never enter command history, and the client never persists passwords
+or tokens. Password prompts go to stderr so one-shot JSON stdout stays clean.
 
 Observed Run and Build IDs are stored for completion in
 `${XDG_CACHE_HOME}/omnicloud-cli/ids.json`, or
@@ -264,3 +270,200 @@ cc-cli> bl s c
 
 Interactive builtins also accept `h` (help), `c` (clear), and `q`
 (quit). Tab completion and contextual help recognize aliases.
+
+### Ground Station Manager
+
+Configure defaults in `$XDG_CONFIG_HOME/omnisat/config.json` (or
+`~/.config/omnisat/config.json` when XDG_CONFIG_HOME is unset), or select a
+file with `--config`. For example:
+
+```json
+{"gsm_url":"http://127.0.0.1:8000","username":"alice","tenant":"team-a","mode":"dev","error_policy":"fail","connection_timeout":15}
+```
+
+Run `cc-cli --dev --json workload list`. `--gsm-url`, `--username`, `--tenant`,
+`--mode` and `--dev` override configuration; the original `USERNAME TENANT`
+positionals remain supported. Set `KEYCLOAK_PASSWORD` or enter the password at
+an interactive prompt. Never put passwords in the configuration file.
+
+The CLI sends `X-GSM-Mode` on every HTTP request. The gateway routes `/keycloak/` to
+Keycloak and the other customer paths to the satellite gateway. Realistic mode
+is the default and waits for fresh IDRS connectivity;
+dev mode must be enabled by the operator. Error policy controls the interactive queue. Connection
+timeout bounds pre-dispatch waiting as described below. Interactive exec over WebSocket
+is not yet supported through this gateway.
+
+Interactive gateway sessions show a live IDRS status below the prompt.
+The status reflects observed connectivity: connected, disconnected, unknown, or
+status unavailable. In dev mode, direct access remains available independently of
+the observed communication status. The CLI does not currently predict the next
+communication window.
+
+### Status symbols and mode colors
+
+DEV · direct is bright cyan and REALISTIC is bright magenta. The `cc-cli>` prompt uses the same
+mode color. Connection colors are independent of mode: dev access can execute
+while IDRS is disconnected, unknown, or unavailable.
+
+```text
+DEV · direct | IDRS ○ | ≡ 2 | ▶ #4
+REALISTIC | IDRS ● | ≡ 0 | ▶ — | ⏸ user
+```
+
+| Indicator | Meaning |
+| --- | --- |
+| Green `●` | IDRS is confirmed connected. |
+| Red `○` | IDRS is confirmed disconnected. |
+| Amber `◌` | Telemetry cannot establish IDRS connectivity. |
+| Amber `◌` | The status endpoint is unreachable or returned invalid data. |
+| `≡ N` | Pending command count, including zero. |
+| `▶ #ID` / `▶ —` | Active command ID / idle. |
+| `⏸ REASON` | Queue pause reason; omitted while the queue is not paused. |
+
+The interactive `help` command includes this legend. Text and symbols remain
+readable without color; `NO_COLOR=1` disables color. Direct sessions without a
+gateway use a neutral prompt. Startup status messages go to stderr, preserving
+one-shot JSON stdout.
+
+### Interactive workspace
+
+Queued gateway sessions in both DEV and REALISTIC use independent command/input
+and response panes. `--layout auto|right|bottom|inline` overrides the JSON
+configuration key `layout`; the default is `auto`. Auto puts responses on the
+right at 120 columns or more, and below otherwise, including after resizing.
+`inline` selects the line-oriented display. Terminals without suitable output
+fall back to inline with a notice. Direct sessions and one-shot/JSON commands
+keep their existing presentation.
+
+Use `layout auto|right|bottom|inline` to change only the current session.
+Ctrl-Space toggles right/bottom and selects that orientation until `layout auto`.
+F6 switches between input and responses; Escape returns to input. Page Up/Down,
+Ctrl-Home/End, and the mouse wheel navigate responses. Panes and Help use thin,
+bold borders and titles in electric cyan (`#00E5FF`) for DEV or vivid magenta
+(`#FF4FD8`) for REALISTIC, with terminal color-depth fallback. Command and response contents
+remain neutral. Help highlights headings in the mode color, command names in
+cyan, shortcuts in amber, and aliases in dim text. Only the compact status row
+stays at the bottom. New output follows only while at the bottom; returning to
+the bottom resumes following.
+
+The prompt starts at the top of the command pane and moves down as commands,
+acceptance messages, and local output accumulate. Once full, the transcript
+scrolls upward while input stays visible. Usage errors and local validation,
+queue listings, layout feedback, and credential controls appear beside input.
+Queued execution results, progress, remote errors, and authentication failures
+appear in responses, labeled by command ID. Text and tables reflow to the
+response width. Responses remain until session exit.
+
+`help`, `h`, Ctrl+/, and F1 open a centered help overlay grouped into Commands,
+Queue, Layout and shortcuts, and Status. Each command appears once with its
+aliases and description. Contextual help such as `help storage` uses the same
+panel and retains usage, arguments, options, and defaults. `j`/`k` scroll help
+down/up, alongside arrow keys, Page Up/Down, and Home/End. Escape closes help,
+and Ctrl+/ or F1 toggle it. Closing
+restores prior focus, input, and transcript scroll positions. Background work
+continues while help is open. Help shortcuts are disabled during password entry.
+Inline mode prints the same styled help content without an overlay. `NO_COLOR`
+disables help colors without changing its structure. Scrollbars are
+hidden; keyboard and mouse scrolling remain available.
+
+Completion suggestions appear while typing or on Tab, inside the command pane.
+Arrow keys select suggestions; Escape dismisses the popup without submitting.
+Aliases share one suggestion, such as `storage (s)` or `workload (wl, w)`.
+Matching an alias and selecting the suggestion inserts the canonical command;
+manually entered aliases remain valid. Inline prompts use the same grouping.
+Masked password input never offers completions.
+`clear` (or `c`) and Ctrl+L clear only the command transcript, returning its
+prompt to the top. Ctrl+L preserves typed input and history. Response contents
+and scroll position, queue records, and execution are preserved. Inline mode
+retains normal terminal clearing. `queue clear` still cancels pending work.
+Below 60 columns or 12 rows, the shell retains responses and shows input, status,
+and a resize notice.
+
+`queue login` uses a masked credential prompt excluded from transcripts and
+history. Ctrl-C clears command input while background work continues. Quit/EOF
+restores the terminal before any warning about interrupted remote work is printed.
+
+### Queue execution
+
+One-shot gateway commands capture credentials at startup, wait for communication,
+authenticate, and execute. Dev mode skips the connectivity wait.
+
+Interactive gateway shells open after startup password entry in both modes, even
+while disconnected, without making an authentication request. Initial password
+entry does not pause the queue or require `queue login` or `queue resume`. The
+first queued command authenticates when its mode permits dispatch. Service
+commands are validated and accepted into a session-local FIFO queue. Each
+accepted command receives a numeric ID and returns immediately to the prompt. One command executes at a time; new
+submissions join the queue. Realistic mode starts pending work when IDRS is observed
+as connected; dev mode can dispatch immediately. The status line shows the mode,
+IDRS connection, pending count, active command ID, and a reason when paused. Authentication state is not displayed.
+
+| Local control | Effect |
+| --- | --- |
+| `queue list` | Inspect pending, active, completed, failed, uncertain, and canceled records. |
+| `queue pause` | Prevent another command from starting; let the active command finish. |
+| `queue resume` | Acknowledge a pause and permit subsequent commands when communication allows. |
+| `queue cancel ID` | Remove a pending command; active commands cannot be canceled. |
+| `queue clear` | Remove all pending commands; leave the active command alone. |
+| `queue login` | Enter a corrected password in a masked prompt, then use `queue resume`. |
+| `help`, `clear`, `quit` | Remain available while disconnected or executing. |
+
+Startup obtains credentials automatically from `KEYCLOAK_PASSWORD` or the masked
+password prompt, before communication polling starts. `queue login` is for
+explicit credential correction; it prompts even if an environment password is
+set and requires `queue resume` afterward. Credentials and tokens stay in memory
+and are excluded from queue listings. Authentication failures pause execution
+and require explicit credential
+correction before resuming. A failed initial login leaves its service command
+pending because execution has not started. A refresh failure during an active
+service command fails that command; resume does not replay it.
+
+YAML workload/build inputs and regular upload files are captured in memory at
+submission. Editing or deleting the source later cannot change queued work. Streams,
+devices, directories as upload sources, and interactive `run exec` are rejected.
+Download destinations are checked locally at submission and again at execution.
+Commands do not substitute values or resolve dependencies from earlier results.
+
+`--error-policy fail|continue` (or JSON `error_policy`) defaults to `fail`.
+`fail` records an ordinary failure and pauses before the next command; `continue`
+records it and proceeds. Unknown outcomes, including partial commands whose later
+requests cannot dispatch, always pause and are never replayed automatically.
+`queue resume` permits subsequent commands; retrying a failed or uncertain command
+requires a new submission. Only the existing narrow per-request retry after an
+explicit pre-dispatch refusal is allowed.
+
+Ctrl-C clears prompt input without canceling background execution; use queue
+controls to manage pending work. Quit/EOF discards pending commands and closes
+clients and tasks. Interrupted active work is reported as potentially having taken
+effect remotely. Records and input snapshots exist only for this CLI session and
+are discarded on exit. Results and errors include their command IDs.
+
+Connection waiting is unlimited by default. Set JSON `connection_timeout` to
+`null` for unlimited or to positive seconds, or use `--connection-timeout SECONDS`.
+One-shot initial login gets its own budget. Each queued command gets a fresh budget
+shared by its initial authentication or token refresh and all its requests. Idle
+queue and prompt time consume none of it.
+Connection waiting is separate from HTTP I/O timeouts. `--request-timeout SECONDS` or JSON
+`request_timeout` controls the gateway HTTP timeout floor (default 120 seconds),
+retaining longer operation-specific values. Progress goes to stderr.
+
+For one-shot execution, a timeout before dispatch reports `Command not sent` and exits nonzero.
+`Outcome unknown` means execution may have occurred but the response may have
+been lost; the CLI exits nonzero and does not replay it. Definite authorization
+and backend errors retain their original meaning. A definite 401 can refresh the
+token once and repeat the rejected request. Compound commands can partially
+complete; a later unsent request does not erase earlier execution.
+
+Commands run sequentially with current authentication at dispatch. Streamed
+uploads refused by a gate race are reported unsent rather than replaying a
+consumed input stream.
+
+
+During interactive file transfers, the footer shows orange `↑UL` uplink progress
+or blue `↓DL` downlink progress on the right. Known sizes show a percentage and
+transferred/total bytes; waiting or unknown sizes use an animated bar. Uplink
+counts bytes handed toward GSM and stays at `confirming` until the service
+acknowledges success. Downlink finishes after the destination file is replaced.
+The footer shortens on narrow terminals, and progress disappears when the
+command ends. Outcomes remain in command results; progress adds no transcript
+entries. `NO_COLOR` disables transfer colors.

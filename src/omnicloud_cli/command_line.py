@@ -1,8 +1,6 @@
 # PYTHON_ARGCOMPLETE_OK
-
 import argparse
 import asyncio
-import getpass
 import json
 import os
 import readline
@@ -18,6 +16,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
+from typing import Any
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -25,6 +24,7 @@ import argcomplete
 import httpx
 import yaml
 from argcomplete.completers import FilesCompleter
+from prompt_toolkit import PromptSession
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -34,10 +34,20 @@ from rich.tree import Tree
 from omnicloud_cli import exec_session
 from omnicloud_cli.billing_manager import BillingManagerClient
 from omnicloud_cli.control_display import render_control
+from omnicloud_cli.credentials import read_password
 from omnicloud_cli.customer_controller import CustomerControllerClient
+from omnicloud_cli.gsm_connection import BorrowedTransport, GSMStatus, GSMTransport
 from omnicloud_cli.keycloak_auth import KeycloakAuthenticator
+from omnicloud_cli.presentation import OutputConsole
+from omnicloud_cli.status_display import (
+    MODE_COLORS,
+    TERMINAL_STYLE,
+    mode_text,
+    prompt_fragments,
+)
+from omnicloud_cli.transfer_progress import TransferCallback
 
-console = Console()
+console = OutputConsole()
 _DEFAULT_CONTROLLER_URL = "https://api.dphi.space/customer-controller"
 _DEFAULT_DOWNLINK_URL = "https://api.dphi.space/downlink"
 _DEFAULT_BILLING_MANAGER_URL = "https://api.dphi.space/billing-manager"
@@ -273,7 +283,12 @@ def _format_error(error: Exception) -> str:
     context: list[str] = []
     if isinstance(error, httpx.HTTPStatusError):
         try:
-            payload = error.response.json()
+            response_text = error.response.text
+        except httpx.ResponseNotRead:
+            # A closed or unread stream may have no body available for diagnostics.
+            response_text = ""
+        try:
+            payload = json.loads(response_text)
         except ValueError:
             payload = None
         detail = payload.get("detail") if isinstance(payload, dict) else None
@@ -294,8 +309,8 @@ def _format_error(error: Exception) -> str:
                 details.append(f"{path}: {item_message}" if path else item_message)
             if details:
                 message = "; ".join(details)
-        elif error.response.text:
-            message = error.response.text
+        elif response_text:
+            message = response_text
         context = [
             f"Request: {error.request.method} {error.request.url}",
             f"Response: {error.response.status_code} {error.response.reason_phrase}",
@@ -1088,9 +1103,18 @@ def _command_parser() -> argparse.ArgumentParser:
 
 @asynccontextmanager
 async def _session(
-    username: str, tenant: str, *, tls_context: ssl.SSLContext | None = None
+    username: str,
+    tenant: str,
+    *,
+    tls_context: ssl.SSLContext | None = None,
+    gsm_url: str | None = None,
+    mode: str = "realistic",
+    connection_timeout: float | None = None,
+    request_timeout: float = 120.0,
+    command_transport: GSMTransport | None = None,
+    password: str | None = None,
 ):
-    password = os.environ.get("KEYCLOAK_PASSWORD") or getpass.getpass("Password: ")
+    password = password or await read_password()
     controller_url = (
         os.environ.get("CUSTOMER_CONTROLLER_URL", _DEFAULT_CONTROLLER_URL).rstrip("/")
         + "/"
@@ -1100,15 +1124,49 @@ async def _session(
         + "/"
     )
     token_url = _keycloak_token_url()
+    headers = {}
+    if gsm_url:
+        controller_url = gsm_url + "/customer-controller/"
+        billing_manager_url = gsm_url + "/billing-manager/"
+        realm = _setting("KEYCLOAK_REALM", "omnisat")
+        token_url = f"{gsm_url}/keycloak/realms/{realm}/protocol/openid-connect/token"
+        headers = {"X-GSM-Mode": mode}
+    timeout = httpx.Timeout(request_timeout if gsm_url else 15.0)
+    transport = command_transport or (
+        GSMTransport(
+            gsm_url,
+            mode,
+            connection_timeout,
+            tls_context or _tls_context(False),
+            request_timeout,
+        )
+        if gsm_url
+        else None
+    )
+    if command_transport is not None:
+        transport = BorrowedTransport(command_transport)
     tls_context = tls_context or _tls_context(False)
     async with httpx.AsyncClient(
-        base_url=controller_url, verify=tls_context
+        base_url=controller_url,
+        verify=tls_context,
+        headers=headers,
+        timeout=timeout,
+        transport=transport,
     ) as controller_http:
         async with (
             httpx.AsyncClient(
-                base_url=billing_manager_url, verify=tls_context
+                base_url=billing_manager_url,
+                verify=tls_context,
+                headers=headers,
+                timeout=timeout,
+                transport=transport,
             ) as billing_http,
-            httpx.AsyncClient(verify=tls_context) as keycloak_http,
+            httpx.AsyncClient(
+                verify=tls_context,
+                headers=headers,
+                timeout=timeout,
+                transport=transport,
+            ) as keycloak_http,
         ):
             authenticator = KeycloakAuthenticator(
                 keycloak_http, token_url=token_url, tenant_id=tenant
@@ -1118,6 +1176,8 @@ async def _session(
                 username=username, password=password, client_id=client_id
             )
 
+            password = None
+
             async def refresh_access_token() -> str:
                 return (await authenticator.refresh(client_id=client_id)).access_token
 
@@ -1125,9 +1185,15 @@ async def _session(
                 controller_http,
                 access_token=tokens.access_token,
                 refresh_access_token=refresh_access_token,
-                ai_base_url=os.environ.get("VLLM_BASE_URL", _DEFAULT_VLLM_URL),
-                downlink_base_url=os.environ.get(
-                    "DOWNLINK_SERVICE_URL", _DEFAULT_DOWNLINK_URL
+                ai_base_url=(
+                    gsm_url + "/vllm"
+                    if gsm_url
+                    else os.environ.get("VLLM_BASE_URL", _DEFAULT_VLLM_URL)
+                ),
+                downlink_base_url=(
+                    gsm_url + "/downlink"
+                    if gsm_url
+                    else os.environ.get("DOWNLINK_SERVICE_URL", _DEFAULT_DOWNLINK_URL)
                 ),
             )
             billing = BillingManagerClient(
@@ -1187,6 +1253,7 @@ async def _execute(
     *,
     billing_client: BillingManagerClient | None = None,
     progress: Callable[[str], None] | None = None,
+    transfer_progress: TransferCallback | None = None,
 ) -> object:
     if args.command == "billing":
         if billing_client is None:
@@ -1248,11 +1315,30 @@ async def _execute(
             )
         if args.storage_command == "uplink":
             return await client.uplink_file(
-                args.pvc_name, args.local_path, args.remote_path
+                args.pvc_name,
+                args.local_path,
+                args.remote_path,
+                **(
+                    {"transfer_progress": transfer_progress}
+                    if transfer_progress
+                    else {}
+                ),
+                **(
+                    {"snapshot": args.input_bytes}
+                    if hasattr(args, "input_bytes")
+                    else {}
+                ),
             )
         if args.storage_command == "downlink":
             return await client.downlink_file(
-                args.pvc_name, args.remote_path, args.local_path
+                args.pvc_name,
+                args.remote_path,
+                args.local_path,
+                **(
+                    {"transfer_progress": transfer_progress}
+                    if transfer_progress
+                    else {}
+                ),
             )
         raise ValueError(f"unsupported storage action: {args.storage_command}")
     if args.command == "get":
@@ -1276,21 +1362,35 @@ async def _execute(
             **(
                 await client.create_definition(
                     args.definition_name,
-                    spec=_workload_spec(args.workload),
+                    spec=(
+                        args.input_spec
+                        if hasattr(args, "input_spec")
+                        else _workload_spec(args.workload)
+                    ),
                     idempotency_key=key,
                 )
             ),
         }
     if args.command == "update":
         return await client.update_definition(
-            args.definition_name, spec=_workload_spec(args.workload)
+            args.definition_name,
+            spec=(
+                args.input_spec
+                if hasattr(args, "input_spec")
+                else _workload_spec(args.workload)
+            ),
         )
     if args.command == "run":
         key = args.idempotency_key or uuid4().hex
         return {
             "idempotencyKey": key,
             "run": await client.start_ad_hoc_run(
-                spec=_workload_spec(args.workload), idempotency_key=key
+                spec=(
+                    args.input_spec
+                    if hasattr(args, "input_spec")
+                    else _workload_spec(args.workload)
+                ),
+                idempotency_key=key,
             ),
         }
     if args.command == "build":
@@ -1298,7 +1398,12 @@ async def _execute(
         return {
             "idempotencyKey": key,
             "build": await client.create_build(
-                request=_build_request(args.request), idempotency_key=key
+                request=(
+                    args.input_request
+                    if hasattr(args, "input_request")
+                    else _build_request(args.request)
+                ),
+                idempotency_key=key,
             ),
         }
     if args.command == "builds":
@@ -2337,6 +2442,8 @@ async def _prompt(
     tenant: str | None = None,
     *,
     billing_client: BillingManagerClient | None = None,
+    gsm_status: GSMStatus | None = None,
+    command_transport: GSMTransport | None = None,
 ) -> None:
     parser = _command_parser()
     known_run_ids = set(_cached_ids(tenant, "run"))
@@ -2351,13 +2458,35 @@ async def _prompt(
     readline.parse_and_bind("set enable-keypad on")
     readline.parse_and_bind("tab: complete")
     readline.set_completer(complete)
+    session = None
+    if gsm_status is not None:
+        from omnicloud_cli.completion import CustomerCompleter
+
+        session = PromptSession(
+            completer=CustomerCompleter(known_run_ids, known_build_ids),
+            bottom_toolbar=getattr(gsm_status, "formatted_label", gsm_status.label),
+            style=TERMINAL_STYLE,
+        )
+
+        def update_status():
+            if session.app.is_running:
+                session.app.invalidate()
+            else:
+                print(gsm_status.label(), file=sys.stderr)
+
+        gsm_status.invalidate = update_status
     console.print("Connected. Type help for commands, or quit to exit.")
     while True:
         try:
             # Read on the main thread so readline handles Ctrl-C itself. From a
             # worker thread, macOS libedit leaves SIGINT blocked afterwards.
-            with _sigint_handler(signal.default_int_handler):
-                line = input("cc-cli> ")
+            if session is not None:
+                line = await session.prompt_async(
+                    prompt_fragments(getattr(gsm_status, "mode", None))
+                )
+            else:
+                with _sigint_handler(signal.default_int_handler):
+                    line = input("cc-cli> ")
         except KeyboardInterrupt:
             print()
             continue
@@ -2401,6 +2530,8 @@ async def _prompt(
                 )
                 continue
             _confirm_storage_delete(args)
+            if command_transport is not None:
+                command_transport.begin_command()
             command_task = asyncio.create_task(
                 _execute(
                     client, args, billing_client=billing_client, progress=console.print
@@ -2468,9 +2599,48 @@ def _confirm_storage_delete(args: argparse.Namespace) -> None:
 
 async def _run(args: argparse.Namespace) -> int:
     _confirm_storage_delete(args)
+    if not getattr(args, "gsm_url", None):
+        try:
+            return await _run_session(args)
+        except EOFError:
+            return 0
+    if args.command == "exec":
+        raise ValueError("Exec is not supported with --gsm-url yet.")
+    try:
+        password = await read_password()
+    except EOFError:
+        return 0
+    status = GSMStatus(args.gsm_url, args.mode, _tls_context(args.insecure))
+
+    # Start polling only after password entry so status output cannot disrupt it.
+    def report():
+        print(status.label(), file=sys.stderr)
+
+    status.invalidate = report
+    task = asyncio.create_task(status.run())
+    try:
+        return await _run_session(args, status, password=password)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await status.client.aclose()
+
+
+async def _run_session(
+    args: argparse.Namespace,
+    status: GSMStatus | None = None,
+    *,
+    password: str | None = None,
+) -> int:
+    if getattr(args, "gsm_url", None) and args.command == "exec":
+        raise ValueError("Exec is not supported with --gsm-url yet.")
     if args.command == "exec":
         exec_session.require_terminal(sys.stdin, sys.stdout)
-    if args.command == "billing":
+    if getattr(args, "gsm_url", None):
+        Console(stderr=True).print(
+            Text(mode_text(args.mode), style=f"bold {MODE_COLORS[args.mode]}")
+        )
+    elif args.command == "billing":
         _check_billing_dns(
             os.environ.get("BILLING_MANAGER_URL", _DEFAULT_BILLING_MANAGER_URL)
         )
@@ -2479,52 +2649,93 @@ async def _run(args: argparse.Namespace) -> int:
             "CUSTOMER_CONTROLLER_URL", _DEFAULT_CONTROLLER_URL
         )
         _check_controller_dns(controller_url)
-    _check_keycloak_dns(_keycloak_token_url())
+    if not getattr(args, "gsm_url", None):
+        _check_keycloak_dns(_keycloak_token_url())
     tls_context = _tls_context(args.insecure)
-    async with _session(args.username, args.tenant, tls_context=tls_context) as (
-        client,
-        billing_client,
-    ):
-        if args.command == "exec":
-            return await exec_session.run_exec(
-                exec_session.exec_url(
-                    controller_url,
-                    args.run_id,
-                    component=args.component,
-                    command=args.exec_command,
-                ),
-                access_token=client.access_token,
-                ssl_context=tls_context,
+    session_options: dict[str, Any] = {"tls_context": tls_context}
+    if password is not None:
+        session_options["password"] = password
+    command_transport = None
+    if getattr(args, "gsm_url", None):
+        command_transport = GSMTransport(
+            args.gsm_url,
+            args.mode,
+            args.connection_timeout,
+            tls_context,
+            args.request_timeout,
+        )
+        session_options.update(
+            command_transport=command_transport,
+            gsm_url=args.gsm_url,
+            mode=args.mode,
+            connection_timeout=args.connection_timeout,
+            request_timeout=args.request_timeout,
+        )
+    try:
+        if status is not None and args.command is None:
+            from omnicloud_cli.command_queue import queue_prompt
+
+            await queue_prompt(args, status, command_transport, session_options)
+            return 0
+        async with _session(args.username, args.tenant, **session_options) as (
+            client,
+            billing_client,
+        ):
+            if args.command == "exec":
+                return await exec_session.run_exec(
+                    exec_session.exec_url(
+                        controller_url,
+                        args.run_id,
+                        component=args.component,
+                        command=args.exec_command,
+                    ),
+                    access_token=client.access_token,
+                    ssl_context=tls_context,
+                )
+            # Login has its own wait budget. Idle prompt time consumes none of it.
+            if command_transport is not None:
+                command_transport.begin_command()
+            if args.command is None:
+                prompt_options = {}
+                if status is not None:
+                    prompt_options = {
+                        "gsm_status": status,
+                        "command_transport": command_transport,
+                    }
+                await _prompt(
+                    client, args.tenant, billing_client=billing_client, **prompt_options
+                )
+                return 0
+            progress = (
+                (lambda message: print(message, file=sys.stderr))
+                if args.json
+                else console.print
             )
-        if args.command is None:
-            await _prompt(client, args.tenant, billing_client=billing_client)
-            return 0
-        progress = (
-            (lambda message: print(message, file=sys.stderr))
-            if args.json
-            else console.print
-        )
-        result = await _execute(
-            client, args, billing_client=billing_client, progress=progress
-        )
-        if args.command == "billing":
-            _render_billing(result, args, as_json=args.json)
-            return 0
-        _remember_run_ids(result, set(), tenant=args.tenant)
-        _remember_build_ids(result, set(), tenant=args.tenant)
-        _render(
-            result,
-            as_json=args.json,
-            detail=args.command == "inspect",
-            history=args.command in {"history", "build-history"},
-            file_tree_root=_file_tree_root(args),
-            storage_action=getattr(args, "storage_command", None),
-        )
-        return int(
-            args.command == "wait"
-            and isinstance(result, dict)
-            and result.get("phase") in {"Failed", "Canceled"}
-        )
+            result = await _execute(
+                client, args, billing_client=billing_client, progress=progress
+            )
+            if args.command == "billing":
+                _render_billing(result, args, as_json=args.json)
+                return 0
+            _remember_run_ids(result, set(), tenant=args.tenant)
+            _remember_build_ids(result, set(), tenant=args.tenant)
+            _render(
+                result,
+                as_json=args.json,
+                detail=args.command == "inspect",
+                history=args.command in {"history", "build-history"},
+                file_tree_root=_file_tree_root(args),
+                storage_action=getattr(args, "storage_command", None),
+            )
+            return int(
+                args.command == "wait"
+                and isinstance(result, dict)
+                and result.get("phase") in {"Failed", "Canceled"}
+            )
+
+    finally:
+        if command_transport is not None:
+            await command_transport.aclose()
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -2543,6 +2754,17 @@ def _parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    parser.add_argument("--config", help="JSON configuration file")
+    parser.add_argument("--gsm-url", help="Gateway URL for IDRS or dev access")
+    parser.add_argument("--username", dest="username_option")
+    parser.add_argument("--tenant", dest="tenant_option")
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument("--mode", choices=("dev", "realistic"))
+    mode_group.add_argument("--dev", dest="mode", action="store_const", const="dev")
+    parser.add_argument("--error-policy", choices=("fail", "continue"))
+    parser.add_argument("--layout", choices=("auto", "right", "bottom", "inline"))
+    parser.add_argument("--connection-timeout", type=_positive_float)
+    parser.add_argument("--request-timeout", type=_positive_float)
     parser.add_argument("username", help="Keycloak username")
     parser.add_argument("tenant", help="Expected tenant_id claim")
     parser.add_argument(
@@ -2560,8 +2782,135 @@ def _parser() -> argparse.ArgumentParser:
 def main() -> None:
     parser = _parser()
     argcomplete.autocomplete(parser)
-    parsed = parser.parse_args()
     try:
+        args = sys.argv[1:]
+        if "--help" in args or "-h" in args:
+            parser.parse_args(args)
+        config_parser = argparse.ArgumentParser(add_help=False)
+        config_parser.add_argument("--config")
+        config_arg, _ = config_parser.parse_known_args(args)
+        path = (
+            Path(config_arg.config).expanduser()
+            if config_arg.config
+            else Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+            / "omnisat/config.json"
+        )
+        config = json.loads(path.read_text()) if path.exists() else {}
+        if config_arg.config and not path.exists():
+            raise ValueError(f"Configuration file not found: {path}")
+        if not isinstance(config, dict):
+            raise ValueError("Configuration must be a JSON object.")
+        allowed = {
+            "layout",
+            "gsm_url",
+            "username",
+            "tenant",
+            "mode",
+            "error_policy",
+            "connection_timeout",
+            "request_timeout",
+        }
+        if set(config) - allowed:
+            raise ValueError(
+                "Unknown configuration keys: "
+                + ", ".join(sorted(set(config) - allowed))
+            )
+        for key in ("gsm_url", "username", "tenant", "mode", "error_policy"):
+            if key in config and (not isinstance(config[key], str) or not config[key]):
+                raise ValueError(f"Configuration {key} must be a nonempty string.")
+        if config.get("mode", "realistic") not in ("dev", "realistic"):
+            raise ValueError("Configuration mode must be dev or realistic.")
+        if config.get("error_policy", "fail") not in ("fail", "continue"):
+            raise ValueError("Configuration error_policy must be fail or continue.")
+        if config.get("layout", "auto") not in ("auto", "right", "bottom", "inline"):
+            raise ValueError(
+                "Configuration layout must be auto, right, bottom, or inline."
+            )
+        timeout = config.get("connection_timeout")
+        if timeout is not None and (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not 0 < timeout < float("inf")
+        ):
+            raise ValueError(
+                "Configuration connection_timeout must be null or a positive number."
+            )
+        request_timeout = config.get("request_timeout", 120.0)
+        if (
+            isinstance(request_timeout, bool)
+            or not isinstance(request_timeout, (int, float))
+            or not 0 < request_timeout < float("inf")
+        ):
+            raise ValueError("Configuration request_timeout must be a positive number.")
+        # Fill positional credentials when the command begins immediately or arguments are absent.
+        command_names = set(_COMMANDS) | {"exec", "list", "inspect", "history", "wait"}
+        positionals = []
+        skip = False
+        for arg in args:
+            if skip:
+                skip = False
+                continue
+            if arg in {
+                "--config",
+                "--layout",
+                "--gsm-url",
+                "--username",
+                "--tenant",
+                "--mode",
+                "--error-policy",
+                "--connection-timeout",
+                "--request-timeout",
+            }:
+                skip = True
+            elif not arg.startswith("-"):
+                if arg in command_names:
+                    break
+                positionals.append(arg)
+                if len(positionals) == 2:
+                    break
+        option_values = {}
+        for name in ("username", "tenant"):
+            for i, arg in enumerate(args):
+                if arg == "--" + name and i + 1 < len(args):
+                    option_values[name] = args[i + 1]
+                elif arg.startswith("--" + name + "="):
+                    option_values[name] = arg.split("=", 1)[1]
+        missing = [
+            option_values.get(name, config.get(name))
+            for name in ("username", "tenant")[len(positionals) :]
+        ]
+        if any(value is None for value in missing):
+            raise ValueError(
+                "Username and tenant are required (arguments or configuration)."
+            )
+        # Insert immediately after existing positional credentials, or at the beginning.
+        if missing:
+            index = args.index(positionals[-1]) + 1 if positionals else 0
+            args[index:index] = [str(value) for value in missing]
+        parsed = parser.parse_args(args)
+        parsed.username = parsed.username_option or parsed.username
+        parsed.tenant = parsed.tenant_option or parsed.tenant
+        parsed.gsm_url = parsed.gsm_url or config.get("gsm_url")
+        parsed.mode = parsed.mode or config.get("mode", "realistic")
+        parsed.layout = parsed.layout or config.get("layout", "auto")
+        parsed.error_policy = parsed.error_policy or config.get("error_policy", "fail")
+        parsed.connection_timeout = parsed.connection_timeout or timeout
+        parsed.request_timeout = parsed.request_timeout or request_timeout
+        if parsed.gsm_url:
+            url = urlparse(parsed.gsm_url)
+            if (
+                url.scheme not in ("http", "https")
+                or not url.netloc
+                or url.username
+                or url.password
+                or url.query
+                or url.fragment
+                or url.path not in ("", "/")
+            ):
+                raise ValueError(
+                    "Gateway URL must be an HTTP(S) origin without credentials, path, query or fragment."
+                )
+            parsed.gsm_url = parsed.gsm_url.rstrip("/")
         exit_code = asyncio.run(_run(parsed))
         if exit_code:
             parser.exit(exit_code)

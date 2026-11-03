@@ -16,6 +16,10 @@ class KeycloakTokens:
     refresh_token: str
 
 
+class AuthenticationError(ValueError):
+    """Credentials or tokens need explicit correction; never include secrets."""
+
+
 class KeycloakAuthenticator:
     """Authenticate a customer and retain its current Keycloak tokens."""
 
@@ -56,7 +60,14 @@ class KeycloakAuthenticator:
     async def _request_tokens(self, data: dict[str, str]) -> KeycloakTokens:
         response = await self._http_client.post(self._token_url, data=data)
         response.raise_for_status()
-        payload: dict[str, Any] = response.json()
+        try:
+            payload: dict[str, Any] = response.json()
+        except ValueError:
+            raise AuthenticationError(
+                "Keycloak returned an invalid token response."
+            ) from None
+        if not isinstance(payload, dict):
+            raise AuthenticationError("Keycloak returned an invalid token response.")
 
         try:
             tokens = KeycloakTokens(
@@ -64,9 +75,19 @@ class KeycloakAuthenticator:
                 refresh_token=payload["refresh_token"],
             )
         except KeyError as error:
-            raise ValueError(f"Keycloak response is missing {error.args[0]}.") from None
+            raise AuthenticationError(
+                f"Keycloak response is missing {error.args[0]}."
+            ) from None
 
-        self._validate_tenant(tokens.access_token)
+        if not all(
+            isinstance(value, str) and value
+            for value in (tokens.access_token, tokens.refresh_token)
+        ):
+            raise AuthenticationError("Keycloak returned invalid tokens.")
+        try:
+            self._validate_tenant(tokens.access_token)
+        except ValueError as error:
+            raise AuthenticationError(str(error)) from None
         self.tokens = tokens
         return tokens
 

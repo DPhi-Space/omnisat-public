@@ -1,0 +1,170 @@
+"""Check the actual terminal screen, not prompt-toolkit's cached render model."""
+
+import codecs
+import errno
+import os
+import select
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pyte
+import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX PTY")
+
+CHILD = """
+import asyncio, os
+from contextlib import asynccontextmanager
+from types import SimpleNamespace as NS
+import httpx
+from omnicloud_cli import command_line as cli
+from omnicloud_cli.customer_controller import CustomerControllerClient
+from omnicloud_cli.workspace import Workspace
+
+class Stream(httpx.AsyncByteStream):
+    def __init__(self, data):
+        self.data = data
+    async def __aiter__(self):
+        await asyncio.sleep(.4)
+        yield self.data
+
+@asynccontextmanager
+async def session(*a, **kw):
+    def handler(request):
+        name = request.url.path.rsplit("/", 1)[-1]
+        if name == "missing":
+            return httpx.Response(404, content=b'{"detail":"File not found"}')
+        size = int(name)
+        return httpx.Response(200, stream=Stream(b"x" * size), headers={"Content-Length": str(size)})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        yield CustomerControllerClient(http, access_token="test", downlink_base_url="https://files.example"), None
+
+cli._session = session
+cli._cached_ids = lambda *a: []
+
+async def main():
+    view = Workspace(NS(layout=os.environ["TEST_LAYOUT"], username="test", tenant="test", error_policy="fail"),
+        NS(mode="realistic", connection="connected", invalidate=lambda: None), NS(begin_command=lambda: None),
+        {"password": "test"})
+    task = asyncio.create_task(view.run())
+    while not (view.app and view.app.is_running and view.app.renderer._last_screen):
+        await asyncio.sleep(.01)
+    signals = int(os.environ["TEST_SIGNALS"])
+    os.write(signals, b"R")
+    active, completed = None, 0
+    while not task.done():
+        record = view.queue.active
+        if record and record.transfer and record.id != active:
+            active = record.id
+            os.write(signals, b"A")
+        finished = sum(r.state in {"completed", "failed"} for r in view.queue.records)
+        if finished > completed:
+            completed = finished
+            os.write(signals, b"C")
+        await asyncio.sleep(.01)
+    await task
+
+asyncio.run(main())
+"""
+
+
+class Terminal:
+    def __init__(self, layout, monkeypatch):
+        import pty
+        import termios
+
+        self.master, slave = pty.openpty()
+        termios.tcsetwinsize(slave, (18, 80))
+        self.signal_reader, signal_writer = os.pipe()
+        self.signals = b""
+        self.screen = pyte.Screen(80, 18)
+        self.stream = pyte.Stream(self.screen)
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        monkeypatch.delenv("PROMPT_TOOLKIT_NO_CPR", raising=False)
+        env = dict(
+            os.environ,
+            TERM="xterm-256color",
+            TEST_LAYOUT=layout,
+            TEST_SIGNALS=str(signal_writer),
+        )
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2] / "src")
+        self.process = subprocess.Popen(
+            [sys.executable, "-u", "-c", CHILD],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            env=env,
+            pass_fds=(signal_writer,),
+        )
+        os.close(slave)
+        os.close(signal_writer)
+
+    def read(self, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            for fd in select.select([self.master, self.signal_reader], [], [], 0.02)[0]:
+                try:
+                    data = os.read(fd, 65536)
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+                    data = b""
+                if fd == self.signal_reader:
+                    self.signals += data
+                else:
+                    self.stream.feed(self.decoder.decode(data))
+                    if b"\x1b[6n" in data:
+                        self.send(
+                            f"\x1b[{self.screen.cursor.y + 1};{self.screen.cursor.x + 1}R"
+                        )
+            assert self.process.poll() is None, "\n".join(self.screen.display)
+
+    def until(self, predicate):
+        end = time.monotonic() + 10
+        while not predicate() and time.monotonic() < end:
+            self.read(0.05)
+        assert predicate(), "\n".join(self.screen.display)
+
+    def send(self, text):
+        os.write(self.master, text.encode())
+
+    def close(self):
+        self.process.terminate()
+        self.process.wait(timeout=3)
+        os.close(self.master)
+        os.close(self.signal_reader)
+
+
+@pytest.mark.parametrize("layout", ["inline", "auto"])
+def test_active_prompt_survives_downloads_and_background_output(
+    tmp_path, monkeypatch, layout
+):
+    terminal = Terminal(layout, monkeypatch)
+    try:
+        terminal.until(lambda: b"R" in terminal.signals)
+        # Allow the stdout proxy to finish printing the startup message.
+        terminal.read(0.3)
+        for index, size in enumerate((0, 10, 40001)):
+            destination = tmp_path / f"file{index}"
+            terminal.send(f"storage downlink pvc {size} {destination}\r")
+            terminal.until(lambda: terminal.signals.count(b"A") == index + 1)
+            if index == 2:
+                terminal.send("partial")
+            terminal.until(lambda: terminal.signals.count(b"C") == index + 1)
+            terminal.read(0.5)
+            # Inspect the live cursor row: a prompt on a submitted command is insufficient.
+            active_line = terminal.screen.display[terminal.screen.cursor.y]
+            assert "cc-cli>" in active_line, "\n".join(terminal.screen.display)
+            if index == 2:
+                assert "cc-cli> partial" in active_line
+            assert destination.read_bytes() == b"x" * size
+        # Clear partially typed input, then exercise the error/result path too.
+        terminal.send(f"\x15storage downlink pvc missing {tmp_path / 'missing'}\r")
+        terminal.until(lambda: terminal.signals.count(b"C") == 4)
+        terminal.read(0.5)
+        assert "cc-cli>" in terminal.screen.display[terminal.screen.cursor.y]
+        assert not (tmp_path / "missing").exists()
+    finally:
+        terminal.close()
