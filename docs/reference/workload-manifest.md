@@ -37,6 +37,7 @@ The server rejects unknown fields.
 | `memory` | No | Positive plain decimal string in GiB, such as `"2"`. Defaults to `"1"`. |
 | `gpuRequest` | No | Strict boolean: `true` requests one shared GPU access token; `false` or omission requests none. Integers are rejected. Access does not guarantee an exclusive physical GPU. |
 | `ports` | No | Internal TCP endpoints exposed only within permitted platform networking. |
+| `mounts` | No | Complete list of up to four writable volume/path mounts per component; see below. |
 
 A specification must contain between one and ten components with unique names.
 Environment variable names must begin with a letter or underscore and then use
@@ -52,6 +53,28 @@ letters, numbers, or underscores.
 Port-bearing component names are tenant-wide endpoint names while active. Do
 not run two port-bearing components with the same name at the same time.
 
-Every component mounts the tenant's `default` storage volume at `/data` and
-runs without root privileges. Platform machine-identity variables are injected
+## Mount fields
+
+Omitted `mounts` (or null) retains the Tenant's `default` volume at `/data`.
+`mounts: []` attaches no persistent storage. A nonempty list describes exactly
+which volumes are mounted, including `default` only if explicitly selected.
+Each component supports up to four writable mounts, with each volume listed once.
+Different components may share a volume. Each entry requires `volume` and `path`;
+`readOnly` and other unknown fields are rejected.
+
+Paths must be clean absolute paths of at most 4096 characters, such as `/output` or `/app/results`. Root,
+trailing/repeated slashes, control characters, `.`/`..` segments, duplicate paths,
+and nested mount paths are rejected. `/output` and `/output2` do not overlap.
+
+```yaml
+mounts:
+  - volume: experiment-a
+    path: /output
+```
+
+To save another execution on `experiment-b`, change only `volume`; application
+code continues to write to `/output`. The `default` volume remains automatically
+provisioned and protected from deletion regardless of attachment.
+
+Every component runs without root privileges. Platform machine-identity variables are injected
 unless the manifest incorrectly overrides those reserved names.

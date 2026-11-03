@@ -39,6 +39,34 @@ class CustomerControllerClient:
     async def list_storage_pvcs(self) -> dict:
         return (await self._request("GET", "/api/v1/storage/pvcs")).json()
 
+    async def create_storage_volume(self, name: str, size: str) -> dict:
+        return (
+            await self._request(
+                "POST", "/api/v1/storage/volumes", json={"name": name, "size": size}
+            )
+        ).json()
+
+    async def get_storage_volume(self, name: str) -> dict:
+        return (await self._request("GET", f"/api/v1/storage/volumes/{name}")).json()
+
+    async def list_storage_volumes(
+        self, limit: int | None = None, cursor: str | None = None
+    ) -> dict:
+        params = {
+            name: str(value)
+            for name, value in {"limit": limit, "cursor": cursor}.items()
+            if value is not None
+        }
+        return (
+            await self._request("GET", "/api/v1/storage/volumes", params=params or None)
+        ).json()
+
+    async def delete_storage_volume(self, name: str) -> dict:
+        return (await self._request("DELETE", f"/api/v1/storage/volumes/{name}")).json()
+
+    async def get_storage_summary(self) -> dict:
+        return (await self._request("GET", "/api/v1/storage/summary")).json()
+
     async def list_files(
         self,
         pvc_name: str,

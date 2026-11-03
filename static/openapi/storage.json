@@ -65,7 +65,7 @@
   },
   "info": {
     "description": "Generated customer-facing subset for the controlled pilot.",
-    "title": "OmniCloud satellite-manager customer API",
+    "title": "OmniCloud downlink-service customer API",
     "version": "0.1.0"
   },
   "openapi": "3.1.0",
@@ -166,7 +166,7 @@
         ],
         "summary": "List Files",
         "tags": [
-          "satellite"
+          "files"
         ]
       }
     },
@@ -218,7 +218,7 @@
         ],
         "summary": "Downlink Files",
         "tags": [
-          "satellite"
+          "files"
         ]
       },
       "put": {
@@ -268,14 +268,14 @@
         ],
         "summary": "Uplink Files",
         "tags": [
-          "satellite"
+          "files"
         ]
       }
     }
   },
   "servers": [
     {
-      "url": "https://api.dphi.space/satellite"
+      "url": "https://api.dphi.space/downlink"
     }
   ]
 }

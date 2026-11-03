@@ -25,7 +25,7 @@ use and should be reserved for intentional local development.
 | `run` | `r` | `list`, `history`, `create`, `get`, `logs`, `exec`, `cancel`, `wait` |
 | `build` | `b` | `create`, `list`, `history`, `get`, `logs`, `cancel`, `wait` |
 | `image` | `i` | `list` |
-| `storage` | `s` | `list`, `files`, `uplink`, `downlink` |
+| `storage` | `s` | `create`, `get`, `list`, `summary`, `delete`, `files`, `uplink`, `downlink` |
 | `ai` | None | `models`, `chat` |
 | `billing` | `bl` | `control get`, `plan`, `usage`, `statement current`, `statement list`, `statement get`, `statement history` |
 
@@ -62,6 +62,57 @@ pagination contract.
 `image list --repository` accepts a tenant-relative repository such as
 `demo/hello`. Build responses return the fully qualified image reference, such
 as `registry.dphi.space/tenant-a/demo/hello:v1`, for use in workload YAML.
+
+## Storage volumes
+
+```bash
+cc-cli USERNAME TENANT storage create results 1Gi
+cc-cli USERNAME TENANT storage get results
+cc-cli USERNAME TENANT storage list --limit 10
+cc-cli USERNAME TENANT storage list --limit 10 --cursor YOUR_NEXT_CURSOR
+cc-cli USERNAME TENANT storage summary
+cc-cli USERNAME TENANT storage delete results --yes
+```
+
+`create NAME SIZE` takes a Kubernetes storage quantity such as `1Gi`. Inspect
+`summary` for the current minimum, maximum, and total requested-capacity limits.
+Summary policy limits display `Unavailable` when the API omits them or returns
+null. This does not mean unlimited storage; an entitlement or verified quota
+limit may be unavailable.
+
+Creation does not wait for provisioning. Use `get NAME` to observe `phase` and
+`accessPhase`: even `Bound` can have file access `Pending`, `Failed`, or `Ready`.
+`list` defaults to 10 volumes and accepts page sizes from 1 to 10. It returns
+an opaque `nextCursor` when another page is available.
+
+Human-readable output shows lifecycle and summary tables; global `--json`
+preserves structured API fields for automation. `workload get NAME` shows each
+component's mounts. Omitted mounts use implicit `default` at `/data`; an empty
+list attaches no persistent storage. Explicit entries require `volume` and
+`path` and attach exactly those volumes at their selected paths.
+Explicit `default` is permitted. JSON output preserves the API response without
+adding implicit mounts or derived paths.
+
+`delete NAME` asks for interactive confirmation. Non-interactive deletion is
+refused without `--yes`; that flag skips confirmation, not server protections.
+Deletion is asynchronous: acceptance is not completion. Only customer-owned
+volumes can be deleted, not `default` or external volumes. Active Pods and
+references in current Workload Definitions block deletion. Cancel runs and
+remove those definition references before retrying; there is no force-delete.
+
+**Deletion permanently removes files. There are no platform backups or recovery,
+and deletion can interrupt file transfers.** Keep an independent copy first.
+NFS requested capacity is not a hard byte cap or actual file usage.
+`activeRequested` and `activeVolumeCount` exclude terminating volumes;
+`quotaUsed` includes their requested capacity until removal, with
+`terminatingVolumeCount` reported separately.
+
+Create/delete require human-only Storage management (`storage.manage`),
+independent of Storage listing, upload, and download permissions. Listing,
+get, and summary require Storage listing. Workload machine identities cannot
+manage volumes. There is no storage wait or resize command, or `cc-admin`
+storage lifecycle command. See [Storage](../concepts/storage.md) and the
+[named mount example](../examples/workloads/storage/README.md).
 
 ## Billing Manager
 

@@ -55,6 +55,21 @@ cc-cli> workload start report --idempotency-key report-run-003
 
 Updating a definition never changes a run that OmniCloud has already accepted.
 
+## Select storage mounts
+
+Omitted mounts retain default at `/data`; an empty list attaches no persistent
+storage. Explicit lists select all volumes and their paths, up to four per
+component. To select another PVC without changing application code, keep the
+path fixed and change the volume name. See the
+[manifest reference](../reference/workload-manifest.md#mount-fields) and
+[named mount walkthrough](../examples/workloads/storage/README.md).
+
+Human-readable `workload get NAME` shows the component mounts. A saved
+definition referencing a volume protects it from deletion even after its run
+finishes; update the definition to remove that reference before deleting.
+Active Pods also block deletion. Lifecycle management is human-only and does
+not grant listing or file-transfer permissions.
+
 ## Find active and completed runs
 
 `run list` shows active runs by default. `run history` shows terminal runs:

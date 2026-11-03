@@ -45,6 +45,252 @@ async def test_client_lists_eligible_storage_volumes():
 
 
 @pytest.mark.asyncio
+async def test_client_storage_volume_lifecycle_preserves_response_fields():
+    volume = {
+        "name": "datasets",
+        "requestedSize": "1Gi",
+        "capacity": "1Gi",
+        "phase": "Bound",
+        "accessPhase": "Ready",
+        "storageClass": "shared",
+        "ownership": "customer",
+        "deleting": False,
+        "createdAt": "2026-10-01T00:00:00Z",
+        "directoryName": "tenant-datasets",
+    }
+    deleted = {"name": "datasets", "phase": "Deleting", "deleting": True}
+    summary = {
+        "activeRequestedBytes": 1073741824,
+        "activeRequestedSize": "1Gi",
+        "quotaUsedBytes": 2147483648,
+        "quotaUsedSize": "2Gi",
+        "activeVolumeCount": 1,
+        "terminatingVolumeCount": 1,
+        "limits": {"minimumVolumeSize": "1Mi", "maximumVolumeSize": "5Gi"},
+    }
+    requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.headers["Authorization"] == "Bearer tenant-token"
+        assert "Idempotency-Key" not in request.headers
+        assert not request.url.query
+        if request.method == "POST":
+            assert request.url == "https://controller.example/api/v1/storage/volumes"
+            assert json.loads(request.content) == {"name": "datasets", "size": "1Gi"}
+            return httpx.Response(201, json=volume)
+        assert request.content == b""
+        if request.method == "DELETE":
+            assert request.url == (
+                "https://controller.example/api/v1/storage/volumes/datasets"
+            )
+            return httpx.Response(202, json=deleted)
+        assert request.method == "GET"
+        if request.url.path.endswith("/summary"):
+            assert request.url == "https://controller.example/api/v1/storage/summary"
+            return httpx.Response(200, json=summary)
+        assert request.url == (
+            "https://controller.example/api/v1/storage/volumes/datasets"
+        )
+        return httpx.Response(200, json=volume)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="https://controller.example"
+    ) as http_client:
+        client = CustomerControllerClient(http_client, access_token="tenant-token")
+        assert await client.create_storage_volume("datasets", "1Gi") == volume
+        assert await client.get_storage_volume("datasets") == volume
+        assert await client.delete_storage_volume("datasets") == deleted
+        assert await client.get_storage_summary() == summary
+
+    assert [request.method for request in requests] == ["POST", "GET", "DELETE", "GET"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("limit", "cursor", "query"),
+    [
+        (None, None, ""),
+        (10, None, "?limit=10"),
+        (None, "opaque+/=", "?cursor=opaque%2B%2F%3D"),
+        (2, "next", "?limit=2&cursor=next"),
+        (0, "", "?limit=0&cursor="),
+    ],
+)
+async def test_client_lists_storage_volumes_with_optional_pagination(
+    limit, cursor, query
+):
+    page = {
+        "items": [{"name": "datasets", "phase": "Pending", "accessPhase": "Pending"}],
+        "nextCursor": "later",
+    }
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert (
+            request.url == f"https://controller.example/api/v1/storage/volumes{query}"
+        )
+        assert request.content == b""
+        assert request.headers["Authorization"] == "Bearer tenant-token"
+        assert "Idempotency-Key" not in request.headers
+        return httpx.Response(200, json=page)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="https://controller.example"
+    ) as http_client:
+        result = await CustomerControllerClient(
+            http_client, access_token="tenant-token"
+        ).list_storage_volumes(limit=limit, cursor=cursor)
+
+    assert result == page
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [201, 401])
+async def test_client_storage_creation_refreshes_once_preserving_mutation(status):
+    requests: list[httpx.Request] = []
+    refreshes = 0
+    payload = {"name": "datasets", "size": "1024Mi"}
+    response_body = {"name": "datasets", "phase": "Pending", "accessPhase": "Pending"}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.method == "POST"
+        assert request.url == "https://controller.example/api/v1/storage/volumes"
+        assert not request.url.query
+        assert json.loads(request.content) == payload
+        assert "Idempotency-Key" not in request.headers
+        return httpx.Response(401 if len(requests) == 1 else status, json=response_body)
+
+    async def refresh() -> str:
+        nonlocal refreshes
+        refreshes += 1
+        return "refreshed-token"
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="https://controller.example"
+    ) as http_client:
+        client = CustomerControllerClient(
+            http_client, access_token="expired-token", refresh_access_token=refresh
+        )
+        if status == 401:
+            with pytest.raises(httpx.HTTPStatusError) as error:
+                await client.create_storage_volume(**payload)
+            assert error.value.response.status_code == 401
+        else:
+            assert await client.create_storage_volume(**payload) == response_body
+        assert client.access_token == "refreshed-token"
+
+    assert refreshes == 1
+    assert len(requests) == 2
+    assert [request.headers["Authorization"] for request in requests] == [
+        "Bearer expired-token",
+        "Bearer refreshed-token",
+    ]
+    assert requests[0].content == requests[1].content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "args", "status"),
+    [
+        ("create_storage_volume", ("datasets", "bad-size"), 400),
+        ("create_storage_volume", ("datasets", "1Gi"), 403),
+        ("create_storage_volume", ("datasets", "1Gi"), 409),
+        ("get_storage_volume", ("datasets",), 404),
+        ("get_storage_volume", ("datasets",), 503),
+        ("list_storage_volumes", (), 400),
+        ("delete_storage_volume", ("datasets",), 409),
+        ("get_storage_summary", (), 503),
+        ("get_storage_summary", (), 401),
+    ],
+)
+async def test_client_storage_errors_preserve_response_and_correlation(
+    method, args, status
+):
+    requests = 0
+    refreshes = 0
+    body = {"detail": "Storage request rejected", "references": ["workload/report"]}
+
+    async def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal requests
+        requests += 1
+        return httpx.Response(
+            status, json=body, headers={"X-Correlation-ID": "storage-error"}
+        )
+
+    async def refresh() -> str:
+        nonlocal refreshes
+        refreshes += 1
+        return "refreshed-token"
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="https://controller.example"
+    ) as http_client:
+        client = CustomerControllerClient(
+            http_client,
+            access_token="tenant-token",
+            refresh_access_token=refresh if status != 401 else None,
+        )
+        with pytest.raises(httpx.HTTPStatusError) as error:
+            await getattr(client, method)(*args)
+
+    assert error.value.response.status_code == status
+    assert error.value.response.json() == body
+    assert error.value.response.headers["X-Correlation-ID"] == "storage-error"
+    assert requests == 1
+    assert refreshes == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["create", "update", "run"])
+async def test_client_preserves_workload_mounts_in_input_paths(operation):
+    spec = {
+        "components": [
+            {
+                "name": "worker",
+                "mode": "job",
+                "mounts": [
+                    {"volume": "datasets"},
+                    {"volume": "outputs"},
+                ],
+            },
+            {"name": "legacy", "mode": "job"},
+        ]
+    }
+    original = json.loads(json.dumps(spec))
+    payload = {"spec": original}
+    if operation == "create":
+        payload["name"] = "report"
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == ("PUT" if operation == "update" else "POST")
+        assert request.url == (
+            "https://controller.example/api/v1/workloads/report"
+            if operation == "update"
+            else "https://controller.example/api/v1/workloads"
+        )
+        assert json.loads(request.content) == payload
+        return httpx.Response(200, json=payload)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="https://controller.example"
+    ) as http_client:
+        client = CustomerControllerClient(http_client, access_token="tenant-token")
+        if operation == "create":
+            result = await client.create_definition(
+                "report", spec=spec, idempotency_key="key"
+            )
+        elif operation == "update":
+            result = await client.update_definition("report", spec=spec)
+        else:
+            result = await client.start_ad_hoc_run(spec=spec, idempotency_key="key")
+
+    assert result == payload
+    assert spec == original
+
+
+@pytest.mark.asyncio
 async def test_client_sends_workload_and_build_requests_with_idempotency_keys():
     requests: list[httpx.Request] = []
 

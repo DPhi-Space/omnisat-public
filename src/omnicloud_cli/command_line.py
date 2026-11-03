@@ -236,6 +236,11 @@ _ACTIONS_REQUIRING_ARGUMENTS |= {
 _ACTIONS_REQUIRING_ARGUMENTS |= {
     ("b", action) for action in ("create", "get", "logs", "cancel", "wait")
 }
+_ACTIONS_REQUIRING_ARGUMENTS |= {
+    (resource, action)
+    for resource in ("storage", "s")
+    for action in ("create", "get", "delete", "files", "uplink", "downlink")
+}
 
 
 def _setting(name: str, default: str) -> str:
@@ -298,9 +303,10 @@ def _format_error(error: Exception) -> str:
         if isinstance(payload, dict):
             if error_code := payload.get("error_code"):
                 context.append(f"Error code: {error_code}")
-            if correlation_id := payload.get("correlation_id"):
-                context.append(f"Correlation ID: {correlation_id}")
-        elif correlation_id := error.response.headers.get("x-correlation-id"):
+        correlation_id = (
+            payload.get("correlation_id") if isinstance(payload, dict) else None
+        ) or error.response.headers.get("x-correlation-id")
+        if correlation_id:
             context.append(f"Correlation ID: {correlation_id}")
     summary = f"Error [{type(error).__name__}]: {message}"
     return "\n".join([summary, *context])
@@ -526,7 +532,41 @@ def _add_command_parsers(
     storage_commands = storage.add_subparsers(
         dest="storage_command", required=True, metavar="ACTION"
     )
-    _alias_parser(storage_commands, "list", help="List eligible tenant PVCs")
+    storage_create = storage_commands.add_parser(
+        "create", help="Create a Storage Volume without waiting for provisioning"
+    )
+    storage_create.add_argument("name", metavar="NAME", help="Storage Volume name")
+    storage_create.add_argument(
+        "size", metavar="SIZE", help="Requested Kubernetes quantity, for example 1Gi"
+    )
+    storage_get = storage_commands.add_parser("get", help="Inspect a Storage Volume")
+    storage_get.add_argument("name", metavar="NAME", help="Storage Volume name")
+    storage_list = _alias_parser(
+        storage_commands,
+        "list",
+        help="List tenant Storage Volumes in all lifecycle phases",
+    )
+    storage_list.add_argument(
+        "--limit",
+        type=_bounded_int(1, 10),
+        metavar="1..10",
+        help="Page size (default: 10)",
+    )
+    storage_list.add_argument(
+        "--cursor", metavar="CURSOR", help="Opaque cursor from the previous page"
+    )
+    storage_commands.add_parser(
+        "summary", help="Show requested allocation, quota use, and limits"
+    )
+    storage_delete = storage_commands.add_parser(
+        "delete", help="Permanently delete a customer-managed Storage Volume"
+    )
+    storage_delete.add_argument("name", metavar="NAME", help="Storage Volume name")
+    storage_delete.add_argument(
+        "--yes",
+        action="store_true",
+        help="Skip permanent-deletion confirmation; required for automation",
+    )
     files = _alias_parser(
         storage_commands, "files", help="List files in tenant storage"
     )
@@ -1187,8 +1227,18 @@ async def _execute(
     if args.command == "list":
         return await client.list_definitions()
     if args.command == "storage":
+        if args.storage_command == "create":
+            return await client.create_storage_volume(args.name, args.size)
+        if args.storage_command == "get":
+            return await client.get_storage_volume(args.name)
         if args.storage_command == "list":
-            return await client.list_storage_pvcs()
+            return await client.list_storage_volumes(
+                limit=args.limit, cursor=args.cursor
+            )
+        if args.storage_command == "summary":
+            return await client.get_storage_summary()
+        if args.storage_command == "delete":
+            return await client.delete_storage_volume(args.name)
         if args.storage_command == "files":
             return await client.list_files(
                 args.pvc_name,
@@ -1800,6 +1850,79 @@ def _render_billing(result: object, args: argparse.Namespace, *, as_json: bool) 
     )
 
 
+def _render_storage(result: dict, action: str) -> None:
+    if action == "delete":
+        console.print(
+            f"Deletion accepted for Storage Volume {result['name']}: {result['phase']}. Cleanup is asynchronous.",
+            markup=False,
+        )
+        return
+    if action == "summary":
+        table = Table("Allocation", "Quantity", "Bytes", title="Tenant Storage Summary")
+        for label, key in (
+            ("Active requested", "activeRequested"),
+            ("Quota used", "quotaUsed"),
+        ):
+            table.add_row(label, result[key]["quantity"], str(result[key]["bytes"]))
+        console.print(table)
+        policy = Table("Count / Policy", "Value")
+        for label, key in (
+            ("Active volumes", "activeVolumeCount"),
+            ("Terminating volumes", "terminatingVolumeCount"),
+            ("Minimum volume size", "minimumVolumeSize"),
+            ("Maximum volume size", "maximumVolumeSize"),
+        ):
+            policy.add_row(label, str(result[key]))
+        for label, key in (
+            ("Customer aggregate allowance", "customerMaximumTotalSize"),
+            ("Namespace maximum", "namespaceMaximumSize"),
+        ):
+            value = result.get(key)
+            policy.add_row(label, "Unavailable" if value is None else str(value))
+        console.print(policy)
+        return
+    if action == "list":
+        if result["items"]:
+            table = Table(
+                "Volume",
+                "Phase",
+                "Requested",
+                "Ownership",
+                "Deleting",
+                title="Tenant Storage Volumes",
+            )
+            for volume in result["items"]:
+                table.add_row(
+                    volume["name"],
+                    volume["phase"],
+                    volume["requestedSize"],
+                    volume["ownership"],
+                    "yes" if volume["deleting"] else "no",
+                )
+            console.print(table)
+        else:
+            console.print("No tenant Storage Volumes found.")
+        if cursor := result.get("nextCursor"):
+            console.print(f"Next cursor: {cursor}", markup=False, soft_wrap=True)
+        return
+    table = Table("Field", "Value", title="Storage Volume")
+    for label, key in (
+        ("Name", "name"),
+        ("Phase", "phase"),
+        ("Requested size", "requestedSize"),
+        ("Capacity", "capacity"),
+        ("Storage class", "storageClass"),
+        ("Ownership", "ownership"),
+        ("Deleting", "deleting"),
+        ("Created at", "createdAt"),
+        ("Directory", "directoryName"),
+        ("Access phase", "accessPhase"),
+    ):
+        value = result.get(key)
+        table.add_row(label, "-" if value is None else str(value))
+    console.print(table)
+
+
 def _render(
     result: object,
     *,
@@ -1807,9 +1930,13 @@ def _render(
     detail: bool = False,
     history: bool = False,
     file_tree_root: str | None = None,
+    storage_action: str | None = None,
 ) -> None:
     if as_json:
         console.print_json(json.dumps(result))
+        return
+    if storage_action in {"create", "get", "list", "summary", "delete"}:
+        _render_storage(result, storage_action)
         return
     if (
         isinstance(result, dict)
@@ -1857,16 +1984,6 @@ def _render(
             return
         _render_file_tree(files, root_label=file_tree_root or ".")
         return
-    if isinstance(result, dict) and "items" in result:
-        items = result["items"]
-        if not items:
-            console.print("No eligible tenant storage volumes found.")
-            return
-        table = Table("PVC", "Directory", title="Tenant Storage")
-        for item in items:
-            table.add_row(item["name"], item["directory_name"])
-        console.print(table)
-        return
     if (
         isinstance(result, dict)
         and isinstance(result.get("name"), str)
@@ -1881,6 +1998,18 @@ def _render(
             str(len(result["spec"]["components"])),
         )
         console.print(table)
+        mounts = Table(
+            "Component", "Volume", "Path", title="Workload Mounts (read-write)"
+        )
+        for component in result["spec"]["components"]:
+            if component.get("mounts") is None:
+                mounts.add_row(component["name"], "default (implicit)", "/data")
+            if component.get("mounts") == []:
+                mounts.add_row(component["name"], "none", "—")
+            explicit_mounts = component.get("mounts") or []
+            for mount in explicit_mounts:
+                mounts.add_row(component["name"], mount["volume"], mount["path"])
+        console.print(mounts)
         return
     if (
         isinstance(result, dict)
@@ -2271,6 +2400,7 @@ async def _prompt(
                     "cc-cli USERNAME TENANT run exec RUN-ID"
                 )
                 continue
+            _confirm_storage_delete(args)
             command_task = asyncio.create_task(
                 _execute(
                     client, args, billing_client=billing_client, progress=console.print
@@ -2298,19 +2428,46 @@ async def _prompt(
             else:
                 _render(
                     result,
-                    as_json=False,
+                    as_json=getattr(args, "json", False),
                     detail=args.command == "inspect",
                     history=args.command in {"history", "build-history"},
                     file_tree_root=_file_tree_root(args),
+                    storage_action=getattr(args, "storage_command", None),
                 )
+        except KeyboardInterrupt:
+            print("Interrupted. Deletion was not submitted.", file=sys.stderr)
         except (ValueError, RuntimeError, httpx.HTTPError) as error:
-            console.print(f"[red]{_format_error(error)}[/red]")
+            print(_format_error(error), file=sys.stderr)
         except SystemExit as error:
             if error.code != 0:
                 console.print("Use: help [COMMAND]")
 
 
+def _confirm_storage_delete(args: argparse.Namespace) -> None:
+    if args.command != "storage" or args.storage_command != "delete" or args.yes:
+        return
+    if not sys.stdin.isatty():
+        raise RuntimeError("Non-interactive storage deletion requires --yes")
+    print(
+        f"Permanently delete Storage Volume {args.name!r}? No backup or recovery is provided. "
+        "Deletion may interrupt uploads, downloads, archives, or listings.\nConfirm deletion [y/N]: ",
+        end="",
+        file=sys.stderr,
+        flush=True,
+    )
+    try:
+        with _sigint_handler(signal.default_int_handler):
+            answer = input()
+    except EOFError as error:
+        raise RuntimeError(
+            "Deletion cancelled; no DELETE request was submitted"
+        ) from error
+    if answer.strip().lower() not in {"y", "yes"}:
+        raise RuntimeError("Deletion cancelled; no DELETE request was submitted")
+
+
 async def _run(args: argparse.Namespace) -> int:
+    _confirm_storage_delete(args)
     if args.command == "exec":
         exec_session.require_terminal(sys.stdin, sys.stdout)
     if args.command == "billing":
@@ -2361,6 +2518,7 @@ async def _run(args: argparse.Namespace) -> int:
             detail=args.command == "inspect",
             history=args.command in {"history", "build-history"},
             file_tree_root=_file_tree_root(args),
+            storage_action=getattr(args, "storage_command", None),
         )
         return int(
             args.command == "wait"

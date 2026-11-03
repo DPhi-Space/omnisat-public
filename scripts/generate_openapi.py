@@ -15,18 +15,35 @@ EXPORTS = {
         "prefixes": (
             "/api/v1/builds",
             "/api/v1/images",
-            "/api/v1/storage/pvcs",
             "/api/v1/workloads",
         ),
+        "exact": (
+            "/api/v1/storage/pvcs",
+            "/api/v1/storage/volumes",
+            "/api/v1/storage/volumes/{name}",
+            "/api/v1/storage/summary",
+        ),
+        "methods": {
+            "/api/v1/storage/pvcs": ("get",),
+            "/api/v1/storage/volumes": ("get", "post"),
+            "/api/v1/storage/volumes/{name}": ("get", "delete"),
+            "/api/v1/storage/summary": ("get",),
+        },
         "gateway": "/customer-controller",
     },
     "storage": {
-        "project": "satellite-manager",
-        "module": "satellite_manager.main",
-        "prefixes": ("/api/v1/files/",),
-        "exact": ("/api/v1/files/{pvc_name}",),
-        "methods": {"/api/v1/files/{pvc_name}": ("get",)},
-        "gateway": "/satellite",
+        "project": "downlink-service",
+        "module": "downlink_service.main",
+        "prefixes": (),
+        "exact": (
+            "/api/v1/files/{pvc_name}",
+            "/api/v1/files/{pvc_name}/{relative_path}",
+        ),
+        "methods": {
+            "/api/v1/files/{pvc_name}": ("get",),
+            "/api/v1/files/{pvc_name}/{relative_path}": ("get", "put"),
+        },
+        "gateway": "/downlink",
     },
     "telemetry": {
         "project": "telemetry-service",
