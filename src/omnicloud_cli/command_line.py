@@ -1,8 +1,6 @@
 # PYTHON_ARGCOMPLETE_OK
-
 import argparse
 import asyncio
-import getpass
 import json
 import os
 import readline
@@ -27,7 +25,6 @@ import httpx
 import yaml
 from argcomplete.completers import FilesCompleter
 from prompt_toolkit import PromptSession
-from prompt_toolkit.completion import Completer, Completion
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -37,11 +34,20 @@ from rich.tree import Tree
 from omnicloud_cli import exec_session
 from omnicloud_cli.billing_manager import BillingManagerClient
 from omnicloud_cli.control_display import render_control
+from omnicloud_cli.credentials import read_password
 from omnicloud_cli.customer_controller import CustomerControllerClient
-from omnicloud_cli.gsm_connection import GSMStatus, GSMTransport
+from omnicloud_cli.gsm_connection import BorrowedTransport, GSMStatus, GSMTransport
 from omnicloud_cli.keycloak_auth import KeycloakAuthenticator
+from omnicloud_cli.presentation import OutputConsole
+from omnicloud_cli.status_display import (
+    MODE_COLORS,
+    TERMINAL_STYLE,
+    mode_text,
+    prompt_fragments,
+)
+from omnicloud_cli.transfer_progress import TransferCallback
 
-console = Console()
+console = OutputConsole()
 _DEFAULT_CONTROLLER_URL = "https://api.dphi.space/customer-controller"
 _DEFAULT_DOWNLINK_URL = "https://api.dphi.space/downlink"
 _DEFAULT_BILLING_MANAGER_URL = "https://api.dphi.space/billing-manager"
@@ -277,7 +283,12 @@ def _format_error(error: Exception) -> str:
     context: list[str] = []
     if isinstance(error, httpx.HTTPStatusError):
         try:
-            payload = error.response.json()
+            response_text = error.response.text
+        except httpx.ResponseNotRead:
+            # A closed or unread stream may have no body available for diagnostics.
+            response_text = ""
+        try:
+            payload = json.loads(response_text)
         except ValueError:
             payload = None
         detail = payload.get("detail") if isinstance(payload, dict) else None
@@ -298,8 +309,8 @@ def _format_error(error: Exception) -> str:
                 details.append(f"{path}: {item_message}" if path else item_message)
             if details:
                 message = "; ".join(details)
-        elif error.response.text:
-            message = error.response.text
+        elif response_text:
+            message = response_text
         context = [
             f"Request: {error.request.method} {error.request.url}",
             f"Response: {error.response.status_code} {error.response.reason_phrase}",
@@ -1101,14 +1112,9 @@ async def _session(
     connection_timeout: float | None = None,
     request_timeout: float = 120.0,
     command_transport: GSMTransport | None = None,
+    password: str | None = None,
 ):
-    password = os.environ.get("KEYCLOAK_PASSWORD")
-    if not password:
-        if not sys.stdin.isatty():
-            raise ValueError(
-                "Set KEYCLOAK_PASSWORD or provide an interactive terminal."
-            )
-        password = getpass.getpass("Password: ")
+    password = password or await read_password()
     controller_url = (
         os.environ.get("CUSTOMER_CONTROLLER_URL", _DEFAULT_CONTROLLER_URL).rstrip("/")
         + "/"
@@ -1137,6 +1143,8 @@ async def _session(
         if gsm_url
         else None
     )
+    if command_transport is not None:
+        transport = BorrowedTransport(command_transport)
     tls_context = tls_context or _tls_context(False)
     async with httpx.AsyncClient(
         base_url=controller_url,
@@ -1245,6 +1253,7 @@ async def _execute(
     *,
     billing_client: BillingManagerClient | None = None,
     progress: Callable[[str], None] | None = None,
+    transfer_progress: TransferCallback | None = None,
 ) -> object:
     if args.command == "billing":
         if billing_client is None:
@@ -1306,11 +1315,30 @@ async def _execute(
             )
         if args.storage_command == "uplink":
             return await client.uplink_file(
-                args.pvc_name, args.local_path, args.remote_path
+                args.pvc_name,
+                args.local_path,
+                args.remote_path,
+                **(
+                    {"transfer_progress": transfer_progress}
+                    if transfer_progress
+                    else {}
+                ),
+                **(
+                    {"snapshot": args.input_bytes}
+                    if hasattr(args, "input_bytes")
+                    else {}
+                ),
             )
         if args.storage_command == "downlink":
             return await client.downlink_file(
-                args.pvc_name, args.remote_path, args.local_path
+                args.pvc_name,
+                args.remote_path,
+                args.local_path,
+                **(
+                    {"transfer_progress": transfer_progress}
+                    if transfer_progress
+                    else {}
+                ),
             )
         raise ValueError(f"unsupported storage action: {args.storage_command}")
     if args.command == "get":
@@ -1334,21 +1362,35 @@ async def _execute(
             **(
                 await client.create_definition(
                     args.definition_name,
-                    spec=_workload_spec(args.workload),
+                    spec=(
+                        args.input_spec
+                        if hasattr(args, "input_spec")
+                        else _workload_spec(args.workload)
+                    ),
                     idempotency_key=key,
                 )
             ),
         }
     if args.command == "update":
         return await client.update_definition(
-            args.definition_name, spec=_workload_spec(args.workload)
+            args.definition_name,
+            spec=(
+                args.input_spec
+                if hasattr(args, "input_spec")
+                else _workload_spec(args.workload)
+            ),
         )
     if args.command == "run":
         key = args.idempotency_key or uuid4().hex
         return {
             "idempotencyKey": key,
             "run": await client.start_ad_hoc_run(
-                spec=_workload_spec(args.workload), idempotency_key=key
+                spec=(
+                    args.input_spec
+                    if hasattr(args, "input_spec")
+                    else _workload_spec(args.workload)
+                ),
+                idempotency_key=key,
             ),
         }
     if args.command == "build":
@@ -1356,7 +1398,12 @@ async def _execute(
         return {
             "idempotencyKey": key,
             "build": await client.create_build(
-                request=_build_request(args.request), idempotency_key=key
+                request=(
+                    args.input_request
+                    if hasattr(args, "input_request")
+                    else _build_request(args.request)
+                ),
+                idempotency_key=key,
             ),
         }
     if args.command == "builds":
@@ -2413,17 +2460,12 @@ async def _prompt(
     readline.set_completer(complete)
     session = None
     if gsm_status is not None:
-
-        class CLICompleter(Completer):
-            def get_completions(self, document, complete_event):
-                word = document.get_word_before_cursor(WORD=True)
-                for candidate in _completion_candidates(
-                    document.text_before_cursor, word, known_run_ids, known_build_ids
-                ):
-                    yield Completion(candidate, start_position=-len(word))
+        from omnicloud_cli.completion import CustomerCompleter
 
         session = PromptSession(
-            completer=CLICompleter(), bottom_toolbar=gsm_status.label
+            completer=CustomerCompleter(known_run_ids, known_build_ids),
+            bottom_toolbar=getattr(gsm_status, "formatted_label", gsm_status.label),
+            style=TERMINAL_STYLE,
         )
 
         def update_status():
@@ -2439,7 +2481,9 @@ async def _prompt(
             # Read on the main thread so readline handles Ctrl-C itself. From a
             # worker thread, macOS libedit leaves SIGINT blocked afterwards.
             if session is not None:
-                line = await session.prompt_async("cc-cli> ")
+                line = await session.prompt_async(
+                    prompt_fragments(getattr(gsm_status, "mode", None))
+                )
             else:
                 with _sigint_handler(signal.default_int_handler):
                     line = input("cc-cli> ")
@@ -2556,17 +2600,26 @@ def _confirm_storage_delete(args: argparse.Namespace) -> None:
 async def _run(args: argparse.Namespace) -> int:
     _confirm_storage_delete(args)
     if not getattr(args, "gsm_url", None):
-        return await _run_session(args)
+        try:
+            return await _run_session(args)
+        except EOFError:
+            return 0
+    if args.command == "exec":
+        raise ValueError("Exec is not supported with --gsm-url yet.")
+    try:
+        password = await read_password()
+    except EOFError:
+        return 0
     status = GSMStatus(args.gsm_url, args.mode, _tls_context(args.insecure))
 
-    # The password prompt is synchronous; polling starts after credentials are captured.
+    # Start polling only after password entry so status output cannot disrupt it.
     def report():
         print(status.label(), file=sys.stderr)
 
     status.invalidate = report
     task = asyncio.create_task(status.run())
     try:
-        return await _run_session(args, status)
+        return await _run_session(args, status, password=password)
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -2574,14 +2627,19 @@ async def _run(args: argparse.Namespace) -> int:
 
 
 async def _run_session(
-    args: argparse.Namespace, status: GSMStatus | None = None
+    args: argparse.Namespace,
+    status: GSMStatus | None = None,
+    *,
+    password: str | None = None,
 ) -> int:
     if getattr(args, "gsm_url", None) and args.command == "exec":
-        raise ValueError("Exec is not supported through GSM yet.")
+        raise ValueError("Exec is not supported with --gsm-url yet.")
     if args.command == "exec":
         exec_session.require_terminal(sys.stdin, sys.stdout)
     if getattr(args, "gsm_url", None):
-        print(f"GSM mode: {args.mode}", file=sys.stderr)
+        Console(stderr=True).print(
+            Text(mode_text(args.mode), style=f"bold {MODE_COLORS[args.mode]}")
+        )
     elif args.command == "billing":
         _check_billing_dns(
             os.environ.get("BILLING_MANAGER_URL", _DEFAULT_BILLING_MANAGER_URL)
@@ -2595,6 +2653,8 @@ async def _run_session(
         _check_keycloak_dns(_keycloak_token_url())
     tls_context = _tls_context(args.insecure)
     session_options: dict[str, Any] = {"tls_context": tls_context}
+    if password is not None:
+        session_options["password"] = password
     command_transport = None
     if getattr(args, "gsm_url", None):
         command_transport = GSMTransport(
@@ -2612,6 +2672,11 @@ async def _run_session(
             request_timeout=args.request_timeout,
         )
     try:
+        if status is not None and args.command is None:
+            from omnicloud_cli.command_queue import queue_prompt
+
+            await queue_prompt(args, status, command_transport, session_options)
+            return 0
         async with _session(args.username, args.tenant, **session_options) as (
             client,
             billing_client,
@@ -2690,13 +2755,14 @@ def _parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--config", help="JSON configuration file")
-    parser.add_argument("--gsm-url", help="Ground Station Manager URL")
+    parser.add_argument("--gsm-url", help="Gateway URL for IDRS or dev access")
     parser.add_argument("--username", dest="username_option")
     parser.add_argument("--tenant", dest="tenant_option")
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument("--mode", choices=("dev", "realistic"))
     mode_group.add_argument("--dev", dest="mode", action="store_const", const="dev")
-    parser.add_argument("--error-policy")
+    parser.add_argument("--error-policy", choices=("fail", "continue"))
+    parser.add_argument("--layout", choices=("auto", "right", "bottom", "inline"))
     parser.add_argument("--connection-timeout", type=_positive_float)
     parser.add_argument("--request-timeout", type=_positive_float)
     parser.add_argument("username", help="Keycloak username")
@@ -2735,6 +2801,7 @@ def main() -> None:
         if not isinstance(config, dict):
             raise ValueError("Configuration must be a JSON object.")
         allowed = {
+            "layout",
             "gsm_url",
             "username",
             "tenant",
@@ -2753,6 +2820,12 @@ def main() -> None:
                 raise ValueError(f"Configuration {key} must be a nonempty string.")
         if config.get("mode", "realistic") not in ("dev", "realistic"):
             raise ValueError("Configuration mode must be dev or realistic.")
+        if config.get("error_policy", "fail") not in ("fail", "continue"):
+            raise ValueError("Configuration error_policy must be fail or continue.")
+        if config.get("layout", "auto") not in ("auto", "right", "bottom", "inline"):
+            raise ValueError(
+                "Configuration layout must be auto, right, bottom, or inline."
+            )
         timeout = config.get("connection_timeout")
         if timeout is not None and (
             isinstance(timeout, bool)
@@ -2779,6 +2852,7 @@ def main() -> None:
                 continue
             if arg in {
                 "--config",
+                "--layout",
                 "--gsm-url",
                 "--username",
                 "--tenant",
@@ -2818,7 +2892,8 @@ def main() -> None:
         parsed.tenant = parsed.tenant_option or parsed.tenant
         parsed.gsm_url = parsed.gsm_url or config.get("gsm_url")
         parsed.mode = parsed.mode or config.get("mode", "realistic")
-        parsed.error_policy = parsed.error_policy or config.get("error_policy")
+        parsed.layout = parsed.layout or config.get("layout", "auto")
+        parsed.error_policy = parsed.error_policy or config.get("error_policy", "fail")
         parsed.connection_timeout = parsed.connection_timeout or timeout
         parsed.request_timeout = parsed.request_timeout or request_timeout
         if parsed.gsm_url:
@@ -2833,7 +2908,7 @@ def main() -> None:
                 or url.path not in ("", "/")
             ):
                 raise ValueError(
-                    "GSM URL must be an HTTP(S) origin without credentials, path, query or fragment."
+                    "Gateway URL must be an HTTP(S) origin without credentials, path, query or fragment."
                 )
             parsed.gsm_url = parsed.gsm_url.rstrip("/")
         exit_code = asyncio.run(_run(parsed))

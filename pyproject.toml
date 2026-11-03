@@ -20,6 +20,7 @@ cc-cli = "omnicloud_cli.command_line:main"
 test = [
   "pytest>=8.2",
   "pytest-asyncio>=0.23",
+  "pyte>=0.8.2",
 ]
 
 [build-system]

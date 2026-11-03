@@ -6,9 +6,11 @@ from urllib.parse import quote
 
 import httpx
 
+from omnicloud_cli.transfer_progress import TransferCallback, report
+
 _CONTROLLER_REQUEST_TIMEOUT_SECONDS = 15.0
 _AI_REQUEST_TIMEOUT_SECONDS = 300.0
-_FILE_CHUNK_SIZE = 1024 * 1024
+_FILE_CHUNK_SIZE = 16 * 1024
 
 
 class CustomerControllerClient:
@@ -91,29 +93,61 @@ class CustomerControllerClient:
         ).json()
 
     async def uplink_file(
-        self, pvc_name: str, local_path: Path, remote_path: str
+        self,
+        pvc_name: str,
+        local_path: Path,
+        remote_path: str,
+        *,
+        snapshot: bytes | None = None,
+        transfer_progress: TransferCallback | None = None,
     ) -> dict:
         local_path = local_path.expanduser()
-        if not local_path.is_file():
+        if snapshot is None and not local_path.is_file():
             raise ValueError(f"Uplink source is not a file: {local_path}")
         url = self._file_url(pvc_name, remote_path)
 
-        async def content() -> AsyncIterator[bytes]:
-            with local_path.open("rb") as source:
-                while chunk := await asyncio.to_thread(source.read, _FILE_CHUNK_SIZE):
-                    yield chunk
+        total = len(snapshot) if snapshot is not None else local_path.stat().st_size
 
+        async def content() -> AsyncIterator[bytes]:
+            count = 0
+            report(transfer_progress, "uplink", total=total, phase="sending")
+            if snapshot is not None:
+                for offset in range(0, len(snapshot), _FILE_CHUNK_SIZE):
+                    chunk = snapshot[offset : offset + _FILE_CHUNK_SIZE]
+                    yield chunk
+                    count += len(chunk)
+                    report(transfer_progress, "uplink", count, total, "sending")
+                    await asyncio.sleep(0)
+            else:
+                with local_path.open("rb") as source:
+                    while chunk := await asyncio.to_thread(
+                        source.read, _FILE_CHUNK_SIZE
+                    ):
+                        yield chunk
+                        count += len(chunk)
+                        report(transfer_progress, "uplink", count, total, "sending")
+            report(transfer_progress, "uplink", count, total, "confirming")
+
+        report(transfer_progress, "uplink", total=total)
         await self._file_request("PUT", url, content=content)
+        report(transfer_progress, "uplink", total, total, "complete")
         return {
             "operation": "uplink",
             "pvc": pvc_name,
             "remotePath": remote_path,
             "localPath": str(local_path),
-            "bytes": local_path.stat().st_size,
+            "bytes": len(snapshot)
+            if snapshot is not None
+            else local_path.stat().st_size,
         }
 
     async def downlink_file(
-        self, pvc_name: str, remote_path: str, local_path: Path
+        self,
+        pvc_name: str,
+        remote_path: str,
+        local_path: Path,
+        *,
+        transfer_progress: TransferCallback | None = None,
     ) -> dict:
         local_path = local_path.expanduser()
         if local_path.exists() and local_path.is_dir():
@@ -132,9 +166,10 @@ class CustomerControllerClient:
             ) as temporary:
                 temporary_path = Path(temporary.name)
                 byte_count = await self._download_to(
-                    self._file_url(pvc_name, remote_path), temporary
+                    self._file_url(pvc_name, remote_path), temporary, transfer_progress
                 )
             temporary_path.replace(local_path)
+            report(transfer_progress, "downlink", byte_count, byte_count, "complete")
         except OSError as error:
             raise ValueError(
                 f"Could not write downlink destination {local_path}: {error}"
@@ -211,8 +246,11 @@ class CustomerControllerClient:
         response.raise_for_status()
         return response
 
-    async def _download_to(self, url: str, destination) -> int:
+    async def _download_to(
+        self, url: str, destination, transfer_progress: TransferCallback | None = None
+    ) -> int:
         for attempt in range(2):
+            report(transfer_progress, "downlink")
             async with self._http_client.stream(
                 "GET",
                 url,
@@ -226,11 +264,28 @@ class CustomerControllerClient:
                 ):
                     self._access_token = await self._refresh_access_token()
                     continue
+                if not response.is_success:
+                    # Error reporting outlives this stream's context manager.
+                    # Retain the body before raising; successful files stay streamed.
+                    await response.aread()
                 response.raise_for_status()
+                length = response.headers.get("content-length", "")
+                total = (
+                    int(length)
+                    if length.isascii()
+                    and length.isdecimal()
+                    and not response.headers.get("content-encoding")
+                    else None
+                )
                 byte_count = 0
+                report(transfer_progress, "downlink", 0, total, "receiving")
                 async for chunk in response.aiter_bytes(_FILE_CHUNK_SIZE):
                     await asyncio.to_thread(destination.write, chunk)
                     byte_count += len(chunk)
+                    report(
+                        transfer_progress, "downlink", byte_count, total, "receiving"
+                    )
+                report(transfer_progress, "downlink", byte_count, total, "saving")
                 return byte_count
         raise RuntimeError("Downlink authentication retry failed")
 

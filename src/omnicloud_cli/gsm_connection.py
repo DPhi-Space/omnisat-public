@@ -5,6 +5,9 @@ import sys
 import time
 
 import httpx
+from prompt_toolkit.formatted_text import fragment_list_to_text
+
+from omnicloud_cli.status_display import status_fragments
 
 
 class GSMStatus:
@@ -17,8 +20,10 @@ class GSMStatus:
         self.invalidate = lambda: None
 
     def label(self):
-        suffix = " (direct access)" if self.mode == "dev" else ""
-        return f"GSM {self.mode}{suffix} | communication: {self.connection}"
+        return fragment_list_to_text(self.formatted_label())
+
+    def formatted_label(self):
+        return status_fragments(self.mode, self.connection)
 
     async def poll_once(self):
         try:
@@ -166,3 +171,16 @@ class OutcomeStream(httpx.AsyncByteStream):
 
     async def aclose(self):
         await self.stream.aclose()
+
+
+class BorrowedTransport(httpx.AsyncBaseTransport):
+    """Keep the session-owned transport alive across client/login lifetimes."""
+
+    def __init__(self, transport):
+        self.transport = transport
+
+    async def handle_async_request(self, request):
+        return await self.transport.handle_async_request(request)
+
+    async def aclose(self):
+        pass
