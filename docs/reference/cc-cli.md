@@ -1,15 +1,25 @@
 # `cc-cli` reference
 
 `cc-cli` is the command-line client for customer-facing OmniCloud operations.
-It requires a username and Tenant ID:
+Supply a username and Tenant ID through positional arguments, named options,
+or the JSON configuration file:
 
 ```text
 cc-cli USERNAME TENANT [--json] [--insecure] [COMMAND]
+cc-cli --username USERNAME --tenant TENANT [COMMAND]
+cc-cli --config CONFIG_FILE [COMMAND]
 ```
 
-Omit `COMMAND` to enter the interactive shell. Direct sessions authenticate once,
-uses human-readable output, remembers observed Run and Build IDs for tab
-completion, and remains open after a command error.
+Named credential options override positional values; positional values override
+configuration values. Both username and Tenant ID must resolve before startup.
+See [Ground Station Manager](#ground-station-manager) for configuration location
+and gateway options.
+
+Omit `COMMAND` to enter the interactive shell. Without `gsm_url` configuration
+or `--gsm-url`, direct sessions authenticate at startup, use human-readable
+output, remember observed Run and Build IDs for tab completion, and remain open
+after a command error. Configured gateway sessions instead use the
+[interactive queue](#queue-execution).
 
 Use a complete one-shot command for automation. `--json` then writes the final
 JSON result to stdout; wait progress is written to stderr.
@@ -21,12 +31,12 @@ use and should be reserved for intentional local development.
 
 | Resource | Alias | Actions |
 | --- | --- | --- |
-| `workload` | `wl` | `list`, `get`, `create`, `update`, `start` |
+| `workload` | `wl`, `w` | `list`, `get`, `create`, `update`, `start` |
 | `run` | `r` | `list`, `history`, `create`, `get`, `logs`, `exec`, `cancel`, `wait` |
 | `build` | `b` | `create`, `list`, `history`, `get`, `logs`, `cancel`, `wait` |
 | `image` | `i` | `list` |
 | `storage` | `s` | `create`, `get`, `list`, `summary`, `delete`, `files`, `uplink`, `downlink` |
-| `ai` | None | `models`, `chat` |
+| `ai` | `a` | `models`, `chat` |
 | `billing` | `bl` | `control get`, `plan`, `usage`, `statement current`, `statement list`, `statement get`, `statement history` |
 
 Run `help RESOURCE ACTION` in the interactive shell or this command without
@@ -208,7 +218,7 @@ A wait observes only. A timeout, Ctrl-C, or closed terminal does not cancel the
 remote resource. Use `run cancel` or `build cancel` separately.
 
 In the direct interactive shell, Ctrl-C stops the running command and returns to the
-`cc-cli>` prompt. A command that changes state, such as `run create`, may
+`dphi>` prompt. A command that changes state, such as `run create`, may
 already have taken effect. At the prompt, Ctrl-C discards the current line; use
 `quit`, `exit`, or Ctrl-D to leave the shell.
 
@@ -260,12 +270,12 @@ Billing aliases are `c` control, `p` plan, `u` usage, and `s`
 statement. Statement `c` means current. For example:
 
 ```text
-cc-cli> wl c cuda docs/examples/gpu/cuda-multi.yaml
-cc-cli> r l
-cc-cli> r lo RUN-ID
-cc-cli> bl p
-cc-cli> bl u --storage
-cc-cli> bl s c
+dphi> wl c cuda docs/examples/gpu/cuda-multi.yaml
+dphi> r l
+dphi> r lo RUN-ID
+dphi> bl p
+dphi> bl u --storage
+dphi> bl s c
 ```
 
 Interactive builtins also accept `h` (help), `c` (clear), and `q`
@@ -278,7 +288,7 @@ Configure defaults in `$XDG_CONFIG_HOME/omnisat/config.json` (or
 file with `--config`. For example:
 
 ```json
-{"gsm_url":"http://127.0.0.1:8000","username":"alice","tenant":"team-a","mode":"dev","error_policy":"fail","connection_timeout":15}
+{"gsm_url":"http://127.0.0.1:8000","username":"alice","tenant":"team-a","mode":"dev","error_policy":"continue","connection_timeout":15}
 ```
 
 Run `cc-cli --dev --json workload list`. `--gsm-url`, `--username`, `--tenant`,
@@ -301,13 +311,14 @@ communication window.
 
 ### Status symbols and mode colors
 
-DEV · direct is bright cyan and REALISTIC is bright magenta. The `cc-cli>` prompt uses the same
+DEV · direct is bright cyan and REALISTIC is bright magenta. The `dphi>` prompt uses the same
 mode color. Connection colors are independent of mode: dev access can execute
 while IDRS is disconnected, unknown, or unavailable.
 
 ```text
 DEV · direct | IDRS ○ | ≡ 2 | ▶ #4
 REALISTIC | IDRS ● | ≡ 0 | ▶ — | ⏸ user
+DEV · direct · next | IDRS ○ | ≡ 0 | ▶ #2 REALISTIC
 ```
 
 | Indicator | Meaning |
@@ -318,6 +329,7 @@ REALISTIC | IDRS ● | ≡ 0 | ▶ — | ⏸ user
 | Amber `◌` | The status endpoint is unreachable or returned invalid data. |
 | `≡ N` | Pending command count, including zero. |
 | `▶ #ID` / `▶ —` | Active command ID / idle. |
+| `· next` / `MODE` | Selected mode changed / active command's captured mode. |
 | `⏸ REASON` | Queue pause reason; omitted while the queue is not paused. |
 
 The interactive `help` command includes this legend. Text and symbols remain
@@ -328,15 +340,18 @@ one-shot JSON stdout.
 ### Interactive workspace
 
 Queued gateway sessions in both DEV and REALISTIC use independent command/input
-and response panes. `--layout auto|right|bottom|inline` overrides the JSON
-configuration key `layout`; the default is `auto`. Auto puts responses on the
-right at 120 columns or more, and below otherwise, including after resizing.
-`inline` selects the line-oriented display. Terminals without suitable output
-fall back to inline with a notice. Direct sessions and one-shot/JSON commands
-keep their existing presentation.
+and response panes in a fixed vertical split: commands occupy the left quarter,
+and responses the remaining three quarters. Only `--layout right` (also the
+JSON `layout` default) is supported. Unsuitable terminals retain a line-oriented
+fallback; direct sessions and one-shot/JSON commands keep their existing presentation.
 
-Use `layout auto|right|bottom|inline` to change only the current session.
-Ctrl-Space toggles right/bottom and selects that orientation until `layout auto`.
+Ctrl-Space switches between REALISTIC and DEV, updating the prompt, borders,
+status and request routing. Typed input and pending commands are preserved;
+pending commands use the newly selected mode. Each command captures its mode when execution starts, including authentication
+and subsequent requests. Switching affects pending commands when they start; the
+footer shows the active command’s captured mode and labels the selected mode as
+`next` while they differ. Switching remains available during credential entry.
+DEV still requires permission from GSM. `layout right` retains the fixed split.
 F6 switches between input and responses; Escape returns to input. Page Up/Down,
 Ctrl-Home/End, and the mouse wheel navigate responses. Panes and Help use thin,
 bold borders and titles in electric cyan (`#00E5FF`) for DEV or vivid magenta
@@ -394,16 +409,21 @@ entry does not pause the queue or require `queue login` or `queue resume`. The
 first queued command authenticates when its mode permits dispatch. Service
 commands are validated and accepted into a session-local FIFO queue. Each
 accepted command receives a numeric ID and returns immediately to the prompt. One command executes at a time; new
-submissions join the queue. Realistic mode starts pending work when IDRS is observed
-as connected; dev mode can dispatch immediately. The status line shows the mode,
-IDRS connection, pending count, active command ID, and a reason when paused. Authentication state is not displayed.
+submissions join the queue. Each command starts in the selected mode, then waits
+for IDRS if needed; dev mode can dispatch immediately. The same compact footer is
+shown while idle, waiting, and executing: it shows the selected mode, IDRS icon,
+pending count, active command ID, and any pause reason. The active command's
+captured mode appears only when it differs from the selected mode (which is then
+labelled `next`). Authentication remains visible while it is in progress. The
+footer does not advertise cancellation; use `queue cancel ID` for its safe
+availability checks and any refusal explanation.
 
 | Local control | Effect |
 | --- | --- |
 | `queue list` | Inspect pending, active, completed, failed, uncertain, and canceled records. |
 | `queue pause` | Prevent another command from starting; let the active command finish. |
 | `queue resume` | Acknowledge a pause and permit subsequent commands when communication allows. |
-| `queue cancel ID` | Remove a pending command; active commands cannot be canceled. |
+| `queue cancel ID` | Cancel pending work or active work before any service send begins. |
 | `queue clear` | Remove all pending commands; leave the active command alone. |
 | `queue login` | Enter a corrected password in a masked prompt, then use `queue resume`. |
 | `help`, `clear`, `quit` | Remain available while disconnected or executing. |
@@ -424,7 +444,7 @@ devices, directories as upload sources, and interactive `run exec` are rejected.
 Download destinations are checked locally at submission and again at execution.
 Commands do not substitute values or resolve dependencies from earlier results.
 
-`--error-policy fail|continue` (or JSON `error_policy`) defaults to `fail`.
+`--error-policy fail|continue` (or JSON `error_policy`) defaults to `continue`.
 `fail` records an ordinary failure and pauses before the next command; `continue`
 records it and proceeds. Unknown outcomes, including partial commands whose later
 requests cannot dispatch, always pause and are never replayed automatically.
@@ -432,8 +452,13 @@ requests cannot dispatch, always pause and are never replayed automatically.
 requires a new submission. Only the existing narrow per-request retry after an
 explicit pre-dispatch refusal is allowed.
 
+`queue cancel ID` stops local authentication or connectivity waiting, records one
+cancellation, and advances to the next command unless paused. It does not undo
+any token issuance. Cancellation is refused once any service send begins, even
+if no response has arrived or GSM permits a retry. Canceled work is never replayed.
+
 Ctrl-C clears prompt input without canceling background execution; use queue
-controls to manage pending work. Quit/EOF discards pending commands and closes
+controls to manage work. Quit/EOF discards pending commands and closes
 clients and tasks. Interrupted active work is reported as potentially having taken
 effect remotely. Records and input snapshots exist only for this CLI session and
 are discarded on exit. Results and errors include their command IDs.
@@ -467,3 +492,13 @@ acknowledges success. Downlink finishes after the destination file is replaced.
 The footer shortens on narrow terminals, and progress disappears when the
 command ends. Outcomes remain in command results; progress adds no transcript
 entries. `NO_COLOR` disables transfer colors.
+
+The workspace opens directly at `dphi>` without a startup banner. Acceptance is
+shown as `#2 create queued` beside input; the response has one `#2 create response`
+heading without a completion banner. Escape closes Help without another key.
+The response wheel scrolls one line at a time; Page Up/Down and Home/End are
+available when the response pane has focus. Full response history is retained
+for the session. Reading older output stops following new output; returning to
+the bottom resumes following. Appending output formats only new entries, and
+scrolling or status updates do not reformat results. Resizing reformats for the
+new width and preserves the viewed response block where possible.

@@ -37,7 +37,7 @@ def test_subcommand_grouping_and_noncommand_completion():
     assert [item.text for item in suggestions("run get run-")] == ["run-123"]
     assert [item.text for item in suggestions("build get build-")] == ["build-456"]
     assert "--verbose" in [item.text for item in suggestions("billing usage --v")]
-    assert [item.text for item in suggestions("layout b")] == ["bottom"]
+    assert [item.text for item in suggestions("layout r")] == ["right"]
     assert [item.text for item in suggestions("queue res")] == ["resume"]
     assert "queue" not in [item.text for item in suggestions("", queue_controls=False)]
     assert "s" in cli._completion_candidates("s", "s", set())

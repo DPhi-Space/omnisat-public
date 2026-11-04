@@ -45,7 +45,7 @@ def test_mode_and_connection_are_independent(mode, badge, state, indicator, colo
 @pytest.mark.parametrize("mode", ["dev", "realistic"])
 def test_prompt_matches_mode_badge(mode):
     assert mode_fragments(mode)[0][0] == prompt_fragments(mode)[0][0]
-    assert fragment_list_to_text(prompt_fragments(mode)) == "cc-cli> "
+    assert fragment_list_to_text(prompt_fragments(mode)) == "dphi> "
     assert prompt_fragments()[0][0] == ""  # Non-gateway sessions stay neutral.
 
 
@@ -70,6 +70,46 @@ def test_queue_idle_active_and_pause_display():
     assert "GSM" not in queue.label()
     queue.pause_reason = None
     assert "⏸" not in queue.label()
+
+
+def test_waiting_uses_the_same_compact_footer_as_execution():
+    assert (
+        fragment_list_to_text(queue_fragments("realistic", "disconnected", 0, active=2))
+        == "REALISTIC | IDRS ○ | ≡ 0 | ▶ #2"
+    )
+
+
+def test_active_captured_mode_is_only_shown_after_a_mode_switch():
+    assert (
+        fragment_list_to_text(
+            queue_fragments("dev", "disconnected", 0, active=2, active_mode="realistic")
+        )
+        == "DEV · direct · next | IDRS ○ | ≡ 0 | ▶ #2 REALISTIC"
+    )
+    assert (
+        fragment_list_to_text(
+            queue_fragments(
+                "realistic", "connected", 0, active=2, active_mode="realistic"
+            )
+        )
+        == "REALISTIC | IDRS ● | ≡ 0 | ▶ #2"
+    )
+
+
+def test_authentication_text_is_preserved_without_wait_or_cancellation_labels():
+    footer = fragment_list_to_text(
+        queue_fragments(
+            "realistic",
+            "unknown",
+            0,
+            active=2,
+            active_mode="realistic",
+            authentication="authenticating",
+        )
+    )
+    assert footer == "REALISTIC | IDRS ◌ | ≡ 0 | ▶ #2 | authenticating"
+    assert "waiting for IDRS" not in footer
+    assert "cancel" not in footer
 
 
 @pytest.mark.parametrize(

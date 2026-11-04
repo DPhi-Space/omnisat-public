@@ -75,15 +75,15 @@ def test_default_and_explicit_error_policy(tmp_path, monkeypatch):
         return 0
 
     monkeypatch.setattr(command_line, "_run", run)
-    for options in ([], ["--error-policy", "continue"]):
+    for options in ([], ["--error-policy", "fail"]):
         monkeypatch.setattr(sys, "argv", ["cc-cli", "alice", "team", *options])
         command_line.main()
-    assert seen == ["fail", "continue"]
+    assert seen == ["continue", "fail"]
     with pytest.raises(SystemExit):
         command_line._parser().parse_args(["alice", "team", "--error-policy", "stop"])
 
 
-@pytest.mark.parametrize("configured", ["auto", "right", "bottom", "inline"])
+@pytest.mark.parametrize("configured", ["right"])
 def test_layout_config_precedence(configured, tmp_path, monkeypatch):
     config = tmp_path / "config.json"
     config.write_text(
@@ -102,7 +102,7 @@ def test_layout_config_precedence(configured, tmp_path, monkeypatch):
     assert seen == [configured, "right"]
 
 
-@pytest.mark.parametrize("value", [None, "", "wide", 1, []])
+@pytest.mark.parametrize("value", [None, "", "wide", "auto", "bottom", "inline", 1, []])
 def test_invalid_layout_config_rejected(value, tmp_path, monkeypatch, capsys):
     config = tmp_path / "config.json"
     config.write_text(

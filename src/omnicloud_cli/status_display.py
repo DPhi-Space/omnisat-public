@@ -47,7 +47,7 @@ def mode_fragments(mode):
 
 def prompt_fragments(mode=None):
     style = f"ansi{MODE_COLORS[mode]} bold" if mode in MODE_COLORS else ""
-    return FormattedText([(style, "cc-cli> ")])
+    return FormattedText([(style, "dphi> ")])
 
 
 def status_fragments(mode, connection):
@@ -65,14 +65,42 @@ def status_fragments(mode, connection):
     )
 
 
-def queue_fragments(mode, connection, pending, active=None, pause_reason=None):
+def queue_fragments(
+    mode,
+    connection,
+    pending,
+    active=None,
+    pause_reason=None,
+    active_mode=None,
+    authentication=None,
+):
+    """Render the one compact footer for idle, waiting, and running commands.
+
+    Connectivity and cancellation state are deliberately not execution-specific:
+    the indicator always describes IDRS and cancellation remains available through
+    ``queue cancel`` and its response messages.  An active captured mode is only
+    useful when it differs from the selected mode.
+    """
     fragments = list(status_fragments(mode, connection))
+    if active_mode and active_mode != mode:
+        # Keep ``next`` attached to the selected mode rather than the IDRS
+        # observation it precedes.
+        fragments.insert(1, ("", " · next"))
     fragments.extend(
         [
             ("", f" | ≡ {pending} | ▶ "),
             ("", f"#{active}" if active is not None else "—"),
         ]
     )
+    if active is not None and active_mode and active_mode != mode:
+        fragments.extend(
+            [
+                ("", " "),
+                (f"ansi{MODE_COLORS[active_mode]} bold", active_mode.upper()),
+            ]
+        )
+    if authentication == "authenticating":
+        fragments.extend([("", " | "), ("ansiyellow", "authenticating")])
     if pause_reason:
         fragments.extend([("", " | "), ("ansiyellow", f"⏸ {pause_reason}")])
     return FormattedText(fragments)

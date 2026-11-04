@@ -7,6 +7,9 @@ interface.
 | Feature | Needed for | Pilot status |
 | --- | --- | --- |
 | Workload management | Create definitions; start, observe, log, and cancel runs | Available |
+| Interactive terminal access | Open a terminal in a running component | Requires a separate terminal-access grant; direct CLI only, unavailable through GSM |
+| Billing Reader | Read plan, usage, and statements | Requires Billing Reader access |
+| Usage Control | Read resource admission control status | Requires the corresponding Usage Control permission |
 | Image builds | Build a tenant registry image from files in storage | Available |
 | Registry browsing | List image tags and confirmed digests | Available |
 | Storage listing | List/get tenant volumes and read requested-capacity summary | Available |

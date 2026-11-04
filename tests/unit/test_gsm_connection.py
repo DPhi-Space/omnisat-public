@@ -18,7 +18,7 @@ async def transport(mode="realistic", timeout=0.01, state="unknown"):
 
 
 @pytest.mark.asyncio
-async def test_timeout_does_not_dispatch():
+async def test_timeout_does_not_dispatch(capsys):
     result = await transport()
     calls = []
     result.transport = httpx.MockTransport(lambda r: calls.append(r))
@@ -30,6 +30,8 @@ async def test_timeout_does_not_dispatch():
                 )
             )
         assert calls == []
+        captured = capsys.readouterr()
+        assert captured.out == captured.err == ""
     finally:
         await result.aclose()
 
@@ -98,5 +100,38 @@ async def test_response_body_loss_is_unknown():
         )
         with pytest.raises(RuntimeError, match="Outcome unknown"):
             await response.aread()
+    finally:
+        await result.aclose()
+
+
+@pytest.mark.asyncio
+async def test_mode_switch_overrides_existing_session_headers_without_replay():
+    result = await transport(mode="dev", state="connected")
+    calls = []
+
+    def dispatch(request):
+        calls.append((request.url.path, request.headers["X-GSM-Mode"]))
+        return httpx.Response(200)
+
+    result.transport = httpx.MockTransport(dispatch)
+    try:
+        for mode in ("dev", "realistic", "dev"):
+            result.mode = mode
+            for path in ("/keycloak/token", "/customer-controller/workloads"):
+                response = await result.handle_async_request(
+                    httpx.Request(
+                        "GET", "http://gsm" + path, headers={"X-GSM-Mode": "realistic"}
+                    )
+                )
+                await response.aclose()
+        assert [mode for _, mode in calls] == [
+            "dev",
+            "dev",
+            "realistic",
+            "realistic",
+            "dev",
+            "dev",
+        ]
+        assert len(calls) == 6
     finally:
         await result.aclose()

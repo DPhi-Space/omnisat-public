@@ -46,7 +46,7 @@ cli._cached_ids = lambda *a: []
 
 async def main():
     view = Workspace(NS(layout=os.environ["TEST_LAYOUT"], username="test", tenant="test", error_policy="fail"),
-        NS(mode="realistic", connection="connected", invalidate=lambda: None), NS(begin_command=lambda: None),
+        NS(mode="realistic", connection="connected", invalidate=lambda: None), NS(begin_command=lambda **kwargs: None),
         {"password": "test"})
     task = asyncio.create_task(view.run())
     while not (view.app and view.app.is_running and view.app.renderer._last_screen):
@@ -137,7 +137,7 @@ class Terminal:
         os.close(self.signal_reader)
 
 
-@pytest.mark.parametrize("layout", ["inline", "auto"])
+@pytest.mark.parametrize("layout", ["right"])
 def test_active_prompt_survives_downloads_and_background_output(
     tmp_path, monkeypatch, layout
 ):
@@ -156,15 +156,42 @@ def test_active_prompt_survives_downloads_and_background_output(
             terminal.read(0.5)
             # Inspect the live cursor row: a prompt on a submitted command is insufficient.
             active_line = terminal.screen.display[terminal.screen.cursor.y]
-            assert "cc-cli>" in active_line, "\n".join(terminal.screen.display)
+            assert "dphi>" in active_line, "\n".join(terminal.screen.display)
             if index == 2:
-                assert "cc-cli> partial" in active_line
+                assert "dphi> partial" in active_line
             assert destination.read_bytes() == b"x" * size
         # Clear partially typed input, then exercise the error/result path too.
         terminal.send(f"\x15storage downlink pvc missing {tmp_path / 'missing'}\r")
         terminal.until(lambda: terminal.signals.count(b"C") == 4)
         terminal.read(0.5)
-        assert "cc-cli>" in terminal.screen.display[terminal.screen.cursor.y]
+        assert "dphi>" in terminal.screen.display[terminal.screen.cursor.y]
         assert not (tmp_path / "missing").exists()
+    finally:
+        terminal.close()
+
+
+@pytest.mark.parametrize("columns", [80, 180])
+def test_prompt_survives_rendered_long_path_and_validation_error(monkeypatch, columns):
+    import termios
+
+    terminal = Terminal("right", monkeypatch)
+    try:
+        termios.tcsetwinsize(terminal.master, (24, columns))
+        terminal.screen.resize(lines=24, columns=columns)
+        terminal.until(lambda: b"R" in terminal.signals)
+        terminal.send("wl create cuda-burst /nonexistent/cuda-burst.yaml")
+        terminal.until(lambda: "yaml" in "\n".join(terminal.screen.display))
+        terminal.send("\r")
+        terminal.until(lambda: "[Errno 2]" in "\n".join(terminal.screen.display))
+        terminal.send("sls")
+        terminal.until(
+            lambda: "dphi> sls" in terminal.screen.display[terminal.screen.cursor.y]
+        )
+        terminal.send("\r")
+        terminal.until(lambda: "usage:" in "\n".join(terminal.screen.display))
+        terminal.send("next")
+        terminal.until(
+            lambda: "dphi> next" in terminal.screen.display[terminal.screen.cursor.y]
+        )
     finally:
         terminal.close()

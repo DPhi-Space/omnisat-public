@@ -35,6 +35,7 @@ class QueuedCommand:
     id: int
     args: argparse.Namespace = field(repr=False)
     state: str = "pending"
+    mode: str | None = None
     result: object = field(default=None, repr=False)
     error: str | None = None
     transfer: TransferProgress | None = None
@@ -112,6 +113,9 @@ class CommandQueue:
         self.acceptance = output
         self.render = None
         self.progress_timer = None
+        self.command_task = None
+        if self.transport is not None:
+            self.transport.invalidate = self.notify
 
     @property
     def pending(self):
@@ -131,6 +135,12 @@ class CommandQueue:
             len(self.pending),
             self.active.id if self.active else None,
             self.pause_reason,
+            active_mode=self.active.mode if self.active else None,
+            authentication=(
+                self.authentication
+                if not getattr(self.transport, "waiting", False)
+                else None
+            ),
         )
         if self.active and self.active.transfer:
             from prompt_toolkit.application.current import get_app_or_none
@@ -184,10 +194,17 @@ class CommandQueue:
                 0.25, self.refresh_transfer
             )
 
+    def toggle_mode(self):
+        mode = "dev" if self.status.mode == "realistic" else "realistic"
+        self.status.mode = self.options.mode = mode
+        self.session_options["mode"] = mode
+        self.notify()
+        return mode
+
     def submit(self, args):
         record = QueuedCommand(len(self.records) + 1, capture_inputs(args))
         self.records.append(record)
-        self.acceptance(f"Queued #{record.id} ({record.args.command}).")
+        self.acceptance(f"#{record.id} {record.args.command} queued")
         self.notify()
         return record
 
@@ -221,25 +238,29 @@ class CommandQueue:
                 record = next(r for r in self.records if r.id == int(words[1]))
             except (ValueError, StopIteration):
                 raise ValueError("Unknown command ID.") from None
-            if record.state != "pending":
+            if record is self.active and record.state == "active":
+                if not self.transport.cancel_before_dispatch():
+                    raise ValueError(
+                        "Cancellation refused: a service request may already have been dispatched; "
+                        "the command must finish or resolve its outcome."
+                    )
+                record.state = "canceled"
+                self.command_task.cancel()
+            elif record.state == "pending":
+                record.state = "canceled"
+            else:
                 raise ValueError(
-                    "Only pending commands can be canceled; active commands must finish."
+                    "Only pending or undispatched active commands can be canceled."
                 )
-            record.state = "canceled"
         else:
             raise ValueError("Use queue list|pause|resume|cancel ID|clear|login.")
         self.notify()
 
     async def run(self):
-        from omnicloud_cli import command_line as cli
-
         try:
             while True:
                 self.changed.clear()
-                connected = (
-                    self.status.mode == "dev" or self.status.connection == "connected"
-                )
-                if self.pause_reason or not self.pending or not connected:
+                if self.pause_reason or not self.pending:
                     await self.changed.wait()
                     continue
                 if self.clients is None and not self.password:
@@ -252,113 +273,138 @@ class CommandQueue:
                 self.active = record
                 record.state = "active"
                 record.error = None
-                self.transport.begin_command()
+                record.mode = self.status.mode
+                self.transport.begin_command(mode=record.mode)
                 self.notify()
-                authenticating = self.clients is None
+                # Exactly one command task uses the shared session and transport.
+                self.command_task = asyncio.create_task(self.execute(record))
                 try:
-                    if authenticating:
-                        self.authentication = "authenticating"
-                        self.notify()
-                        self.clients = await self.sessions.enter_async_context(
-                            cli._session(
-                                self.options.username,
-                                self.options.tenant,
-                                password=self.password,
-                                **self.session_options,
-                            )
-                        )
-                        self.authentication = "authenticated"
-                    authenticating = False
-                    client, billing = self.clients
-                    result = await cli._execute(
-                        client,
-                        record.args,
-                        billing_client=billing,
-                        transfer_progress=self.transfer_update,
-                        progress=lambda message: self.output(
-                            f"#{record.id}: {message}"
-                        ),
-                    )
-                    record.result = result
-                    record.state = "completed"
-                    self.output(f"#{record.id} completed:")
-                    cli._remember_run_ids(
-                        result, self.known_run_ids, tenant=self.options.tenant
-                    )
-                    cli._remember_build_ids(
-                        result, self.known_build_ids, tenant=self.options.tenant
-                    )
-                    if self.render is not None:
-                        self.render(record)
-                    else:
-                        render_record(record, cli.console)
+                    await self.command_task
+                except asyncio.CancelledError:
                     if (
-                        record.args.command == "wait"
-                        and isinstance(result, dict)
-                        and result.get("phase") in {"Failed", "Canceled"}
+                        record.state != "canceled"
+                        or asyncio.current_task().cancelling()
                     ):
-                        raise RuntimeError(
-                            "Remote operation finished with phase " + result["phase"]
-                        )
-                except (
-                    AuthenticationError,
-                    ValueError,
-                    RuntimeError,
-                    httpx.HTTPError,
-                    OSError,
-                ) as error:
-                    auth_error = isinstance(error, AuthenticationError) or (
-                        isinstance(error, httpx.HTTPStatusError)
-                        and (
-                            error.response.status_code == 401
-                            or (
-                                "/keycloak/" in error.request.url.path
-                                and error.response.status_code in (400, 403)
-                            )
-                        )
+                        raise
+                    self.output(
+                        f"#{record.id} canceled before service dispatch. "
+                        "Local waiting stopped; any token issuance is not undone."
                     )
-                    unknown = "Outcome unknown" in str(
-                        error
-                    ) or "earlier requests may have executed" in str(error)
-                    if authenticating:
-                        self.authentication = "not authenticated"
-                        record.error = "Authentication could not complete."
-                    elif auth_error:
-                        record.error = "Authentication failed. Use queue login to correct credentials."
-                    else:
-                        record.error = cli._format_error(error)
-                    record.state = "unknown" if unknown else "failed"
-                    if auth_error or (authenticating and isinstance(error, ValueError)):
-                        # No service command has started during initial authentication.
-                        if authenticating:
-                            record.state = "pending"
-                        self.needs_credentials = True
-                        self.password = None
-                        self.authentication = "correction required"
-                        self.pause_reason = "authentication"
-                        self.clients = None
-                        await self.sessions.aclose()
-                    elif (
-                        unknown
-                        or getattr(self.options, "error_policy", "fail") == "fail"
-                    ):
-                        self.pause_reason = (
-                            "unknown outcome" if unknown else "command failed"
-                        )
-                    self.output(f"#{record.id} {record.state}: {record.error}")
                 finally:
-                    record.transfer = None
-                    if self.progress_timer is not None:
-                        self.progress_timer.cancel()
-                        self.progress_timer = None
+                    self.command_task = None
                     self.active = None
                     self.notify()
         finally:
             await self.sessions.aclose()
             self.password = None
 
+    async def execute(self, record):
+        from omnicloud_cli import command_line as cli
+
+        authenticating = self.clients is None
+        try:
+            if authenticating:
+                self.authentication = "authenticating"
+                self.notify()
+                self.clients = await self.sessions.enter_async_context(
+                    cli._session(
+                        self.options.username,
+                        self.options.tenant,
+                        password=self.password,
+                        **{**self.session_options, "mode": record.mode},
+                    )
+                )
+                self.authentication = "authenticated"
+            authenticating = False
+            client, billing = self.clients
+            result = await cli._execute(
+                client,
+                record.args,
+                billing_client=billing,
+                transfer_progress=self.transfer_update,
+                progress=lambda message: self.output(f"#{record.id}: {message}"),
+            )
+            record.result = result
+            record.state = "completed"
+            if self.render is None:
+                self.output(f"#{record.id} completed:")
+            cli._remember_run_ids(
+                result, self.known_run_ids, tenant=self.options.tenant
+            )
+            cli._remember_build_ids(
+                result, self.known_build_ids, tenant=self.options.tenant
+            )
+            if self.render is not None:
+                self.render(record)
+            else:
+                render_record(record, cli.console)
+            if (
+                record.args.command == "wait"
+                and isinstance(result, dict)
+                and result.get("phase") in {"Failed", "Canceled"}
+            ):
+                raise RuntimeError(
+                    "Remote operation finished with phase " + result["phase"]
+                )
+        except asyncio.CancelledError:
+            if record.state != "canceled":
+                raise
+            if authenticating:
+                self.authentication = "not authenticated"
+            raise
+        except (
+            AuthenticationError,
+            ValueError,
+            RuntimeError,
+            httpx.HTTPError,
+            OSError,
+        ) as error:
+            auth_error = isinstance(error, AuthenticationError) or (
+                isinstance(error, httpx.HTTPStatusError)
+                and (
+                    error.response.status_code == 401
+                    or (
+                        "/keycloak/" in error.request.url.path
+                        and error.response.status_code in (400, 403)
+                    )
+                )
+            )
+            unknown = "Outcome unknown" in str(
+                error
+            ) or "earlier requests may have executed" in str(error)
+            if authenticating:
+                self.authentication = "not authenticated"
+                record.error = "Authentication could not complete."
+            elif auth_error:
+                record.error = (
+                    "Authentication failed. Use queue login to correct credentials."
+                )
+            else:
+                record.error = cli._format_error(error)
+            record.state = "unknown" if unknown else "failed"
+            if auth_error or (authenticating and isinstance(error, ValueError)):
+                # No service command has started during initial authentication.
+                if authenticating:
+                    record.state = "pending"
+                self.needs_credentials = True
+                self.password = None
+                self.authentication = "correction required"
+                self.pause_reason = "authentication"
+                self.clients = None
+                await self.sessions.aclose()
+            elif unknown or getattr(self.options, "error_policy", "continue") == "fail":
+                self.pause_reason = "unknown outcome" if unknown else "command failed"
+            self.output(f"#{record.id} {record.state}: {record.error}")
+        finally:
+            record.transfer = None
+            if self.progress_timer is not None:
+                self.progress_timer.cancel()
+                self.progress_timer = None
+            self.active = None
+            self.notify()
+
     async def close(self, worker):
-        if self.active is not None:
+        if self.active is not None and self.active.state != "canceled":
             self.active.state = "unknown"
             self.output(
                 f"#{self.active.id} interrupted during shutdown; remote work may have taken effect."
@@ -403,6 +449,13 @@ async def inline_queue_prompt(options, status, transport, session_options):
     parser = cli._command_parser()
     bindings = KeyBindings()
 
+    @bindings.add("c-@")
+    def toggle_mode(event):
+        try:
+            queue.toggle_mode()
+        except ValueError as error:
+            queue.output(str(error))
+
     @bindings.add("f1")
     @bindings.add("c-_")
     def inline_help(event):
@@ -436,13 +489,8 @@ async def inline_queue_prompt(options, status, transport, session_options):
                     if words in (["clear"], ["c"]):
                         cli.console.clear()
                     elif words[0] == "layout":
-                        if len(words) != 2 or words[1] not in (
-                            "auto",
-                            "right",
-                            "bottom",
-                            "inline",
-                        ):
-                            raise ValueError("Use layout auto|right|bottom|inline.")
+                        if words != ["layout", "right"]:
+                            raise ValueError("Only layout right is supported.")
                         cli.console.print("This terminal supports inline output only.")
                     elif words == ["queue", "login"]:
                         if queue.active is not None:

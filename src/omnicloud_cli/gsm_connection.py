@@ -1,7 +1,6 @@
 """Connection waiting and conservative per-request dispatch evidence."""
 
 import asyncio
-import sys
 import time
 
 import httpx
@@ -45,6 +44,13 @@ class GSMStatus:
 
 
 class GSMTransport(httpx.AsyncBaseTransport):
+    """One sequential command owns routing and wait budgets at a time.
+
+    Cancellation and the send boundary run on the same event loop without an
+    intervening await. Once any service send starts, local cancellation stays
+    disabled for the rest of the command, including refreshes and safe retries.
+    """
+
     def __init__(self, url, mode, wait_timeout, verify, request_timeout=120.0):
         self.url, self.mode = url, mode
         self.wait_timeout = wait_timeout
@@ -55,11 +61,32 @@ class GSMTransport(httpx.AsyncBaseTransport):
             verify=verify, timeout=5, trust_env=False
         )
         self.dispatched = 0
+        self.service_started = False
+        self.command_canceled = False
+        self.waiting = False
+        self.invalidate = lambda: None
 
-    def begin_command(self):
+    def begin_command(self, mode=None):
         """Start a sequential command, including any authentication refresh."""
+        if mode is not None:
+            self.mode = mode
         self.remaining = self.wait_timeout
         self.dispatched = 0
+        self.service_started = False
+        self.command_canceled = False
+        self.set_waiting(False)
+
+    def cancel_before_dispatch(self):
+        """Atomically close the send gate; the queue then cancels its local task."""
+        if self.service_started:
+            return False
+        self.command_canceled = True
+        return True
+
+    def set_waiting(self, waiting):
+        if self.waiting != waiting:
+            self.waiting = waiting
+            self.invalidate()
 
     def unsent(self):
         prefix = (
@@ -70,9 +97,15 @@ class GSMTransport(httpx.AsyncBaseTransport):
         return RuntimeError(prefix + ": connection unavailable or waiting timed out.")
 
     async def wait(self):
+        try:
+            await self._wait()
+        finally:
+            self.set_waiting(False)
+
+    async def _wait(self):
         if self.mode == "dev":
             return
-        reported = False
+        self.set_waiting(True)
         while True:
             if self.remaining is not None and self.remaining <= 0:
                 raise self.unsent()
@@ -96,9 +129,6 @@ class GSMTransport(httpx.AsyncBaseTransport):
             finally:
                 if self.remaining is not None:
                     self.remaining -= time.monotonic() - started
-            if not reported:
-                print("Waiting for communication...", file=sys.stderr)
-                reported = True
             delay = min(1, max(0, self.remaining)) if self.remaining is not None else 1
             started = time.monotonic()
             await asyncio.sleep(delay)
@@ -108,10 +138,18 @@ class GSMTransport(httpx.AsyncBaseTransport):
     async def handle_async_request(self, request):
         while True:
             await self.wait()
+            request.headers["X-GSM-Mode"] = self.mode
             timeouts = request.extensions.setdefault("timeout", {})
             for key in ("connect", "read", "write"):
                 current = timeouts.get(key)
                 timeouts[key] = max(current or 0, self.request_timeout)
+            # No await between checking cancellation and recording the send.
+            # Authentication can be canceled locally; this does not undo tokens.
+            if self.command_canceled:
+                raise asyncio.CancelledError
+            if "/keycloak/" not in request.url.path:
+                self.service_started = True
+                self.invalidate()
             try:
                 response = await self.transport.handle_async_request(request)
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):

@@ -98,16 +98,16 @@ def _overview(parser):
     for label, description in (
         ("queue list", "Show queued commands and results."),
         ("queue pause / resume", "Pause or resume dispatch; active work continues."),
-        ("queue cancel ID", "Cancel a pending command."),
+        ("queue cancel ID", "Cancel pending or active work before service dispatch."),
         ("queue clear", "Cancel all pending commands."),
         ("queue login", "Correct credentials, then use queue resume."),
     ):
         row(label, description)
 
     heading("Layout and shortcuts")
-    lines.append([("command", "  layout auto|right|bottom|inline")])
+    lines.append([("command", "  layout right")])
     for label, description in (
-        ("Ctrl-Space", "Toggle the split orientation."),
+        ("Ctrl-Space", "Switch REALISTIC / DEV for subsequent commands."),
         ("F6", "Switch focus between input and responses."),
         ("PgUp/PgDn, Ctrl-Home/End", "Scroll responses; mouse wheel also works."),
         ("Ctrl-L", "Clear commands; preserve input and responses."),
@@ -129,6 +129,11 @@ def _overview(parser):
     row("○ disconnected", "IDRS is disconnected.", "bad")
     row("◌ unknown", "Telemetry or the status endpoint is unavailable.", "unknown")
     row("≡ N / ▶ #ID / ⏸ reason", "Pending count / active command / pause reason.")
+    row(
+        "· next / MODE",
+        "Selected mode changed; the active command keeps its captured mode.",
+        "muted",
+    )
     row("↑UL / ↓DL", "Uplink / downlink; confirming waits for service success.")
     return HelpDocument(lines)
 

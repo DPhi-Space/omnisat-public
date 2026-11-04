@@ -17,7 +17,7 @@ class CustomerCompleter(Completer):
         words = text.split()
         completed = words if text.endswith(" ") else words[:-1]
         if self.queue_controls and completed == ["layout"]:
-            candidates = ("auto", "right", "bottom", "inline")
+            candidates = ("right",)
         elif self.queue_controls and completed == ["queue"]:
             candidates = ("list", "pause", "resume", "cancel", "clear", "login")
         else:

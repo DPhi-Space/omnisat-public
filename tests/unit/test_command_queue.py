@@ -54,7 +54,7 @@ def submit(queue, text="storage list"):
 
 
 @pytest.mark.asyncio
-async def test_offline_fifo_and_new_submissions_during_execution(
+async def test_paused_fifo_and_new_submissions_during_execution(
     setup_queue, monkeypatch
 ):
     queue, logins, output = setup_queue
@@ -70,6 +70,7 @@ async def test_offline_fifo_and_new_submissions_during_execution(
 
     monkeypatch.setattr(cli, "_execute", execute)
     first, second = submit(queue), submit(queue)
+    queue.control(["pause"])
     worker = asyncio.create_task(queue.run())
     try:
         await asyncio.sleep(0.03)
@@ -77,7 +78,7 @@ async def test_offline_fifo_and_new_submissions_during_execution(
         assert queue.transport.begin_command.call_count == 0
         queue.control(["list"])
         queue.status.connection = "connected"
-        queue.notify()
+        queue.control(["resume"])
         await asyncio.wait_for(entered.wait(), 2)
         third = submit(queue)
         assert [r.id for r in queue.pending] == [second.id, third.id]
@@ -109,7 +110,8 @@ async def test_pause_cancel_clear_and_shutdown_active(setup_queue, monkeypatch):
     try:
         await entered.wait()
         queue.control(["pause"])
-        with pytest.raises(ValueError, match="Only pending"):
+        queue.transport.cancel_before_dispatch.return_value = False
+        with pytest.raises(ValueError, match="service request may already"):
             queue.control(["cancel", str(first.id)])
         queue.control(["cancel", str(second.id)])
         finish.set()
@@ -133,12 +135,22 @@ async def test_pause_cancel_clear_and_shutdown_active(setup_queue, monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "policy,unknown",
-    [("fail", False), ("continue", False), ("fail", True), ("continue", True)],
+    [
+        ("fail", False),
+        ("continue", False),
+        ("fail", True),
+        ("continue", True),
+        (None, False),
+        (None, True),
+    ],
 )
 async def test_error_policy_and_no_replay(setup_queue, monkeypatch, policy, unknown):
     queue, _, _ = setup_queue
     queue.status.mode = "dev"
-    queue.options.error_policy = policy
+    if policy is None:
+        del queue.options.error_policy
+    else:
+        queue.options.error_policy = policy
     calls = []
 
     async def execute(client, args, **kwargs):
@@ -423,3 +435,43 @@ def test_queued_storage_result_uses_storage_renderer(monkeypatch):
     record = QueuedCommand(1, args, result={"volumeCount": 0})
     render_record(record, cli.console)
     assert render.call_args.kwargs.get("storage_action") == "summary"
+
+
+async def test_switch_during_active_command_captures_next_mode(
+    setup_queue, monkeypatch
+):
+    queue, _, _ = setup_queue
+    queue.status.connection = "connected"
+    entered, release = asyncio.Event(), asyncio.Event()
+    modes = []
+
+    async def execute(*args, **kwargs):
+        modes.append(queue.active.mode)
+        if len(modes) == 1:
+            entered.set()
+            await release.wait()
+            assert queue.active.mode == modes[0]
+        return []
+
+    monkeypatch.setattr(cli, "_execute", execute)
+    first, second = submit(queue), submit(queue)
+    worker = asyncio.create_task(queue.run())
+    try:
+        await entered.wait()
+        original = first.mode
+        selected = queue.toggle_mode()
+        assert selected != original
+        assert first.mode == original and second.mode is None
+        assert original.upper() in queue.label()
+        release.set()
+        await eventually(lambda: second.state == "completed")
+        assert modes == [original, selected]
+        assert queue.transport.begin_command.call_args_list[0].kwargs == {
+            "mode": original
+        }
+        assert queue.transport.begin_command.call_args_list[1].kwargs == {
+            "mode": selected
+        }
+    finally:
+        release.set()
+        await queue.close(worker)

@@ -48,6 +48,37 @@ is validated.
 Imaging and relay-downlink routes are intentionally omitted until their tenant
 isolation and customer contracts pass validation.
 
+## Billing reads
+
+The CLI uses these Billing Manager reads under the public gateway. The published
+OpenAPI downloads above currently exclude billing; use the
+[CLI billing commands](cc-cli.md#billing-manager) for customer operations while
+its standalone public HTTP contract remains unvalidated.
+
+| Purpose | Method and public path |
+| --- | --- |
+| Effective plan | `GET /billing-manager/api/v1/plan` |
+| Control status | `GET /billing-manager/api/v1/control-status` |
+| Current usage | `GET /billing-manager/api/v1/usage` |
+| Current statement | `GET /billing-manager/api/v1/statement` |
+| Closed statements | `GET /billing-manager/api/v1/statements` |
+| One closed statement | `GET /billing-manager/api/v1/statements/{statementId}` |
+| Statement rating history | `GET /billing-manager/api/v1/rating-revisions` |
+
+Tenant identity comes from the bearer token; these reads do not accept a Tenant
+override. Control status requires Usage Control read permission; the other reads
+require Billing Reader access. Statement and rating-history lists accept `limit`
+and `cursor`; rating history also accepts `statementId`.
+
+## Interactive terminal WebSocket
+
+`run exec` uses
+`wss://api.dphi.space/customer-controller/api/v1/workloads/runs/{runId}/exec`.
+WebSocket endpoints are not included in the generated OpenAPI document. Access
+requires a separate terminal-access grant and an allowed token client, and is
+scoped to the token's Tenant. Use the [CLI terminal command](cc-cli.md#interactive-terminal)
+for the supported client flow. Interactive exec is unavailable through GSM.
+
 ## Storage lifecycle
 
 Customer Controller owns volume lifecycle routes; Downlink owns file-transfer

@@ -2762,7 +2762,7 @@ def _parser() -> argparse.ArgumentParser:
     mode_group.add_argument("--mode", choices=("dev", "realistic"))
     mode_group.add_argument("--dev", dest="mode", action="store_const", const="dev")
     parser.add_argument("--error-policy", choices=("fail", "continue"))
-    parser.add_argument("--layout", choices=("auto", "right", "bottom", "inline"))
+    parser.add_argument("--layout", choices=("right",))
     parser.add_argument("--connection-timeout", type=_positive_float)
     parser.add_argument("--request-timeout", type=_positive_float)
     parser.add_argument("username", help="Keycloak username")
@@ -2820,12 +2820,10 @@ def main() -> None:
                 raise ValueError(f"Configuration {key} must be a nonempty string.")
         if config.get("mode", "realistic") not in ("dev", "realistic"):
             raise ValueError("Configuration mode must be dev or realistic.")
-        if config.get("error_policy", "fail") not in ("fail", "continue"):
+        if config.get("error_policy", "continue") not in ("fail", "continue"):
             raise ValueError("Configuration error_policy must be fail or continue.")
-        if config.get("layout", "auto") not in ("auto", "right", "bottom", "inline"):
-            raise ValueError(
-                "Configuration layout must be auto, right, bottom, or inline."
-            )
+        if config.get("layout", "right") != "right":
+            raise ValueError("Configuration layout must be right.")
         timeout = config.get("connection_timeout")
         if timeout is not None and (
             isinstance(timeout, bool)
@@ -2892,8 +2890,10 @@ def main() -> None:
         parsed.tenant = parsed.tenant_option or parsed.tenant
         parsed.gsm_url = parsed.gsm_url or config.get("gsm_url")
         parsed.mode = parsed.mode or config.get("mode", "realistic")
-        parsed.layout = parsed.layout or config.get("layout", "auto")
-        parsed.error_policy = parsed.error_policy or config.get("error_policy", "fail")
+        parsed.layout = parsed.layout or config.get("layout", "right")
+        parsed.error_policy = parsed.error_policy or config.get(
+            "error_policy", "continue"
+        )
         parsed.connection_timeout = parsed.connection_timeout or timeout
         parsed.request_timeout = parsed.request_timeout or request_timeout
         if parsed.gsm_url:

@@ -214,11 +214,6 @@ async def test_startup_credentials_dispatch_without_login_or_resume(monkeypatch,
         try:
             pipe.send_text("storage list\n")
             await eventually(lambda: terminal.app.is_running)
-            if mode == "realistic":
-                await asyncio.sleep(0.05)
-                assert not calls
-                status.connection = "connected"
-                status.invalidate()
             await eventually(lambda: calls == ["authenticate", "execute"])
             pipe.send_text("quit\n")
             assert await asyncio.wait_for(task, 2) == 0

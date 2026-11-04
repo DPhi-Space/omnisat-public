@@ -130,6 +130,11 @@ published to PyPI.
 
 ## Sign in
 
+This flow uses direct access with no `gsm_url` configured. If onboarding supplies
+a Ground Station Manager URL, follow the [gateway configuration and queue
+instructions](reference/cc-cli.md#ground-station-manager); gateway sessions
+authenticate when queued work can dispatch.
+
 Start the interactive client with the username and Tenant ID supplied during
 onboarding. Do not type the angle brackets shown below.
 

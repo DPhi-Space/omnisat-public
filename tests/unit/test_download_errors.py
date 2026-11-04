@@ -211,7 +211,7 @@ async def test_interrupted_download_preserves_destination(tmp_path):
     assert sorted(tmp_path.iterdir()) == [destination]
 
 
-@pytest.mark.parametrize("layout", ["right", "inline"])
+@pytest.mark.parametrize("layout", ["right"])
 async def test_workspace_reports_download_error_and_accepts_input(
     download_client, tmp_path, monkeypatch, layout
 ):

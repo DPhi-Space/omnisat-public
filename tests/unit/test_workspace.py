@@ -49,7 +49,7 @@ def make_workspace(monkeypatch):
 
     monkeypatch.setattr(cli, "_session", session)
 
-    def factory(pipe, output, layout="auto", mode="dev"):
+    def factory(pipe, output, layout="right", mode="dev"):
         return Workspace(
             SimpleNamespace(
                 layout=layout, username="alice", tenant="team", error_policy="fail"
@@ -90,17 +90,17 @@ async def test_async_results_typing_layout_resize_and_clear(
             pipe.send_text("partially typed")
             await eventually(lambda: view.input.text == "partially typed")
             pipe.send_bytes(b"\x00")
-            await eventually(lambda: view.preference == "bottom")
+            await asyncio.sleep(0.08)
+            assert view.status.mode != mode
+            assert view.queue.active.mode == mode
             release.set()
             await eventually(lambda: view.queue.records[0].state == "completed")
             assert view.input.text == "partially typed"
             assert len(calls) == 1
-            view.set_layout("auto")
+            view.set_layout("right")
             terminal.columns = 90
             view.invalidate()
-            assert view.orientation() == "bottom"
             terminal.columns = 140
-            assert view.orientation() == "right"
             terminal.columns, terminal.rows = 40, 8
             view.invalidate()
             await asyncio.sleep(0.08)
@@ -168,27 +168,43 @@ async def test_response_follow_reflow_and_local_errors(make_workspace):
             await asyncio.gather(task, return_exceptions=True)
 
 
-async def test_inline_round_trip_preserves_input_history_and_queue(make_workspace):
+async def test_mode_switch_preserves_input_pending_queue_and_quarter_split(
+    make_workspace,
+):
     terminal = Terminal()
     with create_pipe_input() as pipe:
-        view = make_workspace(pipe, terminal)
+        view = make_workspace(pipe, terminal, mode="realistic")
+        view.status.connection = "disconnected"
         task = asyncio.create_task(view.run())
         try:
-            await eventually(lambda: view.app and view.app.is_running)
-            queue = view.queue
-            pipe.send_text("layout inline\n")
-            await eventually(lambda: view.inline and view.app.is_running)
+            await eventually(lambda: view.app and view.app.renderer._last_screen)
+            view.handle("queue pause")
+            pipe.send_text("storage list\n")
+            await eventually(lambda: len(view.queue.records) == 1)
+            record = view.queue.records[0]
             pipe.send_text("unfinished")
-            await asyncio.sleep(0.1)
-            pipe.send_bytes(b"\x1bOP")
-            await eventually(lambda: "Ctrl-L" in view.commands.text)
-            assert not view.help_visible
-            assert view.app.layout.current_buffer.text == "unfinished"
+            await eventually(lambda: view.input.text == "unfinished")
             pipe.send_bytes(b"\x00")
-            await eventually(lambda: not view.inline and view.app.is_running)
+            await eventually(lambda: view.status.mode == "dev")
+            assert view.queue.options.mode == "dev"
+            assert view.queue.session_options["mode"] == "dev"
+            assert view.queue.options.mode == "dev"
+            assert record.state == "pending" and view.queue.records == [record]
             assert view.input.text == "unfinished"
-            assert view.queue is queue
-            assert "layout inline" in list(view.input.buffer.history.get_strings())
+            await asyncio.sleep(0.08)
+            position = (
+                view.app.renderer._last_screen.visible_windows_to_write_positions[
+                    view.responses
+                ]
+            )
+            assert abs(position.xpos - terminal.columns / 4) <= 3
+            pipe.send_bytes(b"\x00")
+            await eventually(lambda: view.status.mode == "realistic")
+            assert view.queue.options.mode == "realistic"
+            assert view.input.text == "unfinished"
+            for layout in ("auto", "bottom", "inline"):
+                with pytest.raises(ValueError, match="Only layout right"):
+                    view.set_layout(layout)
             view.handle("quit")
             await asyncio.wait_for(task, 2)
         finally:
@@ -252,6 +268,9 @@ async def test_masked_correction_keeps_input_and_history_private(make_workspace)
             await asyncio.sleep(0.08)
             assert not view.help_visible
             assert view.app.layout.has_focus(view.password)
+            pipe.send_bytes(b"\x00")
+            await eventually(lambda: view.status.mode == "realistic")
+            assert view.password.text == "corrected-secret"
             screen = view.app.renderer._last_screen
             assert "storage (s)" not in "\n".join(
                 "".join(cell.char for cell in row.values())
@@ -276,7 +295,7 @@ def input_row(view):
     return screen.visible_windows_to_write_positions[view.input.window].ypos
 
 
-@pytest.mark.parametrize("layout", ["right", "bottom"])
+@pytest.mark.parametrize("layout", ["right"])
 async def test_top_down_transcript_and_bounded_completion(make_workspace, layout):
     terminal = Terminal()
     with create_pipe_input() as pipe:
@@ -296,9 +315,7 @@ async def test_top_down_transcript_and_bounded_completion(make_workspace, layout
                 await eventually(lambda: view.input.buffer.complete_state is not None)
                 await asyncio.sleep(0.08)
                 screen = view.app.renderer._last_screen
-                command_width = (
-                    terminal.columns // 2 if layout == "right" else terminal.columns
-                )
+                command_width = terminal.columns // 4
                 menu_rows = [
                     (y, "".join(row[x].char for x in range(command_width)))
                     for y, row in screen.data_buffer.items()
@@ -340,7 +357,7 @@ async def test_top_down_transcript_and_bounded_completion(make_workspace, layout
             await asyncio.gather(task, return_exceptions=True)
 
 
-@pytest.mark.parametrize("layout", ["right", "bottom"])
+@pytest.mark.parametrize("layout", ["right"])
 async def test_local_guidance_and_remote_failures_use_separate_panes(
     make_workspace, monkeypatch, layout
 ):
@@ -383,7 +400,7 @@ async def test_local_guidance_and_remote_failures_use_separate_panes(
             assert "Ctrl-Space" in view.help.text
             assert "Ctrl-Space" not in local
             assert "#1 active" in local
-            assert "Use layout" in local
+            assert "Only layout right" in local
             assert "Wait for the active command" in local
             view.response_text()
             assert not view.ansi
@@ -408,7 +425,7 @@ def screen_text(view):
     )
 
 
-@pytest.mark.parametrize("layout", ["right", "bottom"])
+@pytest.mark.parametrize("layout", ["right"])
 @pytest.mark.parametrize("mode,color", [("dev", "00E5FF"), ("realistic", "FF4FD8")])
 async def test_borders_help_overlay_focus_scrolling_and_resize(
     make_workspace, layout, mode, color
@@ -488,7 +505,7 @@ async def test_borders_help_overlay_focus_scrolling_and_resize(
             await asyncio.gather(task, return_exceptions=True)
 
 
-@pytest.mark.parametrize("layout", ["right", "bottom"])
+@pytest.mark.parametrize("layout", ["right"])
 @pytest.mark.parametrize("clear", ["ctrl-l", "clear", "c"])
 async def test_command_only_clear_during_execution(
     make_workspace, monkeypatch, layout, clear
@@ -543,7 +560,7 @@ async def test_command_only_clear_during_execution(
             await asyncio.gather(task, return_exceptions=True)
 
 
-@pytest.mark.parametrize("layout", ["right", "bottom", "inline"])
+@pytest.mark.parametrize("layout", ["right"])
 @pytest.mark.parametrize("mode", ["dev", "realistic"])
 async def test_compact_idrs_status_updates_preserve_input(make_workspace, layout, mode):
     terminal = Terminal()
@@ -576,7 +593,7 @@ async def test_compact_idrs_status_updates_preserve_input(make_workspace, layout
             await asyncio.gather(task, return_exceptions=True)
 
 
-@pytest.mark.parametrize("layout", ["right", "bottom", "inline"])
+@pytest.mark.parametrize("layout", ["right"])
 async def test_transfer_footer_survives_typing_resize_and_layout(
     make_workspace, monkeypatch, layout
 ):
@@ -612,11 +629,10 @@ async def test_transfer_footer_survives_typing_resize_and_layout(
             await asyncio.sleep(0.3)
             assert "↓DL" in "".join(terminal.text)
             assert view.app.current_buffer.text == "partial"
-            if layout == "inline":
-                pipe.send_bytes(b"\x00")
-                await eventually(lambda: view.preference == "right")
-            else:
-                view.set_layout("bottom" if layout == "right" else "right")
+            pipe.send_bytes(b"\x00")
+            await asyncio.sleep(0.08)
+            assert view.status.mode == "realistic"
+            assert view.queue.active.mode == "dev"
             await eventually(lambda: view.queue.active.transfer.transferred == 49)
             release.set()
             await eventually(lambda: view.queue.records[0].state == "completed")
@@ -631,7 +647,7 @@ async def test_transfer_footer_survives_typing_resize_and_layout(
             await asyncio.wait_for(task, 3)
 
 
-@pytest.mark.parametrize("layout", ["right", "bottom"])
+@pytest.mark.parametrize("layout", ["right"])
 async def test_help_jk_navigation_and_input_isolation(make_workspace, layout):
     terminal = Terminal()
     with create_pipe_input() as pipe:
@@ -678,29 +694,93 @@ async def test_help_jk_navigation_and_input_isolation(make_workspace, layout):
             await asyncio.wait_for(task, 3)
 
 
-def test_inline_help_prints_colored_reference_once(make_workspace, monkeypatch):
-    from io import StringIO
-
-    from rich.console import Console
-
-    from omnicloud_cli.help_display import help_document
-
-    monkeypatch.delenv("NO_COLOR", raising=False)
-    output = StringIO()
-    console = Console(
-        file=output,
-        force_terminal=True,
-        color_system="truecolor",
-        no_color=False,
-        width=100,
-    )
-    monkeypatch.setattr(cli, "console", console)
+async def test_compact_startup_escape_and_response_cache(make_workspace):
     with create_pipe_input() as pipe:
-        view = make_workspace(pipe, Terminal(), layout="inline")
-        view.inline = True
-        view.handle("help")
-        assert not view.help_visible
-        assert output.getvalue().count("Commands") == 1
-        assert "\x1b[" in output.getvalue()
-        assert view.command_lines.count(help_document(view.parser).text) == 1
-        assert "\x1b" not in view.commands.text
+        view = make_workspace(pipe, Terminal())
+        assert view.command_lines == []
+        task = asyncio.create_task(view.run())
+        try:
+            await eventually(lambda: view.app and view.app.is_running)
+            view.handle("help")
+            await eventually(lambda: view.help_visible)
+            pipe.send_bytes(b"\x1b")
+            async with asyncio.timeout(0.25):
+                while view.help_visible:
+                    await asyncio.sleep(0.005)
+            assert view.app.layout.has_focus(view.input)
+            view.execution_message("\n".join(str(i) for i in range(100)))
+            rendered = view.response_text()
+            view.scroll(-1)
+            top = view.position()
+            assert view.response_text() is rendered
+            view.scroll(-1)
+            assert view.position() == top - 1
+            view.execution_message("new output")
+            assert view.position() == top - 1
+            view.handle("quit")
+            await task
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+def test_large_history_formats_only_new_entries_and_rendering_is_read_only(
+    make_workspace,
+):
+    from collections import Counter
+
+    counts = Counter()
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        for index in range(500):
+
+            def render(console, index=index):
+                counts[index] += 1
+                console.print(f"response {index}\n" + "long contents " * 30)
+
+            view.append(render)
+        assert len(view.entries) == 500
+        assert set(counts.values()) == {1}
+        view.scroll(-400)
+        before = view.position()
+        for _ in range(20):
+            view.scroll(-1)
+            view.response_text()
+            view.queue.formatted_label()
+        assert view.position() == before - 20
+        assert set(counts.values()) == {1}
+        saved = view.position()
+        view.execution_message("new result")
+        assert view.position() == saved and not view.follow
+        assert set(counts.values()) == {1}
+        viewport = (view.response_position, view.follow, view.responses.vertical_scroll)
+        for _ in range(10):
+            view.position()
+            view.response_text()
+        assert (
+            view.response_position,
+            view.follow,
+            view.responses.vertical_scroll,
+        ) == viewport
+        view.scroll(10**9)
+        assert view.follow
+        view.execution_message("last result")
+        assert view.position() == view.line_count - view.response_height
+
+
+def test_resize_preserves_viewed_block_and_clamps_viewport(make_workspace):
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        for index in range(30):
+            view.execution_message(f"block {index}: " + "long text " * 40)
+        view.scroll(-(10**9))
+        view.scroll(view.entry_starts[12] + 1)
+        assert not view.follow
+        view.reconcile_responses(width=35, height=10)
+        assert view.entry_starts[12] <= view.position() < view.entry_starts[13]
+        view.reconcile_responses(width=120, height=10000)
+        assert view.position() == 0
+        view.scroll(10**9)
+        assert view.follow
+        view.reconcile_responses(width=25, height=8)
+        assert view.position() == view.line_count - 8
