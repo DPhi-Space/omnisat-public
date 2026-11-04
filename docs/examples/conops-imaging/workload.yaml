@@ -10,9 +10,7 @@ spec:
       mode: job
       image: registry.dphi.space/tenant-a/conops/imaging:v2
       gpuRequest: true
-      # MobileSAM on the GPU needs more than the 1 GiB default: Thor's GPU memory is
-      # system memory, so CUDA allocations count against this limit.
-      memory: "8"
+      memory: "2"
       command: ["python", "/app/conops_imaging.py"]
       env:
         # Public HTTPS address of the local results dashboard. Start dashboard.py and
