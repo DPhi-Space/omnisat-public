@@ -8,10 +8,10 @@ One module, one Job. The driver runs eight phases, each announced with a `phase=
     2 capture      wait for the exposure and for camera-service to deliver the product
     3 fetch        download the product and verify its size and checksum
     4 segment      MobileSAM on the GPU, plus the structured facts about what it found
-    5 characterise what the SPACECRAFT was doing across the pass, from telemetry-service
-    6 analyse      a short observation report from the platform's vLLM endpoint
-    7 downlink     downlink the segmentation, the report and the pass record, and wait for
-                   `completed`
+    5 characterise write the target, its coordinates, and the capture window
+    6 analyse      a short description of the captured image from the platform's vLLM endpoint
+    7 downlink     downlink the capture, the segmentation, the description and the pass
+                   record to the results webhook, and wait for `completed`
 
 Phase 0 is what makes this runnable at any time. camera-service owns the orbital maths: it
 searches for the next pass itself and refuses a target it cannot image in time, so this
@@ -32,7 +32,6 @@ Machine Account. Every call to the first-party APIs carries a token minted from 
 import base64
 import hashlib
 import json
-import math
 import mimetypes
 import os
 import signal
@@ -56,19 +55,11 @@ DOWNLINK_API = os.getenv("DOWNLINK_API_URL", f"{GATEWAY}/downlink/api/v1")
 # camera-service picks the pass itself either way, and refuses what it cannot image.
 ORBIT_API = os.getenv("ORBIT_API_URL", f"{GATEWAY}/orbit/api/v1")
 
-# telemetry-service rides the same gateway, and a Tenant granted `telemetry.read` reaches
-# it exactly like the others. It is the historical surface: it answers seconds to tens
-# of seconds behind the spacecraft (KV bucket -> JetStream -> relay -> Alloy ->
-# VictoriaMetrics). Phase 5 reads it to report on a capture that already exists. Nothing
-# waits on it, gates on it, or points an instrument with it. Keep that split in your own
-# Workloads: telemetry DESCRIBES (phase 5), orbit-service ORDERS (phase 0), and only
-# camera-service DECIDES.
-TELEMETRY_API = os.getenv("TELEMETRY_API_URL", f"{GATEWAY}/telemetry/api/v1")
-
 # AI inference is exposed through the same public gateway as the other customer APIs.
 # The URL and model remain overridable so the example can follow the live model catalog.
+# Phase 6 sends the captured image, so the model has to be a vision model.
 VLLM_URL = os.getenv("VLLM_URL", f"{GATEWAY}/vllm/v1/chat/completions")
-VLLM_MODEL = os.getenv("VLLM_MODEL", "qwen2.5-0.5b-instruct")
+VLLM_MODEL = os.getenv("VLLM_MODEL", "qwen2.5-vl-3b-instruct")
 
 # Runtime state lives OUTSIDE the Image Build context directory (`conops-imaging/`), so a
 # run never adds files to what the next build would package.
@@ -91,7 +82,7 @@ ACCESS_HORIZON_SECONDS = float(os.getenv("ACCESS_HORIZON_SECONDS", "7200"))
 # 90 s at most, so a value near that is refused as `unsatisfiable_geometry` for every target.
 # Keep it at 1 s on Softsat: longer strips exceed its Sentinel Hub request limit and come
 # back black.
-MIN_WINDOW_SECONDS = float(os.getenv("MIN_WINDOW_SECONDS", "1"))
+MIN_WINDOW_SECONDS = float(os.getenv("MIN_WINDOW_SECONDS", "2"))
 
 # satellite-manager commits an admitted capture to its window within seconds; this only
 # bounds a scheduler that never answers.
@@ -109,20 +100,6 @@ WAIT_MARGIN_SECONDS = float(os.getenv("WAIT_MARGIN_SECONDS", "900"))
 # budget rather than one derived from the capture window.
 DOWNLINK_DEADLINE_SECONDS = float(os.getenv("DOWNLINK_DEADLINE_SECONDS", "3600"))
 
-# Phase 5 asks VictoriaMetrics for the pass at this resolution. satellite-manager pushes at
-# about 1 Hz, so 5 s is several samples per point and still resolves a slew that settles in
-# tens of seconds. The point cap is what keeps a two-hour wait from asking for a response
-# with tens of thousands of points in it: past the cap the step widens instead, and the
-# phase says that it did.
-PASS_STEP_SECONDS = float(os.getenv("PASS_STEP_SECONDS", "5"))
-PASS_MAX_POINTS = int(os.getenv("PASS_MAX_POINTS", "720"))
-# How far past delivery to keep querying: the relay adds its own lag.
-PASS_QUERY_SLACK_SECONDS = float(os.getenv("PASS_QUERY_SLACK_SECONDS", "60"))
-# ...and how long to WAIT for that window to actually exist. Asking for it the instant the
-# product lands returns a window whose tail has not been written yet. Measured on the
-# cluster: querying 8 s after a capture returned 7 of the ~17 points asked for.
-PASS_RELAY_DEADLINE_SECONDS = float(os.getenv("PASS_RELAY_DEADLINE_SECONDS", "180"))
-
 DOWNLINK_COMPLETED = "completed"
 RANKED_TARGETS_LOGGED = 8
 
@@ -139,30 +116,6 @@ NO_PASS_REASONS = ("no_qualifying_pass", "unsatisfiable_geometry")
 MIN_ELEVATION_DEG = 57
 # The most targets one orbit-service pass search accepts.
 ORBIT_TARGETS_PER_REQUEST = 100
-
-# The Measurements phase 5 reads, mapped to the names the pass record calls them by.
-#
-# Every one of these is a single-projection Measurement, so the canonical name IS the
-# series name in VictoriaMetrics. A *structured* Measurement is not: the catalog projects
-# `…aocs.wheel_momentum_nms` into `.wheel_0` … `.wheel_3` and stores no series under the
-# bare name, so querying the bare name returns nothing at all -- silently, since an empty
-# matrix is a valid answer. Check the catalog before adding a name here.
-PASS_MEASUREMENTS = {
-    # The slew the AOCS flew to make the capture possible.
-    "obc.satellite.pointing.final_target_error_deg": "pointing_error_deg",
-    "obc.satellite.control.err_angle_deg": "attitude_error_deg",
-    "obc.satellite.orientation.w_mag_deg_s": "body_rate_deg_s",
-    "obc.satellite.attitude.cmd.euler.321.visible_bool": "target_visible",
-    "obc.subsystem.telemetry.aocs.assembly_saturated": "wheels_saturated",
-    # What the pass cost, and what it did to the camera.
-    "obc.satellite.eps.status.battery_percent": "battery_percent",
-    "obc.satellite.eps.status.power_consumption_w": "power_consumption_w",
-    "obc.subsystem.power.consumption.multiscape200.power_w": "camera_power_w",
-    "obc.subsystem.telemetry.multiscape200.ce_temperature_c": "camera_temperature_c",
-    # Where the spacecraft was.
-    "obc.satellite.ground.position.lat": "ground_lat",
-    "obc.satellite.ground.position.lon": "ground_lon",
-}
 
 _token = {"value": None, "expires_at": 0.0}
 
@@ -432,6 +385,7 @@ def plan_capture(
             "lat": latitude,
             "lon": longitude,
             "capture_id": created["capture_id"],
+            "duration_s": min_window_s,
             "mission_time": mission_time,
             "planned_at": planned_at,
             "estimated_at": (
@@ -452,13 +406,11 @@ def plan_capture(
 
 
 def follow_capture(http: Any, camera_api: str, plan: Any, **options: Any) -> Any:
-    """Phases 1-2: wait for the commit, then for delivery. Returns `(status, exposed_wall)`.
+    """Phases 1-2: wait for the commit, then for delivery. Returns the delivered status.
 
-    `exposed_wall` is the wall-clock instant the capture was first seen executing -- the
-    one phase 5 can address in VictoriaMetrics. Any abort before delivery withdraws the
-    capture, so a Run that gave up does not leave the spacecraft imaging for nobody.
+    Any abort before delivery withdraws the capture, so a Run that gave up does not leave
+    the spacecraft imaging for nobody.
     """
-    wall = options.pop("wall", time.time)
     monotonic = options.get("monotonic", time.monotonic)
     log = options.get("log", print)
     capture_id = plan["capture_id"]
@@ -496,7 +448,6 @@ def follow_capture(http: Any, camera_api: str, plan: Any, **options: Any) -> Any
             deadline_seconds=deadline,
             **options,
         )
-        exposed_wall = wall()
         delivered = wait_for_capture(
             http,
             camera_api,
@@ -510,7 +461,7 @@ def follow_capture(http: Any, camera_api: str, plan: Any, **options: Any) -> Any
     except BaseException:
         cancel_capture(http, camera_api, capture_id, log=log)
         raise
-    return delivered, exposed_wall
+    return delivered
 
 
 def wait_for_capture(
@@ -649,12 +600,6 @@ def _iso(moment: datetime) -> str:
     return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-def _selector(names: Any) -> str:
-    # A PromQL double-quoted string processes escapes before the regex sees it, so the
-    # regex's `\.` has to be written `\\.`.
-    return "|".join(name.replace(".", "\\\\.") for name in names)
-
-
 def access_token() -> Any:
     """A client_credentials token for the Default Workload Machine Account, cached."""
     value, expires_at = _token["value"], _token["expires_at"]
@@ -742,9 +687,8 @@ def fetch_product(
 def segment(image_path: Path, output_path: Path) -> Any:
     """Phase 4: run MobileSAM over the capture, and report what it found.
 
-    Returns `(path, facts)`; the facts are what phase 6 reasons over, since the analysis
-    model reads text. torch and ultralytics are imported HERE, not at module scope, so the
-    module stays importable wherever the GPU stack is not installed, and the unit tests
+    Returns `(path, facts)`. torch and ultralytics are imported HERE, not at module scope, so
+    the module stays importable wherever the GPU stack is not installed, and the unit tests
     import the module directly. Any heavy import added later belongs here too.
     """
     torch = import_module("torch")
@@ -792,256 +736,55 @@ def segment(image_path: Path, output_path: Path) -> Any:
     return output_path, facts
 
 
-def pass_telemetry(
-    http: Any,
-    telemetry_api: str,
-    **options: Any,
-) -> Any:
-    """Phase 5: range-query the Measurements of PASS_MEASUREMENTS across the pass.
+def characterise(image_name: str, plan: dict[str, Any], status: dict[str, Any]) -> Path:
+    """Phase 5: write the target and the capture window camera-service reported.
 
-    `start` and `end` are UNIX WALL-CLOCK seconds, and getting that wrong is the trap this
-    phase exists to demonstrate. camera-service reasons in MISSION time -- the committed
-    window is mission time -- which the simulator runs at an operator-chosen multiple of
-    real time and which can sit months from wall clock. VictoriaMetrics is not on that
-    axis: the relay stamps every sample with the instant the update was stored in
-    JetStream, because an accelerated mission timeline does not fit inside a timeline
-    advancing at 1x. Hand this a mission timestamp and the answer is an empty matrix -- a
-    valid, silent, wholly wrong answer. Mission time is carried alongside as
-    `<name>.observed_at_epsec`, a companion series to plot against, never a time axis to
-    query on.
-
-    One request for ALL of them, not one each: they share a selector, so this phase stays
-    a single round trip whatever PASS_MEASUREMENTS grows to.
-
-    It does WAIT for that request to be answerable. The relay is asynchronous -- KV bucket
-    to JetStream to here to Alloy to VictoriaMetrics -- so the end of the window does not
-    exist yet at the moment the product lands. Asking anyway returns a truncated pass that
-    looks complete. The loop below re-asks until the newest sample reaches the end of the
-    window, and says how short it is while it waits.
-
-    Returns the query and its raw matrix, or None when telemetry could not be read. A
-    Tenant without `telemetry.read` gets 403 here, and an unconfigured or unavailable
-    VictoriaMetrics gets 503; both are reported and neither is fatal. This phase describes
-    a capture that is already on disk.
+    The start and end come from the delivered capture status. `duration_s` is the imaging
+    duration that was requested for that capture.
     """
-    start, end = options["start"], options["end"]
-    step_seconds = options.get("step_seconds", PASS_STEP_SECONDS)
-    max_points = options.get("max_points", PASS_MAX_POINTS)
-    deadline_seconds = options.get("deadline_seconds", PASS_RELAY_DEADLINE_SECONDS)
-    poll_seconds = options.get("poll_seconds", POLL_SECONDS)
-    sleep = options.get("sleep", time.sleep)
-    monotonic = options.get("monotonic", time.monotonic)
-    log = options.get("log", print)
-    span = max(0.0, end - start)
-    step = max(step_seconds, span / max_points if max_points > 0 else step_seconds)
-    if step > step_seconds:
-        log(
-            f"[pass] {clock(span)} of pass at {step_seconds:.0f}s would exceed "
-            f"{max_points} points; querying at {step:.0f}s instead",
-            flush=True,
+    phase(5, "characterise", f"capture window for {plan['name']}")
+    window = status.get("window") or {}
+    start_at, end_at = window.get("start"), window.get("end")
+    if not start_at or not end_at:
+        raise ConopsAborted(
+            f"capture {plan['capture_id']} was delivered without a window start and end"
         )
-    query = {
-        "query": f'telemetry_value{{name=~"{_selector(PASS_MEASUREMENTS)}"}}',
-        "start": f"{start:.3f}",
-        "end": f"{end:.3f}",
-        "step": f"{step:.0f}s",
-    }
-    started = monotonic()
-    while True:
-        result = _read_pass(http, telemetry_api, query, log)
-        if result is None:
-            return None
-        newest = _newest_sample(result)
-        if _covers_window(newest, end, step):
-            return query | {"result": result}
-        waited = monotonic() - started
-        if waited >= deadline_seconds:
-            break
-        if newest is None:
-            log(
-                f"[pass] nothing forwarded yet for this window, {clock(waited)} waited",
-                flush=True,
-            )
-        else:
-            log(
-                f"[pass] relay is {end - newest:.0f}s short of the window, {clock(waited)} waited",
-                flush=True,
-            )
-        sleep(poll_seconds)
-    if newest is None:
-        log(
-            f"[pass] telemetry-service answered with no series for {clock(span)} of pass. "
-            "Either the Domain Telemetry relay is not forwarding into VictoriaMetrics, or "
-            "the window was queried on the wrong clock.",
-            flush=True,
-        )
-        return None
-    # Short, but not empty. Reporting it is better than discarding it, and the record says
-    # where it stops -- `series[...]["last"]` against the window's own end.
-    log(
-        f"[pass] the relay never covered the window ({end - newest:.0f}s short after "
-        f"{clock(monotonic() - started)}); reporting the pass as far as it goes",
-        flush=True,
-    )
-    return query | {"result": result}
-
-
-def _covers_window(newest: Any, end: float, step: float) -> bool:
-    return newest is not None and newest >= end - step
-
-
-def _read_pass(http: Any, telemetry_api: str, query: dict[str, str], log: Any) -> Any:
-    try:
-        return http(
-            "GET", f"{telemetry_api}/telemetry/metrics/range?{urlencode(query)}"
-        )["data"]["result"]
-    except HTTPError as error:
-        detail = error_detail(error)
-        if error.code == 403:
-            detail = f"{detail} -- grant the Tenant `telemetry.read` to read the pass"
-        log(
-            f"[pass] telemetry-service refused the query ({error.code}): {detail}",
-            flush=True,
-        )
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        log(f"[pass] telemetry unavailable ({error!r})", flush=True)
-    return None
-
-
-def _newest_sample(result: Any) -> Any:
-    """The latest sample timestamp anywhere in the matrix, or None when it holds nothing."""
-    newest = None
-    for entry in result:
-        for sample in entry.get("values") or []:
-            try:
-                timestamp = float(sample[0])
-            except (TypeError, ValueError, IndexError):
-                continue
-            if newest is None or timestamp > newest:
-                newest = timestamp
-    return newest
-
-
-def _series_stats(points: Any, at: float) -> Any:
-    """first/last/min/max/at_capture over one series, or None when it carries nothing.
-
-    `at_capture` is the sample NEAREST the capture, not the last one: the window runs on
-    past the exposure until delivery, and the sub-satellite point moves some hundreds of
-    kilometres in that time.
-    """
-    readings = []
-    for sample in points:
-        try:
-            readings.append((float(sample[0]), float(sample[1])))
-        except (TypeError, ValueError, IndexError):
-            # VictoriaMetrics renders a non-finite value as the string "NaN"; float()
-            # accepts it, so drop what does not compare rather than what does not parse.
-            continue
-    readings = [
-        (timestamp, value) for timestamp, value in readings if not math.isnan(value)
-    ]
-    if not readings:
-        return None
-    values = [value for _, value in readings]
-    nearest = min(readings, key=lambda reading: abs(reading[0] - at))
-    return {
-        "first": round(values[0], 4),
-        "last": round(values[-1], 4),
-        "min": round(min(values), 4),
-        "max": round(max(values), 4),
-        "at_capture": round(nearest[1], 4),
-        "samples": len(values),
-    }
-
-
-def summarise_pass(queried: Any, *, at: float) -> Any:
-    """The pass record: one compact headline for the model, full statistics for the ground.
-
-    Split deliberately. The default analysis model holds 2048 tokens of context and phase 6
-    already spends some of it on the plan and the segmentation, so it is handed `headline`
-    only -- a dozen scalars. `series` is the same pass at full width and goes to the
-    downlink, where the context budget is the link, not the model.
-
-    Pure: everything it needs is in `queried`.
-    """
-    series = {}
-    for entry in queried["result"]:
-        name = (entry.get("metric") or {}).get("name")
-        key = PASS_MEASUREMENTS.get(name) if isinstance(name, str) else None
-        if key is None:
-            continue
-        stats = _series_stats(entry.get("values") or [], at)
-        if stats is not None:
-            series[key] = stats
-
-    def stat(key: str, field: str) -> Any:
-        return (series.get(key) or {}).get(field)
-
-    headline = {
-        # Pointing error stays out: it spikes to tens of degrees around the exposure, so
-        # neither its value at capture nor its peak says how well the target was held.
-        "peak_attitude_error_deg": stat("attitude_error_deg", "max"),
-        "peak_body_rate_deg_s": stat("body_rate_deg_s", "max"),
-        "target_visible_during_pass": _flagged(series, "target_visible"),
-        "wheels_saturated_during_pass": _flagged(series, "wheels_saturated"),
-        "battery_percent_at_capture": stat("battery_percent", "at_capture"),
-        "battery_delta_percent": _delta(series.get("battery_percent")),
-        "peak_power_consumption_w": stat("power_consumption_w", "max"),
-        "peak_camera_power_w": stat("camera_power_w", "max"),
-        "camera_temperature_at_capture_c": stat("camera_temperature_c", "at_capture"),
-        "sub_satellite_point_at_capture": [
-            stat("ground_lat", "at_capture"),
-            stat("ground_lon", "at_capture"),
-        ],
-    }
-    return {
-        "window": {
-            "start_wall_epoch": float(queried["start"]),
-            "end_wall_epoch": float(queried["end"]),
-            "capture_wall_epoch": round(at, 3),
-            "step": queried["step"],
-            # Repeated so the record on the ground can be re-run against the same window.
-            "promql": queried["query"],
+    record = {
+        "target": plan["name"],
+        "coordinates": {
+            "latitude_deg": plan["lat"],
+            "longitude_deg": plan["lon"],
         },
-        "headline": headline,
-        "series": series,
+        "start": start_at,
+        "end": end_at,
+        "duration_s": plan["duration_s"],
     }
-
-
-def _flagged(series: Any, key: str) -> Any:
-    """Whether a boolean Measurement was ever true across the pass (1/0 in the relay)."""
-    stats = series.get(key)
-    return None if stats is None else stats["max"] >= 1
-
-
-def _delta(stats: Any) -> Any:
-    """Change across the pass: how far a counter advanced, or how far a level moved."""
-    return None if stats is None else round(stats["last"] - stats["first"], 4)
+    pass_path = RUN_DIRECTORY / f"{image_name}-pass.json"
+    write_file(pass_path, (json.dumps(record, indent=2) + "\n").encode())
+    print(f"[pass] {json.dumps(record)}", flush=True)
+    return pass_path
 
 
 def analyse(
     http: Any,
-    facts: Any,
+    image_path: Path,
+    target_name: str,
     *,
     url: str = VLLM_URL,
     model: str = VLLM_MODEL,
     log: Any = print,
 ) -> str:
-    """Phase 6: a short observation report over the facts phases 0-5 established.
+    """Phase 6: ask for a short description of the captured image.
 
-    The default model is text-only and capped at 2048 tokens of context, so it is sent the
-    structured facts and NOT the image -- the numbers below are the whole prompt. URL and
-    model are env-overridable, but adapting this request to a vision model requires adding
-    the model's image-content payload shape.
-
-    Analysis is commentary on a capture that already exists, so a vLLM that is unreachable,
-    unauthorised or slow must not cost the Run its downlink: the failure is logged and a
-    placeholder carrying the same facts goes to phase 7 instead.
+    The request carries the image and the target location's name. A model that is
+    unreachable, unauthorised or slow must not cost the Run its downlink: the failure is
+    logged and a placeholder goes to phase 7 instead.
     """
+    mime = mimetypes.guess_type(image_path.name)[0] or "application/octet-stream"
+    encoded = base64.b64encode(image_path.read_bytes()).decode("ascii")
     prompt = (
-        "You are a satellite tasking analyst. Write a short observation report (at most "
-        "six lines) and end with one line beginning 'RECOMMENDATION:' saying whether to "
-        "downlink this frame. Facts:\n" + json.dumps(facts, indent=2)
+        f"The target location is {target_name}. "
+        "Describe this image in at most five sentences."
     )
     try:
         body = http(
@@ -1049,7 +792,18 @@ def analyse(
             url,
             {
                 "model": model,
-                "messages": [{"role": "user", "content": prompt}],
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": f"data:{mime};base64,{encoded}"},
+                            },
+                        ],
+                    }
+                ],
                 "max_tokens": 300,
                 "temperature": 0.2,
             },
@@ -1064,9 +818,8 @@ def analyse(
             flush=True,
         )
         return (
-            f"OBSERVATION REPORT (unanalysed)\nThe analysis model {model} could not be "
-            f"reached: {error!r}\n{json.dumps(facts, indent=2)}\n"
-            "RECOMMENDATION: downlink, and analyse on the ground.\n"
+            f"The analysis model {model} could not describe the image of {target_name}: "
+            f"{error!r}\n"
         )
     return report
 
@@ -1115,26 +868,24 @@ def phase(number: int, name: str, detail: str = "") -> None:
 
 
 def _downlink_artifacts(
-    queried: Any,
     image_name: str,
-    paths: tuple[Path, Path, Path],
+    paths: tuple[Path, Path, Path, Path],
     callback_url: str,
 ) -> bool:
-    segmented_path, report_path, pass_path = paths
+    """Send the four results to the webhook the local dashboard is listening on.
+
+    Each artefact is one relay message. The on-board computer posts it to `callback_url`
+    as JSON `{"name", "content"}`, with `content` the base64 file bytes. The dashboard
+    assembles the capture, segmentation, description and pass record from those posts.
+    """
+    image_path, segmented_path, report_path, pass_path = paths
     artefacts = [
+        (f"{image_name}-capture", image_path.read_bytes()),
         (f"{image_name}-segmented", segmented_path.read_bytes()),
         (f"{image_name}-report", report_path.read_bytes()),
-        *(
-            [(f"{image_name}-pass", pass_path.read_bytes())]
-            if queried is not None
-            else []
-        ),
+        (f"{image_name}-pass", pass_path.read_bytes()),
     ]
     phase(7, "downlink", ", ".join(name for name, _ in artefacts))
-    if queried is None:
-        print(
-            "[downlink] no pass record to send; telemetry was unavailable", flush=True
-        )
     sessions = []
     for name, content in artefacts:
         accepted = downlink(http_json, DOWNLINK_API, name, content, callback_url)
@@ -1145,26 +896,6 @@ def _downlink_artifacts(
         session = wait_for_downlink_completion(http_json, DOWNLINK_API, accepted)
         print(f"[downlink] completed: {session}", flush=True)
     return True
-
-
-def _characterise(
-    image_name: str, facts: dict[str, Any], window: tuple[float, float, float]
-) -> tuple[Any, Path]:
-    start, end, at = window
-    phase(5, "characterise", "what the spacecraft was doing across this pass")
-    queried = pass_telemetry(http_json, TELEMETRY_API, start=start, end=end)
-    pass_path = RUN_DIRECTORY / f"{image_name}-pass.json"
-    if queried is None:
-        pass_record = {
-            "pass_telemetry": "unavailable, see the driver log for the reason"
-        }
-        facts["spacecraft_pass"] = pass_record["pass_telemetry"]
-    else:
-        pass_record = summarise_pass(queried, at=at)
-        facts["spacecraft_pass"] = pass_record["headline"]
-        print(f"[pass] {json.dumps(pass_record['headline'])}", flush=True)
-    write_file(pass_path, json.dumps(pass_record).encode())
-    return queried, pass_path
 
 
 def capture_name() -> str:
@@ -1196,23 +927,17 @@ def run_driver() -> None:
             image_name=image_name,
             skip=rejected,
         )
-        # The pass record is queried on WALL clock, so the window has to be stamped on it
-        # here -- everything camera-service reports is mission time, which cannot address
-        # a sample in VictoriaMetrics. See `pass_telemetry`.
-        tasked_wall = time.time()
         print(
             f"[plan] camera-service admitted {plan['name']} ({plan['lat']}, {plan['lon']}) "
             f"as capture {plan['capture_id']}",
             flush=True,
         )
         try:
-            delivered, exposed_wall = follow_capture(http_json, CAMERA_API, plan)
+            delivered = follow_capture(http_json, CAMERA_API, plan)
             break
         except CaptureRejected as rejection:
             print(f"[plan] {rejection}; trying the next target", flush=True)
             rejected.add(plan["name"])
-    delivered_wall = time.time()
-    window = delivered.get("window") or {}
 
     phase(3, "fetch", f"product {delivered['assets'][0]}")
     image_path, product = fetch_product(
@@ -1224,35 +949,19 @@ def run_driver() -> None:
     segmented_path, facts = segment(
         image_path, RUN_DIRECTORY / f"{image_name}-segmented.png"
     )
-    facts = {
-        "target": plan["name"],
-        "target_lat": plan["lat"],
-        "target_lon": plan["lon"],
-        "estimated_visible_at": plan["estimated_at"],
-        "committed_window": [window.get("start"), window.get("end")],
-        "acquired_at": product["acquired_at"],
-        "product_bytes": product["byte_size"],
-        "product_checksum": product["checksum"],
-        **facts,
-    }
     print(f"[segment] saved {segmented_path}: {json.dumps(facts)}", flush=True)
 
-    queried, pass_path = _characterise(
-        image_name,
-        facts,
-        (tasked_wall, delivered_wall + PASS_QUERY_SLACK_SECONDS, exposed_wall),
-    )
+    pass_path = characterise(image_name, plan, delivered)
 
-    phase(6, "analyse", f"{VLLM_MODEL} over the facts, not the pixels")
-    report = analyse(http_json, facts)
+    phase(6, "analyse", f"{VLLM_MODEL} describing the capture of {plan['name']}")
+    report = analyse(http_json, image_path, plan["name"])
     report_path = RUN_DIRECTORY / f"{image_name}-report.txt"
     report_path.write_text(report + "\n")
     print(f"[analyse] {report}", flush=True)
 
     downlinked = _downlink_artifacts(
-        queried,
         image_name,
-        (segmented_path, report_path, pass_path),
+        (image_path, segmented_path, report_path, pass_path),
         downlink_callback_url,
     )
     outcome = "downlinked" if downlinked else f"left in {RUN_DIRECTORY}"

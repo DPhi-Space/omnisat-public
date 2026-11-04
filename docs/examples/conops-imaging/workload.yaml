@@ -10,13 +10,12 @@ spec:
       mode: job
       image: registry.dphi.space/tenant-a/conops/imaging:v2
       gpuRequest: true
-      # MobileSAM on the GPU needs more than the 1 GiB default: Thor's GPU memory is
-      # system memory, so CUDA allocations count against this limit.
-      memory: "8"
+      memory: "2"
       command: ["python", "/app/conops_imaging.py"]
       env:
-        # Replace this with a public HTTPS webhook that the off-cluster OBC can reach.
-        # The job monitors downlink through the API and does not wait for this callback.
+        # Public HTTPS address of the local results dashboard. Start dashboard.py and
+        # forward this URL to its /webhook path before submitting the job. The on-board
+        # computer delivers the capture, segmentation, description and pass record there.
         - name: DOWNLINK_CALLBACK_URL
           value: https://example.invalid/replace-with-public-downlink-webhook
         # The job adds its unique runtime name to this prefix for its files and requests.
@@ -26,20 +25,10 @@ spec:
         # searches.
         - name: ACCESS_HORIZON_SECONDS
           value: "7200"
-        # Phase 6 sends structured facts, not image pixels, to this text model. If AI
-        # inference is unavailable, the job creates a placeholder report and continues.
+        # Phase 6 sends the captured image and the target name to this vision model.
+        # If AI inference is unavailable, the job writes a placeholder report and continues.
         - name: VLLM_MODEL
-          value: qwen2.5-0.5b-instruct
-        # Optional telemetry-query settings. The defaults keep the response bounded and
-        # allow delayed samples to arrive after capture.
-        # - name: PASS_STEP_SECONDS
-        #   value: "5"
-        # - name: PASS_MAX_POINTS
-        #   value: "720"
-        # - name: PASS_QUERY_SLACK_SECONDS
-        #   value: "60"
-        # - name: PASS_RELAY_DEADLINE_SECONDS
-        #   value: "180"
+          value: qwen2.5-vl-3b-instruct
         # Set both coordinates to use one target instead of the built-in catalog.
         # - name: TARGET_LAT
         #   value: "45.4408"

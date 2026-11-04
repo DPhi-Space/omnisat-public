@@ -10,7 +10,7 @@ AI inference and GPU execution are separate capabilities:
   capacity.
 
 The [full-pipeline imaging CONOPS](../examples/conops-imaging/README.md)
-combines both with imaging, telemetry, and relay downlink as an advanced
+combines both with imaging and relay downlink as an advanced
 single-tenant flatsat experiment.
 
 ## Inspect and call an AI model
