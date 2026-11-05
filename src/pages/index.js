@@ -4,6 +4,7 @@ import Layout from "@theme/Layout";
 const paths = [
   ["Start from zero", "Install cc-cli, connect to the pilot, and complete your first workload.", "/docs/getting-started"],
   ["Build and run", "Package your program, submit work, and understand every lifecycle phase.", "/docs/guides/workloads"],
+  ["Understand the environment", "Learn how the ground-based flatsat models communication, imaging, and shared spacecraft resources.", "/docs/concepts/space-environment"],
   ["Explore capabilities", "See what is available, what is experimental, and which limits apply.", "/docs/concepts/capabilities"]
 ];
 
@@ -19,7 +20,7 @@ export default function Home() {
             <p className="eyebrow">OMNICLOUD / CONTROLLED PILOT</p>
             <h1>Build for OmniSat.</h1>
             <p className="hero__copy">
-              Learn how to package, run, and observe your software on the OmniSat flatsat environment. Start with no previous OmniCloud knowledge.
+              Develop and test space applications on the OmniSat ground-based flatsat environment. Start with no previous OmniCloud knowledge.
             </p>
             <div className="hero__actions">
               <Link className="button button--primary button--lg" to="/docs/getting-started">
@@ -33,12 +34,12 @@ export default function Home() {
         </section>
         <section className="why container">
           <p className="eyebrow">CURRENT ENVIRONMENT</p>
-            <h2>Prove the workflow on the ground.</h2>
+            <h2>Develop and test on the ground.</h2>
             <p>
-              The controlled pilot runs on a ground-based flatsat that represents OmniSat compute and service interfaces. A pilot run is not evidence of in-orbit execution.
+              The current flatsat reproduces spacecraft behavior on the ground. Its simulation fidelity is continually improving.
             </p>
             <p>
-              The documentation marks workflows that still require flatsat validation, so release-candidate instructions are not mistaken for proven pilot behavior.
+              Communication and imaging share spacecraft resources, so their timing can affect one another. Read about the <Link to="/docs/concepts/space-environment">space environment and simulation</Link> before planning those workflows.
             </p>
         </section>
         <section className="paths container">

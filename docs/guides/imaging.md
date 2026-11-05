@@ -10,6 +10,10 @@ The imaging workflow has three steps:
 2. Request a capture.
 3. Observe camera status and receive the result through a callback service.
 
+Imaging requests share spacecraft pointing with communication requests. See
+[Space environment and simulation](../concepts/space-environment.md#shared-pointing-and-scheduling)
+when planning a capture.
+
 Follow the [imaging example](../examples/imaging/README.md) for a
 finite workload that performs all three steps and saves the result to `/data`.
 
@@ -62,4 +66,5 @@ its metadata.
   validation.
 
 Treat the saved access plan, callback metadata, and image as experimental pilot
-artifacts. They do not prove acquisition of live imagery.
+artifacts. Keep independent copies and retrieve them promptly because the
+flatsat is a [volatile test environment](../concepts/space-environment.md).

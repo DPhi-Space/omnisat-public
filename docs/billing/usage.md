@@ -6,8 +6,8 @@ allowances over a UTC calendar month. Concurrent capacity is a separate limit.
 Use these commands for the current period:
 
 ```text
-cc-cli> billing usage
-cc-cli> billing statement current
+dphi> billing usage
+dphi> billing statement current
 ```
 
 `billing usage` shows period-to-date Monthly Usage, Resource Overage, and
@@ -169,9 +169,9 @@ preserving every earlier document and archival acknowledgement.
 Inspect one page of supporting Rating Revisions:
 
 ```text
-cc-cli> billing statement history --statement-id STATEMENT-ID --limit 25
-cc-cli> billing statement history --statement-id STATEMENT-ID --cursor NEXT-CURSOR
-cc-cli> billing statement history --statement-id STATEMENT-ID --json
+dphi> billing statement history --statement-id STATEMENT-ID --limit 25
+dphi> billing statement history --statement-id STATEMENT-ID --cursor NEXT-CURSOR
+dphi> billing statement history --statement-id STATEMENT-ID --json
 ```
 
 Omit `--statement-id` to inspect your Tenant's history across periods. History is
@@ -187,7 +187,6 @@ The tables display quantities with two decimal places. Billing
 Manager calculates with the full precision returned by the API, so subtracting
 two displayed values can occasionally differ from another displayed value by
 `0.01`. Use `--json` when exact decimal strings are required for automation.
-
 
 ## Customer alpha walkthrough
 

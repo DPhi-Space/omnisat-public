@@ -11,6 +11,10 @@ You can submit the specification directly for one ad hoc run, or save it as a
 named **Workload Definition** for reuse. A **Workload Run** is one independently
 tracked execution. Updating a definition changes only future runs.
 
+*Ad hoc* workloads runs are one-off executions that do not need to keep a
+Workload Definition blueprint in memory. It allows users to test a Workload
+without polluting the Workload Definitions database.
+
 ## Component modes
 
 Each component in a workload is either a `job` or a `service`:
@@ -39,8 +43,8 @@ spec:
 
 OmniCloud creates an internal endpoint named after the component. Declaring a
 port does not publish it to the network or to another tenant. Endpoint names
-are shared across your tenant, so two active runs must not use the same name for
-port-bearing components. A job endpoint is temporary; a service endpoint lasts
+are shared across your tenant, so **two active runs must not use the same name for
+port-bearing components**. A job endpoint is temporary; a service endpoint lasts
 until the service is stopped.
 
 ### Workload Definitions and Repeating work
@@ -48,6 +52,10 @@ until the service is stopped.
 A **Workload Definition** is a reusable blueprint, not a calendar schedule. OmniCloud does
 not currently provide periodic or cron execution. Start the definition again
 whenever you need another run.
+
+:::info
+Periodic and cronjob workloads are under designed and will be available in the future.
+:::
 
 ## From request to result
 
@@ -82,7 +90,7 @@ determine the current state. It is not terminal; continue observing the run.
 | `Canceled` | Cancellation completed. | Confirm whether partial output is useful. |
 | `Unknown` | Current state cannot be established safely. | Continue observing; contact support if it persists. |
 
-Runs containing a service can remain `Running` until you cancel them, even if
+Runs containing a service will remain `Running` until you cancel them, even if
 job components have finished.
 
 Terminal run records are retained for seven days under current pilot policy.

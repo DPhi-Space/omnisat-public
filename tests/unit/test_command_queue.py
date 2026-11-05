@@ -14,6 +14,7 @@ from prompt_toolkit.output import DummyOutput
 from omnicloud_cli import command_line as cli
 from omnicloud_cli import command_queue as cq
 from omnicloud_cli import credentials
+from omnicloud_cli.gsm_connection import DevModeForbiddenError
 from omnicloud_cli.keycloak_auth import AuthenticationError
 
 
@@ -209,6 +210,70 @@ async def test_auth_failure_requires_explicit_correction(setup_queue, monkeypatc
         queue.control(["resume"])
         await eventually(lambda: first.state == "completed")
         assert logins == ["private-password", "corrected"] and len(calls) == 1
+    finally:
+        await queue.close(worker)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("during_login", [True, False])
+async def test_dev_refusal_keeps_credentials_and_resumes(
+    setup_queue, monkeypatch, during_login
+):
+    queue, _, output = setup_queue
+    queue.status.mode = "dev"
+    attempts, calls = [], []
+    allowed = False
+
+    @asynccontextmanager
+    async def session(*args, **kwargs):
+        attempts.append(kwargs["password"])
+        if during_login and not allowed:
+            raise DevModeForbiddenError()
+        yield object(), object()
+
+    async def execute(*args, **kwargs):
+        calls.append(allowed)
+        if not allowed:
+            raise DevModeForbiddenError()
+        return []
+
+    monkeypatch.setattr(cli, "_session", session)
+    monkeypatch.setattr(cli, "_execute", execute)
+    first = submit(queue)
+    worker = asyncio.create_task(queue.run())
+    try:
+        await eventually(lambda: queue.pause_reason == "DEV unavailable")
+        assert first.state == "pending"
+        assert not queue.needs_credentials
+        assert queue.password == "private-password"
+        assert "Authentication could not complete" not in str(output)
+        assert "private-password" not in str(output)
+        allowed = True
+        queue.control(["resume"])
+        await eventually(lambda: first.state == "completed")
+        assert attempts == ["private-password"] * (2 if during_login else 1)
+        assert calls == ([True] if during_login else [False, True])
+    finally:
+        await queue.close(worker)
+
+
+@pytest.mark.asyncio
+async def test_dev_refusal_after_prior_dispatch_does_not_replay(
+    setup_queue, monkeypatch
+):
+    queue, _, _ = setup_queue
+
+    async def execute(*args, **kwargs):
+        raise DevModeForbiddenError(retry_safe=False)
+
+    monkeypatch.setattr(cli, "_execute", execute)
+    first = submit(queue)
+    worker = asyncio.create_task(queue.run())
+    try:
+        await eventually(lambda: first.state == "unknown")
+        assert queue.pause_reason == "unknown outcome"
+        assert not queue.needs_credentials
+        assert first not in queue.pending
     finally:
         await queue.close(worker)
 

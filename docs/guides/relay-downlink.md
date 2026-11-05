@@ -8,6 +8,10 @@ The intended workflow accepts a named message and callback URL, returns a
 session ID, and lets the workload observe that session through `accepted`,
 `queued`, `downlinking`, and `completed` states.
 
+Communication requests share spacecraft pointing with imaging requests. See
+[Space environment and simulation](../concepts/space-environment.md#shared-pointing-and-scheduling)
+for the constraint and the factors that can affect timing.
+
 ## Current limitations
 
 - Sessions are held only in service memory and disappear after a restart.

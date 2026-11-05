@@ -77,5 +77,8 @@ API permissions.
 When platform-managed credentials are unavailable and reserved names were not
 overridden, the affected component remains `Pending` with a credential
 diagnostic. Workload network access is restricted. Use the platform gateway for
-documented capabilities and include Python packages such as `httpx` in your
-image instead of trying to install them from the internet at runtime.
+documented capabilities. Package Python dependencies such as `httpx` into your
+image for repeatable runs. Local Python/pip and apt caches can support
+installation, but they do not provide unrestricted internet access or guarantee
+that an uncached package is available; see [Dependencies and package
+caches](image-builds-storage.md#dependencies-and-package-caches).

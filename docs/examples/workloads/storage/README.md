@@ -25,7 +25,7 @@ cc-cli> storage list --limit 10 --cursor YOUR_NEXT_CURSOR
 Use a fresh `results` volume for this example so an old artifact cannot satisfy
 the reader. Creation is asynchronous. Check provisioning before submitting;
 `Bound` can still have `accessPhase` `Pending`, `Failed`, or `Ready`. Wait for
-`Ready` before file transfers. Requested NFS capacity is not a hard byte cap or
+`Ready` before file transfers. Requested capacity is not a hard byte cap or
 actual file use. Summary active totals/counts exclude terminating volumes,
 while quota usage retains their requested capacity until removal.
 

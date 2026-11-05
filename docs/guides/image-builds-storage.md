@@ -18,9 +18,9 @@ cc-cli> storage get default
 cc-cli> storage summary
 ```
 
-This example omits `mounts`, preserving `default` at `/data`. A `Bound` claim
+This example omits `mounts`, preserving `default` at `/data`. A `Bound` volume
 can still have file `accessPhase` `Pending`, `Failed`, or `Ready`; check for
-`Ready` before uploading. Requested NFS capacity is not a hard byte cap or
+`Ready` before uploading. Requested capacity is not a hard byte cap or
 actual file usage. Summary active totals/counts exclude terminating volumes,
 but quota includes their requested capacity until removal.
 
@@ -28,8 +28,9 @@ For `create NAME SIZE`, paginated `list --limit/--cursor`, and
 `delete NAME --yes`, follow the [named mount walkthrough](../examples/workloads/storage/README.md).
 Management is human-only and independent of listing, upload, and download.
 Deletion is asynchronously accepted, permanent, has no platform backups or
-recovery, and may interrupt transfers. `default`, external ownership, active
-Pods, and current Workload Definition references are protected.
+recovery, and may interrupt transfers. `default`, external ownership, running
+workloads, and current Workload Definition references are protected. See the
+[volatile-environment guidance](../concepts/space-environment.md).
 
 ## 2. Upload the build context
 
@@ -126,3 +127,14 @@ Never put passwords, tokens, or credentials in build arguments, Dockerfiles,
 source files, or CLI arguments. Contact
 [software@dphispace.com](mailto:software@dphispace.com) if a build requires a
 private dependency.
+
+## Dependencies and package caches
+
+Packaging dependencies into the application image remains the recommended way
+to make runs repeatable. Local Python/pip and apt package caches support
+dependency installation during builds. Their contents may currently be empty or
+incomplete and will be populated alongside users' needs. They do not provide
+unrestricted internet access or make uncached packages automatically available.
+Request a missing package, version, or special requirement through
+[software@dphispace.com](mailto:software@dphispace.com). No package-cache URL
+or installation command is required for the current customer workflow.

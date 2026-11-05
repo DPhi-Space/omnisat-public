@@ -3,7 +3,7 @@ import ssl
 import httpx
 import pytest
 
-from omnicloud_cli.gsm_connection import GSMTransport
+from omnicloud_cli.gsm_connection import DevModeForbiddenError, GSMTransport
 
 
 async def transport(mode="realistic", timeout=0.01, state="unknown"):
@@ -80,6 +80,49 @@ async def test_definite_permission_rejection_is_preserved_and_dev_bypasses_waiti
         )
         assert response.status_code == 403
         assert await response.aread() == b'{"detail":"forbidden"}'
+    finally:
+        await result.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prior_dispatches", [0, 1])
+async def test_dev_mode_refusal_is_specific_and_never_replayed(prior_dispatches):
+    result = await transport(mode="dev")
+    calls = []
+
+    def refuse(request):
+        calls.append(request)
+        return httpx.Response(
+            403,
+            headers={"X-GSM-Dispatch": "not-sent"},
+            json={"error_code": "dev_mode_forbidden", "detail": "private-password"},
+        )
+
+    result.transport = httpx.MockTransport(refuse)
+    result.dispatched = prior_dispatches
+    try:
+        with pytest.raises(DevModeForbiddenError) as caught:
+            await result.handle_async_request(
+                httpx.Request("POST", "http://gsm/keycloak/token")
+            )
+        assert caught.value.retry_safe is (prior_dispatches == 0)
+        assert len(calls) == 1
+        assert "private-password" not in str(caught.value)
+    finally:
+        await result.aclose()
+
+
+@pytest.mark.asyncio
+async def test_forwarded_forbidden_is_not_a_ground_mode_refusal():
+    result = await transport(mode="dev")
+    result.transport = httpx.MockTransport(
+        lambda r: httpx.Response(403, json={"error_code": "dev_mode_forbidden"})
+    )
+    try:
+        response = await result.handle_async_request(
+            httpx.Request("POST", "http://gsm/keycloak/token")
+        )
+        assert response.status_code == 403
     finally:
         await result.aclose()
 

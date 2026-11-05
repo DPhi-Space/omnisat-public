@@ -7,7 +7,7 @@ interface.
 | Feature | Needed for | Pilot status |
 | --- | --- | --- |
 | Workload management | Create definitions; start, observe, log, and cancel runs | Available |
-| Interactive terminal access | Open a terminal in a running component | Requires a separate terminal-access grant; direct CLI only, unavailable through GSM |
+| Interactive terminal access | Open a terminal in a running component | Requires a separate terminal-access grant; direct CLI only, unavailable through the service |
 | Billing Reader | Read plan, usage, and statements | Requires Billing Reader access |
 | Usage Control | Read resource admission control status | Requires the corresponding Usage Control permission |
 | Image builds | Build a tenant registry image from files in storage | Available |
@@ -27,7 +27,7 @@ Storage management is not granted to workload machine identities. It does not
 imply Storage listing, upload, or download access, nor do those features imply
 management. Workload mounts do not grant API permissions. See
 [Storage](../concepts/storage.md) for asynchronous lifecycle, deletion
-protections, permanent data-loss warnings, and NFS capacity semantics.
+protections, permanent data-loss warnings, and requested-capacity semantics.
 
 “Available” describes the intended controlled-pilot contract. Examples marked
 as release candidates still require a successful flatsat validation. If a

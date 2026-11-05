@@ -15,8 +15,9 @@ see [Storage](concepts/storage.md). The
 
 OmniSat is DPhi Space's satellite platform. OmniCloud is the application
 platform used to build and run containerized workloads on OmniSat-compatible
-compute. The current pilot runs on the ground-based flatsat, which represents
-the interfaces intended for later flight environments.
+compute. The current flatsat is a ground-based environment for developing and
+testing space applications. Learn how it models the spacecraft and shared
+resources in [Space environment and simulation](concepts/space-environment.md).
 
 If you have received pilot access, begin with [Getting started](getting-started.md).
 It explains how to install the client, connect, run a small workload, and read

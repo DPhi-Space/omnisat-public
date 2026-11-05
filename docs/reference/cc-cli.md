@@ -12,14 +12,14 @@ cc-cli --config CONFIG_FILE [COMMAND]
 
 Named credential options override positional values; positional values override
 configuration values. Both username and Tenant ID must resolve before startup.
-See [Ground Station Manager](#ground-station-manager) for configuration location
+See [Connection settings](#connection-settings) for configuration location
 and gateway options.
 
-Omit `COMMAND` to enter the interactive shell. Without `gsm_url` configuration
-or `--gsm-url`, direct sessions authenticate at startup, use human-readable
-output, remember observed Run and Build IDs for tab completion, and remain open
-after a command error. Configured gateway sessions instead use the
-[interactive queue](#queue-execution).
+Customer workstation connections use service, configured for you during onboarding.
+You do not need to enter a server address. See
+[Connection settings](#connection-settings) for connection behavior.
+Omit `COMMAND` to enter the interactive queue workspace. Authentication and dispatch wait for connectivity
+in REALISTIC mode. DEV mode also uses service and requires operator permission.
 
 Use a complete one-shot command for automation. `--json` then writes the final
 JSON result to stdout; wait progress is written to stderr.
@@ -84,7 +84,7 @@ cc-cli USERNAME TENANT storage summary
 cc-cli USERNAME TENANT storage delete results --yes
 ```
 
-`create NAME SIZE` takes a Kubernetes storage quantity such as `1Gi`. Inspect
+`create NAME SIZE` takes a storage quantity such as `1Gi`. Inspect
 `summary` for the current minimum, maximum, and total requested-capacity limits.
 Summary policy limits display `Unavailable` when the API omits them or returns
 null. This does not mean unlimited storage; an entitlement or verified quota
@@ -108,13 +108,13 @@ refused without `--yes`; that flag skips confirmation, not server protections.
 Queued deletion also requires `--yes`; use a one-shot command for interactive
 confirmation.
 Deletion is asynchronous: acceptance is not completion. Only customer-owned
-volumes can be deleted, not `default` or external volumes. Active Pods and
+volumes can be deleted, not `default` or external volumes. Running workloads and
 references in current Workload Definitions block deletion. Cancel runs and
 remove those definition references before retrying; there is no force-delete.
 
 **Deletion permanently removes files. There are no platform backups or recovery,
 and deletion can interrupt file transfers.** Keep an independent copy first.
-NFS requested capacity is not a hard byte cap or actual file usage.
+Requested capacity is not a hard byte cap or actual file usage.
 `activeRequested` and `activeVolumeCount` exclude terminating volumes;
 `quotaUsed` includes their requested capacity until removal, with
 `terminatingVolumeCount` reported separately.
@@ -192,7 +192,10 @@ override for these reads.
 
 ## Interactive terminal
 
-`run exec` opens an interactive terminal in a running component:
+`run exec` is currently unavailable through the service and therefore unavailable in the
+standard customer connection workflow. Support is tracked in
+[terminal support tracking issue](https://github.com/DPhi-Space/omnisat-ground/issues/6).
+The following syntax applies only to existing developer access that uses a separate developer connection:
 
 ```bash
 cc-cli USERNAME TENANT run exec RUN-ID
@@ -250,8 +253,9 @@ scoped by Tenant ID and contains identifiers only.
 
 Default URLs can be overridden for approved development environments with
 `CUSTOMER_CONTROLLER_URL`, `DOWNLINK_SERVICE_URL`, `VLLM_BASE_URL`,
-`BILLING_MANAGER_URL`, `KEYCLOAK_URL`, and related authentication variables. Normal pilot users should
-use the supplied defaults.
+`BILLING_MANAGER_URL`, `KEYCLOAK_URL`, and related authentication variables. These variables configure developer access to onboard services; customer
+workstations must configure `endpoint` instead. Omitting it currently selects the
+legacy bypass path and is not the supported customer setup.
 
 
 ## Command shorthands
@@ -281,23 +285,22 @@ dphi> bl s c
 Interactive builtins also accept `h` (help), `c` (clear), and `q`
 (quit). Tab completion and contextual help recognize aliases.
 
-### Ground Station Manager
+### Connection settings
 
-Configure defaults in `$XDG_CONFIG_HOME/omnisat/config.json` (or
-`~/.config/omnisat/config.json` when XDG_CONFIG_HOME is unset), or select a
-file with `--config`. For example:
+The service address is configured for you during onboarding. Run
+`cc-cli USERNAME TENANT --json workload list`. Use `--dev` only when the operator
+permits it; it still connects through the service.
 
-```json
-{"gsm_url":"http://127.0.0.1:8000","username":"alice","tenant":"team-a","mode":"dev","error_policy":"continue","connection_timeout":15}
-```
+Operator settings are stored in `$XDG_CONFIG_HOME/omnisat/config.json`
+(or `~/.config/omnisat/config.json`). The `endpoint` key selects the service
+URL; customers do not need to edit it.
 
-Run `cc-cli --dev --json workload list`. `--gsm-url`, `--username`, `--tenant`,
+Advanced/operator configuration: `--endpoint`, `--username`, `--tenant`,
 `--mode` and `--dev` override configuration; the original `USERNAME TENANT`
 positionals remain supported. Set `KEYCLOAK_PASSWORD` or enter the password at
 an interactive prompt. Never put passwords in the configuration file.
 
-The CLI sends `X-GSM-Mode` on every HTTP request. The gateway routes `/keycloak/` to
-Keycloak and the other customer paths to the satellite gateway. Realistic mode
+The client routes authentication and API requests through the configured endpoint. Realistic mode
 is the default and waits for fresh IDRS connectivity;
 dev mode must be enabled by the operator. Error policy controls the interactive queue. Connection
 timeout bounds pre-dispatch waiting as described below. Interactive exec over WebSocket
@@ -351,7 +354,7 @@ pending commands use the newly selected mode. Each command captures its mode whe
 and subsequent requests. Switching affects pending commands when they start; the
 footer shows the active command’s captured mode and labels the selected mode as
 `next` while they differ. Switching remains available during credential entry.
-DEV still requires permission from GSM. `layout right` retains the fixed split.
+DEV still requires operator permission. `layout right` retains the fixed split.
 F6 switches between input and responses; Escape returns to input. Page Up/Down,
 Ctrl-Home/End, and the mouse wheel navigate responses. Panes and Help use thin,
 bold borders and titles in electric cyan (`#00E5FF`) for DEV or vivid magenta
@@ -438,6 +441,13 @@ correction before resuming. A failed initial login leaves its service command
 pending because execution has not started. A refresh failure during an active
 service command fails that command; resume does not replay it.
 
+If the service refuses DEV mode, the CLI reports that mode is disabled and
+pauses an undispatched command without discarding credentials. Switch to
+REALISTIC or have the operator enable DEV, then use `queue resume`. A mode
+refusal after earlier requests completed leaves an unknown outcome; inspect
+that outcome before retrying. Stable Thor development endpoints always allow
+DEV; normal sign-in and tenant permissions still apply.
+
 YAML workload/build inputs and regular upload files are captured in memory at
 submission. Editing or deleting the source later cannot change queued work. Streams,
 devices, directories as upload sources, and interactive `run exec` are rejected.
@@ -455,7 +465,7 @@ explicit pre-dispatch refusal is allowed.
 `queue cancel ID` stops local authentication or connectivity waiting, records one
 cancellation, and advances to the next command unless paused. It does not undo
 any token issuance. Cancellation is refused once any service send begins, even
-if no response has arrived or GSM permits a retry. Canceled work is never replayed.
+if no response has arrived or the service permits a retry. Canceled work is never replayed.
 
 Ctrl-C clears prompt input without canceling background execution; use queue
 controls to manage work. Quit/EOF discards pending commands and closes
@@ -487,7 +497,7 @@ consumed input stream.
 During interactive file transfers, the footer shows orange `↑UL` uplink progress
 or blue `↓DL` downlink progress on the right. Known sizes show a percentage and
 transferred/total bytes; waiting or unknown sizes use an animated bar. Uplink
-counts bytes handed toward GSM and stays at `confirming` until the service
+counts bytes handed toward service and stays at `confirming` until the service
 acknowledges success. Downlink finishes after the destination file is replaced.
 The footer shortens on narrow terminals, and progress disappears when the
 command ends. Outcomes remain in command results; progress adds no transcript

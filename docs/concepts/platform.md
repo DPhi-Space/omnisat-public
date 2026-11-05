@@ -2,12 +2,11 @@
 
 OmniSat is DPhi Space's satellite platform. OmniCloud is the application
 platform that lets customers run their own software on OmniSat-compatible
-compute without receiving access to the underlying Kubernetes cluster.
+compute.
 
-The controlled pilot currently targets a ground-based **flatsat**: hardware and
-services used to represent the satellite environment on the ground. The pilot
-is intended to make applications portable to a later flight environment, but
-the documentation does not claim that flatsat runs execute in orbit.
+The current flatsat is a ground-based environment for developing and testing
+space applications. [Space environment and simulation](space-environment.md)
+explains the communication, imaging, and shared-resource behavior it models.
 
 ## The basic workflow
 
@@ -36,12 +35,10 @@ belong to that tenant.
 
 Workloads do not have unrestricted network access. They can resolve DNS, sign
 in using their machine identity, call the platform gateway, and communicate
-with permitted workloads in the same tenant. Do not design a workload that
-downloads arbitrary internet dependencies while it runs; include dependencies
-in the image instead.
-
-## What the platform does not provide
-
-The current pilot does not provide calendar or cron scheduling. You start each
-run when it is needed. A customer dashboard and raw RF sensor access are also
-not available; use `cc-cli` and the documented APIs instead.
+with permitted workloads in the same tenant. Package dependencies into the
+application image for repeatable runs. Local Python/pip and apt package caches
+support dependency installation, but their contents may be empty or incomplete
+while they are populated alongside users' needs. Local caches do not provide
+unrestricted internet access or guarantee that an uncached package is
+available. Request missing packages, versions, or special requirements at
+[software@dphispace.com](mailto:software@dphispace.com).

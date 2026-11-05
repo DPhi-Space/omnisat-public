@@ -2605,7 +2605,9 @@ async def _run(args: argparse.Namespace) -> int:
         except EOFError:
             return 0
     if args.command == "exec":
-        raise ValueError("Exec is not supported with --gsm-url yet.")
+        raise ValueError(
+            "Interactive terminal access is not supported through the service endpoint yet."
+        )
     try:
         password = await read_password()
     except EOFError:
@@ -2633,7 +2635,9 @@ async def _run_session(
     password: str | None = None,
 ) -> int:
     if getattr(args, "gsm_url", None) and args.command == "exec":
-        raise ValueError("Exec is not supported with --gsm-url yet.")
+        raise ValueError(
+            "Interactive terminal access is not supported through the service endpoint yet."
+        )
     if args.command == "exec":
         exec_session.require_terminal(sys.stdin, sys.stdout)
     if getattr(args, "gsm_url", None):
@@ -2755,7 +2759,8 @@ def _parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--config", help="JSON configuration file")
-    parser.add_argument("--gsm-url", help="Gateway URL for IDRS or dev access")
+    parser.add_argument("--endpoint", dest="gsm_url", help="OmniCloud service URL")
+    parser.add_argument("--gsm-url", dest="gsm_url", help=argparse.SUPPRESS)
     parser.add_argument("--username", dest="username_option")
     parser.add_argument("--tenant", dest="tenant_option")
     mode_group = parser.add_mutually_exclusive_group()
@@ -2803,6 +2808,7 @@ def main() -> None:
         allowed = {
             "layout",
             "gsm_url",
+            "endpoint",
             "username",
             "tenant",
             "mode",
@@ -2815,7 +2821,14 @@ def main() -> None:
                 "Unknown configuration keys: "
                 + ", ".join(sorted(set(config) - allowed))
             )
-        for key in ("gsm_url", "username", "tenant", "mode", "error_policy"):
+        for key in (
+            "endpoint",
+            "gsm_url",
+            "username",
+            "tenant",
+            "mode",
+            "error_policy",
+        ):
             if key in config and (not isinstance(config[key], str) or not config[key]):
                 raise ValueError(f"Configuration {key} must be a nonempty string.")
         if config.get("mode", "realistic") not in ("dev", "realistic"):
@@ -2852,6 +2865,7 @@ def main() -> None:
                 "--config",
                 "--layout",
                 "--gsm-url",
+                "--endpoint",
                 "--username",
                 "--tenant",
                 "--mode",
@@ -2888,7 +2902,9 @@ def main() -> None:
         parsed = parser.parse_args(args)
         parsed.username = parsed.username_option or parsed.username
         parsed.tenant = parsed.tenant_option or parsed.tenant
-        parsed.gsm_url = parsed.gsm_url or config.get("gsm_url")
+        parsed.gsm_url = (
+            parsed.gsm_url or config.get("endpoint") or config.get("gsm_url")
+        )
         parsed.mode = parsed.mode or config.get("mode", "realistic")
         parsed.layout = parsed.layout or config.get("layout", "right")
         parsed.error_policy = parsed.error_policy or config.get(
@@ -2908,7 +2924,7 @@ def main() -> None:
                 or url.path not in ("", "/")
             ):
                 raise ValueError(
-                    "Gateway URL must be an HTTP(S) origin without credentials, path, query or fragment."
+                    "Service endpoint must be an HTTP(S) origin without credentials, path, query or fragment."
                 )
             parsed.gsm_url = parsed.gsm_url.rstrip("/")
         exit_code = asyncio.run(_run(parsed))

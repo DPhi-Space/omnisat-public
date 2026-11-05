@@ -6,14 +6,15 @@ import pytest
 from omnicloud_cli import command_line
 
 
-def test_config_and_explicit_precedence(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("endpoint_key", ["endpoint", "gsm_url"])
+def test_config_and_explicit_precedence(tmp_path, monkeypatch, capsys, endpoint_key):
     config = tmp_path / "config.json"
     config.write_text(
         json.dumps(
             {
                 "username": "alice",
                 "tenant": "team",
-                "gsm_url": "http://gsm",
+                endpoint_key: "http://gsm",
                 "mode": "realistic",
                 "connection_timeout": 4,
             }

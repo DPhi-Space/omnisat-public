@@ -7,9 +7,15 @@ Workloads that omit mounts see it at `/data`; an empty list opts out of storage.
 Explicit mounts select up to four `{volume, path}` pairs and do not implicitly
 add default. See [mount rules](../reference/workload-manifest.md#mount-fields).
 
+:::danger
+The flatsat is a **volatile test environment**. Keep independent copies of
+important data and retrieve results promptly. See [Space environment and
+simulation](space-environment.md).
+:::
+
 ```mermaid
 flowchart LR
-    L[Your workstation] <-->|cc-cli uplink/downlink| V[default volume]
+    L[Your workstation] <-->|uplink/downlink| V[default volume]
     V -->|build context| B[Image builder]
     V <-->|/data| W[Workload]
 ```
@@ -17,14 +23,14 @@ flowchart LR
 Use these interactive commands:
 
 ```text
-cc-cli> storage create results 1Gi
-cc-cli> storage get results
-cc-cli> storage list --limit 10
-cc-cli> storage list --limit 10 --cursor YOUR_NEXT_CURSOR
-cc-cli> storage summary
-cc-cli> storage files default
-cc-cli> storage uplink default ./input.txt inputs/input.txt
-cc-cli> storage downlink default results/output.txt ./output.txt
+dphi> storage create results 1Gi
+dphi> storage get results
+dphi> storage list --limit 10
+dphi> storage list --limit 10 --cursor YOUR_NEXT_CURSOR
+dphi> storage summary
+dphi> storage files default
+dphi> storage uplink default ./input.txt inputs/input.txt
+dphi> storage downlink default results/output.txt ./output.txt
 ```
 
 The local paths may be absolute or use `~`. Remote paths are always relative
@@ -35,14 +41,14 @@ atomically only after a successful transfer.
 ## Lifecycle and capacity
 
 The default volume currently requests 5 GiB. Create named volumes with
-`storage create NAME SIZE`, using a Kubernetes quantity such as `1Gi` and the
+`storage create NAME SIZE`, using a storage quantity such as `1Gi` and the
 admission limits returned by `storage summary`. Provisioning is asynchronous;
 creation is not a readiness guarantee. Observe with `storage get NAME`.
 `phase: Bound` describes the claim, while `accessPhase` can still be `Pending`,
 `Failed`, or `Ready` for file access.
 
-NFS requested capacity is **not a hard byte cap** and does not measure actual
-file usage. `requestedSize` and reported `capacity` are not disk-usage meters.
+Requested capacity is **not a hard byte cap** and does not measure actual file
+usage. `requestedSize` and reported `capacity` are not disk-usage meters.
 The summary's `activeRequested` and `activeVolumeCount` exclude terminating
 volumes. `quotaUsed` includes requested capacity of terminating volumes until
 they are removed; `terminatingVolumeCount` reports that count separately.
@@ -52,7 +58,7 @@ Deleting a volume does not immediately free quota. Uploads have a separate
 ## Safe deletion
 
 ```text
-cc-cli> storage delete results --yes
+dphi> storage delete results --yes
 ```
 
 **Deletion is permanent. There are no platform backups or recovery. Deletion
@@ -66,16 +72,16 @@ asynchronously, not completed when the command returns. Observe with `get` and
 force-delete operation.
 
 Only customer-owned volumes can be deleted. The `default` volume and externally
-owned volumes are protected. Active Pods referencing the volume and references
-in current saved Workload Definitions also block deletion. Cancel affected
-runs, wait for Pod cleanup, and update definitions to remove their references
-before retrying. A stopped run alone does not remove a saved definition's
-reference.
+owned volumes are protected. Running workloads that reference the volume, and
+references in current saved Workload Definitions, also block deletion. Cancel
+affected runs, wait for them to stop, and update definitions to remove their
+references before retrying. A stopped run alone does not remove a saved
+definition's reference.
 
 ## Access
 
-Storage management (`storage.manage`) permits human users to create and delete
-volumes; workload machine identities cannot use it. Storage listing (including
+Storage management allow users to create and delete volumes.
+Workload machine identities cannot use it. Storage listing (including
 get and summary), upload, and download permissions are independent of management
 and of each other. A mounted volume does not grant those API permissions.
 See the [capability matrix](../reference/capability-matrix.md) and

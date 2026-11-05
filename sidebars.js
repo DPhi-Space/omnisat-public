@@ -6,7 +6,7 @@ const sidebars = {
     {
       type: "category",
       label: "Understand OmniCloud",
-      items: ["concepts/platform", "concepts/capabilities"],
+      items: ["concepts/platform", "concepts/space-environment", "concepts/capabilities"],
     },
     {
       type: "category",

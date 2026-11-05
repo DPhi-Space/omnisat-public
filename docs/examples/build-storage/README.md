@@ -16,7 +16,7 @@ that fully qualified value.
 
 `workload.yaml` deliberately omits `mounts`: the tenant's `default` volume stays
 at `/data`. For explicit named mounts and lifecycle commands, see the
-[named storage mount example](../workloads/storage/README.md). Requested NFS
+[named storage mount example](../workloads/storage/README.md). Requested
 capacity is not a hard byte cap or actual file usage. Named-volume deletion is
 asynchronous and permanent, without platform backups or recovery, and can
 interrupt transfers; the `default` volume is protected from deletion.

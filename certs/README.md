@@ -1,7 +1,9 @@
 # OmniCloud platform root CA
 
-`omnicloud-platform-root-ca.crt` is the public root certificate needed to verify
-the OmniCloud gateway and identity service. It is not a secret.
+`omnicloud-platform-root-ca.crt` is the public root CA certificate for the
+`thor-devkit-stable` environment, including `ground-stable.dphi.space`. It is
+not a secret and contains no private key. Other environments may use different
+CAs; use the trust instructions supplied for your endpoint.
 
 Verify the certificate's SHA-256 fingerprint before trusting it:
 
@@ -18,4 +20,3 @@ the values differ.
 During a platform CA rotation, install every root certificate marked active by
 OmniCloud. Do not remove an existing root until the support team confirms the
 rotation is complete.
-d

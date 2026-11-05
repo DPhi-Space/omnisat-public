@@ -7,16 +7,16 @@ support evidence.
 Use status for the platform's current understanding of a resource:
 
 ```text
-cc-cli> run get YOUR_RUN_ID
-cc-cli> build get YOUR_BUILD_ID
+dphi> run get YOUR_RUN_ID
+dphi> build get YOUR_BUILD_ID
 ```
 
 Use logs to understand what a program or builder reported:
 
 ```text
-cc-cli> run logs YOUR_RUN_ID
-cc-cli> run logs YOUR_RUN_ID --component-name worker
-cc-cli> build logs YOUR_BUILD_ID
+dphi> run logs YOUR_RUN_ID
+dphi> run logs YOUR_RUN_ID --component-name worker
+dphi> build logs YOUR_BUILD_ID
 ```
 
 Status conditions and component diagnostics can include a reason, message,

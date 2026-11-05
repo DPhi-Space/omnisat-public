@@ -5,8 +5,10 @@ capability has no CLI command or must participate directly in your application.
 See [Call OmniCloud APIs from a workload](../guides/workload-api.md) for the
 supported authentication pattern.
 
-All customer-facing calls use `https://api.dphi.space` and bearer
-authentication. These OpenAPI documents are generated from current service
+Customer workstations connect through the service HTTPS address supplied during
+onboarding, using bearer authentication and the paths below. Onboard workloads
+use the onboard gateway at `https://api.dphi.space`; this is distinct from the
+workstation connection through the service. These OpenAPI documents are generated from current service
 code and filtered to approved customer routes:
 
 - [Workloads, builds, images, and storage volumes](pathname:///openapi/customer-controller.json)
@@ -77,7 +79,7 @@ and `cursor`; rating history also accepts `statementId`.
 WebSocket endpoints are not included in the generated OpenAPI document. Access
 requires a separate terminal-access grant and an allowed token client, and is
 scoped to the token's Tenant. Use the [CLI terminal command](cc-cli.md#interactive-terminal)
-for the supported client flow. Interactive exec is unavailable through GSM.
+for the supported client flow. Interactive exec is unavailable through the service.
 
 ## Storage lifecycle
 
@@ -92,11 +94,11 @@ response describes a volume whose provisioning is asynchronous. List accepts
 
 Delete returns `202 Accepted` with `{"name":"results","phase":"Deleting"}`,
 not proof of completed removal. Only customer-owned volumes are deletable;
-`default`, external ownership, active Pod use, and current Workload Definition
+`default`, external ownership, running workloads, and current Workload Definition
 references are protected. **Deletion is permanent, with no platform backups or
 recovery, and can interrupt file transfers.**
 
-Summary reports requested capacity, not actual file use or a hard NFS byte cap.
+Summary reports requested capacity, not actual file use or a hard byte cap.
 `activeRequested` and `activeVolumeCount` exclude terminating volumes;
 `quotaUsed` includes terminating requested capacity until removal, and
 `terminatingVolumeCount` counts those volumes. Capacity totals contain `bytes`

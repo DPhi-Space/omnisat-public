@@ -1,17 +1,19 @@
 # Getting started
 
-:::caution Release-candidate workflow
-This guide has not yet passed the required end-to-end flatsat validation. Do
-not publish it as an available pilot workflow until that validation succeeds.
-:::
-
 This guide takes you from a new workstation to a completed workload. You will
 install `cc-cli`, sign in to OmniCloud, start a small program on the flatsat,
 and read its logs.
 
-The current controlled pilot uses a ground-based flatsat. The same application
-interfaces are intended for flight environments, but a run in this pilot is
-not evidence that code ran in orbit.
+The current flatsat is a ground-based environment for developing and testing
+space applications. See [Space environment and simulation](concepts/space-environment.md)
+for how communication, imaging, and shared spacecraft resources are modeled.
+
+:::danger Volatile test environment — retrieve important data
+Treat the current flatsat as a volatile development and test environment, not
+reliable storage. Keep independent copies of important input and test data, and
+retrieve output and downlink files promptly. Data may be lost during resets,
+maintenance, or updates. Backups and recovery are not guaranteed.
+:::
 
 ## Before you begin
 
@@ -21,7 +23,7 @@ This documentation assumes that pilot onboarding is complete. You should have:
 - your Tenant ID, which identifies your organization's isolated workspace;
 - access to the `omnisat-public` GitHub repository;
 - Python 3.12 or newer and Git on your workstation; and
-- the network connection supplied for the pilot.
+- the VPN/network connection supplied for the pilot.
 
 This documentation tracks `cc-cli` 0.1.0 and the current controlled-pilot API.
 Use the client from the same repository revision as the documentation. When
@@ -33,33 +35,36 @@ python3 --version
 git --version
 ```
 
-Network access is still being finalized and may require a VPN. If your
-onboarding information does not explain how to reach `api.dphi.space`, contact
-[software@dphispace.com](mailto:software@dphispace.com) before continuing.
+Connect to the supplied VPN before starting the CLI. All workstation access goes
+through the OmniCloud service, whose address we configure during
+onboarding. You do not need to enter a server address. For connection problems,
+contact [software@dphispace.com](mailto:software@dphispace.com).
 
 ## Get the repository
 
-Clone the repository over HTTPS:
+Clone the repository:
 
 ```bash
 git clone https://github.com/DPhi-Space/omnisat-public.git
-cd omnisat-public
+cd omnisat-public/
 ```
 
 ## Install the platform CA
 
-OmniCloud uses its own certificate authority (CA) to secure the gateway and
-sign-in service. Your computer must trust the bundled root certificate before
+Use the certificate trust instructions supplied for your service endpoint.
+For a deployment using the bundled platform certificate authority (CA), follow
+the instructions below. Your computer must trust the bundled root certificate before
 `cc-cli` can connect.
 
-Before installing the certificate, confirm its SHA-256 fingerprint through the
-separate channel provided during onboarding:
+The bundled certificate currently belongs to the `thor-devkit-stable`
+environment, including `ground-stable.dphi.space`. Other deployments may use a
+different CA. Its SHA-256 fingerprint is:
 
 ```text
-E1:BD:C0:ED:2F:DF:6D:3C:F8:AB:C0:F4:0C:A7:9A:AA:F0:67:E0:E0:CC:E6:68:0B:DF:7C:CC:E2:9B:75:BD:C2
+AD:06:E6:9E:53:D1:6A:3B:3C:EA:B2:77:AF:69:CB:48:84:4C:D5:CB:5B:A9:74:0A:21:CC:07:F8:E2:55:A4:FF
 ```
 
-Verify that the file in this repository has the expected fingerprint:
+Confirm this fingerprint through the onboarding channel, then verify the file:
 
 ```bash
 openssl x509 -in certs/omnicloud-platform-root-ca.crt -noout -fingerprint -sha256
@@ -78,7 +83,7 @@ For repeated use, export `SSL_CERT_FILE` in that terminal before starting the CL
 The bundled certificate must match the target cluster's current CA; an old root
 cannot verify certificates issued after a cluster CA replacement.
 
-On Arch Linux, install it into the system trust store:
+On **Arch Linux**, install it into the system trust store:
 
 ```bash
 sudo install -Dm0644 certs/omnicloud-platform-root-ca.crt \
@@ -86,7 +91,7 @@ sudo install -Dm0644 certs/omnicloud-platform-root-ca.crt \
 sudo update-ca-trust
 ```
 
-On Debian or Ubuntu:
+On **Debian** or  **Ubuntu**:
 
 ```bash
 sudo install -Dm0644 certs/omnicloud-platform-root-ca.crt \
@@ -94,7 +99,7 @@ sudo install -Dm0644 certs/omnicloud-platform-root-ca.crt \
 sudo update-ca-certificates
 ```
 
-On macOS, open **Keychain Access**, import
+On **macOS**, open **Keychain Access**, import
 `certs/omnicloud-platform-root-ca.crt` into the System keychain, and set the
 certificate to **Always Trust** only after verifying the fingerprint.
 
@@ -121,8 +126,7 @@ cc-cli --help
 
 If `python3 --version` reports an older version or creation of `.venv` fails,
 install Python 3.12 or newer and your operating system's Python `venv` support,
-then repeat these commands. Contact support if onboarding did not provide a
-supported Python installation path.
+then repeat these commands.
 
 On macOS and Linux, run `source .venv/bin/activate` in each new terminal before
 using `cc-cli`. The package is installed from this repository and is not
@@ -130,36 +134,48 @@ published to PyPI.
 
 ## Sign in
 
-This flow uses direct access with no `gsm_url` configured. If onboarding supplies
-a Ground Station Manager URL, follow the [gateway configuration and queue
-instructions](reference/cc-cli.md#ground-station-manager); gateway sessions
-authenticate when queued work can dispatch.
+Your CLI connects to a ground endpoint configured during onboarding. That
+endpoint forwards your requests to the onboard system, where your username and
+password are checked and your workloads run. In this pilot, the onboard system
+runs on the ground-based flatsat.
 
-Start the interactive client with the username and Tenant ID supplied during
-onboarding. Do not type the angle brackets shown below.
+```mermaid
+flowchart LR
+    A["Your computer<br/>cc-cli"] <-->|"VPN / HTTPS"| B["Ground endpoint"]
+    B <-->|"Communication link"| C["Onboard system<br/>Sign-in and workloads"]
+```
+
+By default, the CLI waits for a satellite communication link before signing in
+or sending commands. The footer calls this **REALISTIC** mode. **DEV** mode skips
+that wait for development; use it only when your onboarding instructions tell
+you to.
+
+Start the CLI with your username and Tenant ID:
 
 ```bash
 cc-cli YOUR_USERNAME YOUR_TENANT_ID
-Password:
 ```
 
-After authentication, you should see:
+Enter your password at the masked prompt. The `dphi>` workspace opens before
+sign-in completes. When you submit your first command, the CLI waits for a
+connection, signs you in onboard, and sends the command. You can keep entering
+commands while waiting; they stay in your CLI until they can be sent.
+The footer shows the mode, communication-link status, and queue state.
+See [connection and queue behavior](reference/cc-cli.md#connection-settings).
 
-```text
-Connected. Type help for commands, or quit to exit.
-cc-cli>
-```
+Type `help` at any time.
 
-The client keeps this authenticated session until you enter `quit` or press
-Ctrl-D. Type `help` at any time. Restart the client after changing your
-computer's trust store.
+:::warning
+Pending commands exist only in this CLI session and are
+discarded on exit.
+:::
 
 ## Run your first workload
 
 In the interactive client, submit the included example:
 
 ```text
-cc-cli> run create docs/examples/minimal-workload.yaml --idempotency-key first-run-001
+dphi> run create docs/examples/minimal-workload.yaml --idempotency-key first-run-001
 ```
 
 An **idempotency key** identifies this request. If the connection fails before
@@ -171,7 +187,7 @@ The response contains a **Run ID**, an identifier similar to
 yet. Copy that ID into the next command:
 
 ```text
-cc-cli> run wait YOUR_RUN_ID
+dphi> run wait YOUR_RUN_ID
 ```
 
 The run normally moves from `Pending` to `Running` and then `Succeeded`.
@@ -179,7 +195,7 @@ The run normally moves from `Pending` to `Running` and then `Succeeded`.
 After it succeeds, read the program's output:
 
 ```text
-cc-cli> run logs YOUR_RUN_ID
+dphi> run logs YOUR_RUN_ID
 ```
 
 Look for:

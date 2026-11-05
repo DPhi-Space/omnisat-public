@@ -19,6 +19,7 @@ from prompt_toolkit.patch_stdout import patch_stdout
 
 from omnicloud_cli.completion import CustomerCompleter
 from omnicloud_cli.credentials import read_password
+from omnicloud_cli.gsm_connection import DevModeForbiddenError
 from omnicloud_cli.keycloak_auth import AuthenticationError
 from omnicloud_cli.presentation import render_record
 from omnicloud_cli.status_display import (
@@ -352,6 +353,19 @@ class CommandQueue:
             if authenticating:
                 self.authentication = "not authenticated"
             raise
+        except DevModeForbiddenError as error:
+            if authenticating:
+                self.authentication = "not authenticated"
+                self.clients = None
+                await self.sessions.aclose()
+            record.error = str(error)
+            if error.retry_safe:
+                record.error += " Then run queue resume."
+            record.state = "pending" if error.retry_safe else "unknown"
+            self.pause_reason = (
+                "DEV unavailable" if error.retry_safe else "unknown outcome"
+            )
+            self.output(f"#{record.id} {record.state}: {record.error}")
         except (
             AuthenticationError,
             ValueError,

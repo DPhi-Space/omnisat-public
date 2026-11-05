@@ -5,7 +5,7 @@ Each workload component starts from an image so that it receives the same files
 and software each time it runs.
 
 OmniCloud can build an image from a Dockerfile and source files in your storage
-volume. The builder publishes the result in your tenant's registry area.
+volume. The builder publishes the result in your tenant's private docker  image registry.
 
 The build request uses a **tenant-relative repository**, such as `demo/hello`.
 Do not include the registry host or Tenant ID in that field. OmniCloud prepends

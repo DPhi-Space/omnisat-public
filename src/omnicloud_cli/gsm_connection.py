@@ -9,6 +9,23 @@ from prompt_toolkit.formatted_text import fragment_list_to_text
 from omnicloud_cli.status_display import status_fragments
 
 
+class DevModeForbiddenError(RuntimeError):
+    """A definite ground mode refusal, rather than an authentication failure."""
+
+    def __init__(self, *, retry_safe=True):
+        self.retry_safe = retry_safe
+        message = (
+            "DEV mode is disabled on this endpoint. Switch to REALISTIC or ask "
+            "the operator to enable DEV."
+        )
+        if not retry_safe:
+            message = (
+                "DEV mode is disabled on this endpoint. Earlier requests may "
+                "have executed; inspect the outcome before retrying."
+            )
+        super().__init__(message)
+
+
 class GSMStatus:
     """Poll the public status endpoint without exposing request details."""
 
@@ -159,6 +176,22 @@ class GSMTransport(httpx.AsyncBaseTransport):
                     "Outcome unknown: execution may have occurred, but its response may have been lost. Do not automatically retry."
                 ) from None
             dispatch = response.headers.get("X-GSM-Dispatch")
+            if (
+                self.mode == "dev"
+                and dispatch == "not-sent"
+                and response.status_code == 403
+            ):
+                await response.aread()
+                try:
+                    payload = response.json()
+                except ValueError:
+                    payload = None
+                if (
+                    isinstance(payload, dict)
+                    and payload.get("error_code") == "dev_mode_forbidden"
+                ):
+                    await response.aclose()
+                    raise DevModeForbiddenError(retry_safe=self.dispatched == 0)
             if dispatch == "not-sent" and response.status_code in (502, 503):
                 await response.aclose()
                 if (
