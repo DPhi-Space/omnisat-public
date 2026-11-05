@@ -3,6 +3,12 @@
 Use this page when interpreting a status response. The task guides explain the
 normal path in context.
 
+For actual CLI presentation, see [run status](cli-output.md#run-status),
+[pending diagnostics](cli-output.md#pending-capacity),
+[failed components](cli-output.md#failed-component-diagnostics),
+[cancellation acceptance](cli-output.md#cancellation-acceptance), and
+[published build output](cli-output.md#published-build).
+
 ## Workload Runs
 
 | Phase | Terminal | Meaning |

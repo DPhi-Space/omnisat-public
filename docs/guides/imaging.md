@@ -1,18 +1,16 @@
 # Use the imaging capability
 
-**Pilot status: experimental; validated only on the single-tenant flatsat.**
-The current camera API and callback path are not tenant-isolated and must not be
-used in a multi-tenant environment.
-
 The imaging workflow has three steps:
 
 1. Ask when a target is expected to be accessible.
 2. Request a capture.
 3. Observe camera status and receive the result through a callback service.
 
+:::warning
 Imaging requests share spacecraft pointing with communication requests. See
 [Space environment and simulation](../concepts/space-environment.md#shared-pointing-and-scheduling)
 when planning a capture.
+:::
 
 Follow the [imaging example](../examples/imaging/README.md) for a
 finite workload that performs all three steps and saves the result to `/data`.

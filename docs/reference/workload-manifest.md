@@ -1,5 +1,9 @@
 # Workload manifest reference
 
+To compare a specification with what the CLI displays, see
+[saved Workload output](cli-output.md#saved-workload-definitions) and
+[component mount output](cli-output.md#workload-mounts).
+
 A workload YAML file contains one top-level `spec` object:
 
 ```yaml

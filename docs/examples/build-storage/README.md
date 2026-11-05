@@ -1,5 +1,11 @@
 # Build and storage example
 
+Compare the rendered [build acceptance](../../reference/cli-output.md#build-acceptance),
+[published image](../../reference/cli-output.md#published-build),
+[file tree](../../reference/cli-output.md#stored-files), and
+[downlink result](../../reference/cli-output.md#downlink-result) examples while
+following this workflow.
+
 This directory contains the files used by
 [Build an image and retrieve an artifact](../../guides/image-builds-storage.md):
 

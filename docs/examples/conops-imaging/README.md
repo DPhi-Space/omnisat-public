@@ -1,5 +1,12 @@
 # Full-pipeline imaging CONOPS
 
+For the CLI formats used in this workflow, compare [build results](../../reference/cli-output.md#published-build),
+[run status](../../reference/cli-output.md#run-status),
+[program logs](../../reference/cli-output.md#program-logs), and
+[file-transfer results](../../reference/cli-output.md#downlink-result).
+These fictional examples illustrate CLI formatting only, not this scenario's
+end-to-end validation or the dashboard/relay payload format.
+
 This advanced example runs a complete imaging concept of operations (CONOPS) as
 one job in your tenant. It requests a capture, processes the image on a GPU,
 records the capture window, asks a vision model to describe the image, and
@@ -42,7 +49,7 @@ The job has eight phases:
 | 0 `plan` | Ask orbit-service when each catalog target next passes, then request a capture of the soonest one that camera-service accepts. |
 | 1 `commit` | Wait for the capture to be committed to a pass window. |
 | 2 `capture` | Wait for the exposure and for camera-service to deliver the product. |
-| 3 `fetch` | Download the product and verify its size and checksum. |
+| 3 `fetch` | Fetch the product and verify its size and checksum. |
 | 4 `segment` | Use MobileSAM on the GPU to segment the image. |
 | 5 `characterise` | Write the target name, coordinates, capture start and end, and duration. |
 | 6 `analyse` | Send the captured image and the target name to the platform AI service and ask for a description of at most five sentences. |
@@ -70,21 +77,21 @@ printf '%s  %s\n' \
   ./docs/examples/conops-imaging/mobile_sam.pt | sha256sum --check
 ```
 
-## 1. Upload the build files
+## 1. Uplink the build files
 
 The image builder receives only the stored `conops-imaging/` directory, not the
-other files in your tenant volume. Upload the Dockerfile to the volume root and
+other files in your tenant volume. Uplink the Dockerfile to the volume root and
 the application files to that directory:
 
 ```text
-cc-cli> storage uplink default docs/examples/conops-imaging/Dockerfile Dockerfile.conops-imaging
-cc-cli> storage uplink default docs/examples/conops-imaging/conops_imaging.py conops-imaging/conops_imaging.py
-cc-cli> storage uplink default docs/examples/conops-imaging/mobile_sam.pt conops-imaging/mobile_sam.pt
-cc-cli> storage files default conops-imaging
+dphi> storage uplink default docs/examples/conops-imaging/Dockerfile Dockerfile.conops-imaging
+dphi> storage uplink default docs/examples/conops-imaging/conops_imaging.py conops-imaging/conops_imaging.py
+dphi> storage uplink default docs/examples/conops-imaging/mobile_sam.pt conops-imaging/mobile_sam.pt
+dphi> storage files default conops-imaging
 ```
 
 The target catalog is already included in `conops_imaging.py`, so these are the
-only three files you need to upload.
+only three files you need to uplink.
 
 ## 2. Build the image
 
@@ -100,9 +107,9 @@ NumPy installation during the build, so an incompatible image fails before you
 submit a workload.
 
 ```text
-cc-cli> build create docs/examples/conops-imaging/image-build.yaml --idempotency-key conops-imaging-v1
-cc-cli> build wait YOUR_BUILD_ID --timeout 3600
-cc-cli> build logs YOUR_BUILD_ID
+dphi> build create docs/examples/conops-imaging/image-build.yaml --idempotency-key conops-imaging-v1
+dphi> build wait YOUR_BUILD_ID --timeout 3600
+dphi> build logs YOUR_BUILD_ID
 ```
 
 ## 3. Start the results dashboard
@@ -164,7 +171,7 @@ flowchart TD
 
     job -->|"search target passes"| gateway
     gateway --> orbit
-    job -->|"request capture, poll status,<br/>download product"| gateway
+    job -->|"request capture, poll status,<br/>fetch product"| gateway
     gateway --> camera
     job -->|"describe the captured image"| gateway
     gateway --> ai
@@ -181,9 +188,9 @@ has to be public HTTPS. The job also checks each downlink session through the
 API.
 
 ```text
-cc-cli> run create docs/examples/conops-imaging/workload.yaml --idempotency-key conops-imaging-run-v1
-cc-cli> run logs YOUR_RUN_ID --component-name conops-driver
-cc-cli> run wait YOUR_RUN_ID --timeout 86400
+dphi> run create docs/examples/conops-imaging/workload.yaml --idempotency-key conops-imaging-run-v1
+dphi> run logs YOUR_RUN_ID --component-name conops-driver
+dphi> run wait YOUR_RUN_ID --timeout 86400
 ```
 
 While phases 1 and 2 run, the flatsat Grafana dashboard shows the spacecraft
@@ -210,11 +217,11 @@ The dashboard shows the same four files as the relay delivers them. They are
 also kept in tenant storage:
 
 ```text
-cc-cli> storage files default conops-imaging-run
-cc-cli> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME.png ./capture.png
-cc-cli> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-segmented.png ./segmented.png
-cc-cli> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-report.txt ./report.txt
-cc-cli> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-pass.json ./pass.json
+dphi> storage files default conops-imaging-run
+dphi> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME.png ./capture.png
+dphi> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-segmented.png ./segmented.png
+dphi> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-report.txt ./report.txt
+dphi> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-pass.json ./pass.json
 ```
 
 The job always writes `<image-name>-pass.json` to tenant storage and submits it
@@ -228,7 +235,7 @@ the same tag in `workload.yaml`. Workers cache images by tag, so reusing a tag
 can silently run an older build. Use a new idempotency key for every run:
 
 ```text
-cc-cli> run create docs/examples/conops-imaging/workload.yaml --idempotency-key conops-imaging-run-v2
+dphi> run create docs/examples/conops-imaging/workload.yaml --idempotency-key conops-imaging-run-v2
 ```
 
 ## How phase 0 chooses a target

@@ -31,6 +31,10 @@ successful build returns an immutable **digest**, such as `sha256:...`, which
 identifies exact image content. Prefer the confirmed digest when reproducibility
 matters; a mutable tag alone does not prove which content was executed.
 
+Compare the CLI's [accepted build](../reference/cli-output.md#build-acceptance),
+[successful build with digest](../reference/cli-output.md#published-build), and
+[registry listing](../reference/cli-output.md#registry-images) examples.
+
 The build reads the live storage volume when the builder starts. Do not modify
 its Dockerfile or context until the build finishes. Build arguments are visible
 configuration, not secrets. OmniCloud rejects argument names that resemble

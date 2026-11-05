@@ -1,9 +1,12 @@
 # Build an image and retrieve an artifact
 
-**Pilot status: validated on the flatsat.**
+import BuildAccepted from '../_partials/cli-output/_build-accepted.md';
+import BuildDetail from '../_partials/cli-output/_build-detail.md';
+import Images from '../_partials/cli-output/_images.md';
+import StorageDownlink from '../_partials/cli-output/_storage-downlink.md';
 
-This guide follows one complete workflow: upload source, build an image, run
-that image, write a result to `/data`, and download the result.
+This guide follows one complete workflow: uplink source, build an image, run
+that image, write a result to `/data`, and downlink the result.
 
 The files are under `docs/examples/build-storage/`. Run these commands from the
 repository root in an interactive `cc-cli` session.
@@ -12,58 +15,67 @@ repository root in an interactive `cc-cli` session.
 
 Confirm that the `default` volume is available:
 
+The CLI's [volume details](../reference/cli-output.md#volume-readiness) and
+[capacity summary](../reference/cli-output.md#storage-capacity-summary) examples
+show where to read readiness and limits; the sample named volume is `results`.
+
 ```text
-cc-cli> storage list
-cc-cli> storage get default
-cc-cli> storage summary
+dphi> storage list
+dphi> storage get default
+dphi> storage summary
 ```
 
 This example omits `mounts`, preserving `default` at `/data`. A `Bound` volume
 can still have file `accessPhase` `Pending`, `Failed`, or `Ready`; check for
-`Ready` before uploading. Requested capacity is not a hard byte cap or
+`Ready` before uplinking. Requested capacity is not a hard byte cap or
 actual file usage. Summary active totals/counts exclude terminating volumes,
 but quota includes their requested capacity until removal.
 
 For `create NAME SIZE`, paginated `list --limit/--cursor`, and
 `delete NAME --yes`, follow the [named mount walkthrough](../examples/workloads/storage/README.md).
-Management is human-only and independent of listing, upload, and download.
 Deletion is asynchronously accepted, permanent, has no platform backups or
 recovery, and may interrupt transfers. `default`, external ownership, running
 workloads, and current Workload Definition references are protected. See the
 [volatile-environment guidance](../concepts/space-environment.md).
 
-## 2. Upload the build context
+## 2. Uplink the build context
 
-Upload the Dockerfile and application into one remote directory:
+Uplink the Dockerfile and application into one remote directory:
 
 ```text
-cc-cli> storage uplink default docs/examples/build-storage/Dockerfile builds/demo/Dockerfile
-cc-cli> storage uplink default docs/examples/build-storage/app.py builds/demo/app.py
-cc-cli> storage files default builds/demo
+dphi> storage uplink default docs/examples/build-storage/Dockerfile builds/demo/Dockerfile
+dphi> storage uplink default docs/examples/build-storage/app.py builds/demo/app.py
+dphi> storage files default builds/demo
 ```
 
 ## 3. Start the image build
 
-The included build request points at those uploaded paths:
+The included build request points at those uplinked paths:
+
+<BuildAccepted />
 
 ```text
-cc-cli> build create docs/examples/build-storage/image-build.yaml --idempotency-key demo-image-v1
-cc-cli> build wait YOUR_BUILD_ID
+dphi> build wait 01K9A000000000000000000002
 ```
 
 If the build fails, inspect it before continuing:
 
 ```text
-cc-cli> build get YOUR_BUILD_ID
-cc-cli> build logs YOUR_BUILD_ID
+dphi> build get 01K9A000000000000000000002
+dphi> build logs 01K9A000000000000000000002
 ```
 
-A successful build reports an image reference and immutable digest. You can
-also list the published image:
+A successful build reports an image reference and immutable digest:
+
+<BuildDetail />
+
+You can also list the published image:
 
 ```text
-cc-cli> image list --repository demo/hello
+dphi> image list --repository demo/hello
 ```
+
+<Images />
 
 The build manifest uses the tenant-relative repository `demo/hello`. OmniCloud
 prepends the registry host and your Tenant ID when it publishes the image. For
@@ -96,20 +108,42 @@ ID is part of the published image path.
 ## 5. Run the image
 
 ```text
-cc-cli> run create docs/examples/build-storage/workload.yaml --idempotency-key demo-run-v1
-cc-cli> run wait YOUR_RUN_ID
-cc-cli> run logs YOUR_RUN_ID
+dphi> run create docs/examples/build-storage/workload.yaml --idempotency-key demo-run-v1
+dphi> run wait YOUR_RUN_ID
+dphi> run logs YOUR_RUN_ID
 ```
+
+:::warning CPU-only example: the NVIDIA startup warning is expected
+
+This workload intentionally omits `gpuRequest` and runs without GPU access.
+The PyTorch base image includes GPU software, but choosing that image does not
+request a GPU. Its startup checks may print:
+
+```text
+WARNING: The NVIDIA Driver was not detected. GPU functionality will not be available.
+```
+
+This example only writes a text file and does not need a GPU. Keep the workload
+CPU-only; check that the Run reaches `Succeeded` and retrieve its output below.
+For a GPU application, request `gpuRequest: true` on the workload component and
+verify CUDA access, as shown in the [GPU guide](ai-gpu.md#request-gpu-capacity).
+
+:::
 
 The application creates `/data/results/build-demo.txt`. Wait for `Succeeded`
 before treating it as final output.
 
-## 6. Download the artifact
+## 6. Downlink the artifact
 
 ```text
-cc-cli> storage files default results
-cc-cli> storage downlink default results/build-demo.txt ./build-demo.txt
+dphi> storage files default results
+dphi> storage downlink default results/build-demo.txt ./build-demo.txt
 ```
+
+The [stored-file tree](../reference/cli-output.md#stored-files) shows the remote
+path and size. A completed downlink returns:
+
+<StorageDownlink />
 
 Open `build-demo.txt` locally. It should contain:
 

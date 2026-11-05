@@ -43,6 +43,7 @@ const sidebars = {
       label: "Reference",
       items: [
         "reference/cc-cli",
+        "reference/cli-output",
         "reference/workload-manifest",
         "reference/build-manifest",
         "reference/lifecycles",

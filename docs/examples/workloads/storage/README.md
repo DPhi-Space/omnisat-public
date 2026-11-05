@@ -1,6 +1,12 @@
 # Named storage mounts
 
-**Pilot status: reference example; execution validation pending.**
+For the CLI response formats used below, see [volume creation](../../../reference/cli-output.md#volume-creation),
+[readiness](../../../reference/cli-output.md#volume-readiness),
+[capacity summaries](../../../reference/cli-output.md#storage-capacity-summary),
+[component mounts](../../../reference/cli-output.md#workload-mounts),
+[downlinks](../../../reference/cli-output.md#downlink-result), and
+[deletion acceptance](../../../reference/cli-output.md#volume-deletion).
+The fictional mount example uses one component; this walkthrough uses two.
 
 `named-mounts.yaml` has two jobs sharing the results volume at `/output`.
 The writer creates `/output/artifact.txt`; the reader waits for and reads it.
@@ -15,11 +21,11 @@ deleting require human-only Storage management (`storage.manage`); list/get/
 summary, uplink, and downlink require their independent permissions.
 
 ```text
-cc-cli> storage summary
-cc-cli> storage create results 1Gi
-cc-cli> storage get results
-cc-cli> storage list --limit 10
-cc-cli> storage list --limit 10 --cursor YOUR_NEXT_CURSOR
+dphi> storage summary
+dphi> storage create results 1Gi
+dphi> storage get results
+dphi> storage list --limit 10
+dphi> storage list --limit 10 --cursor YOUR_NEXT_CURSOR
 ```
 
 Use a fresh `results` volume for this example so an old artifact cannot satisfy
@@ -32,17 +38,17 @@ while quota usage retains their requested capacity until removal.
 ## Run and retrieve
 
 ```text
-cc-cli> workload create named-mount-demo docs/examples/workloads/storage/named-mounts.yaml --idempotency-key named-mount-demo-v1
-cc-cli> workload get named-mount-demo
-cc-cli> run wait YOUR_RUN_ID
-cc-cli> run logs YOUR_RUN_ID --component-name mount-reader
-cc-cli> storage downlink results artifact.txt ./named-artifact.txt
+dphi> workload create named-mount-demo docs/examples/workloads/storage/named-mounts.yaml --idempotency-key named-mount-demo-v1
+dphi> workload get named-mount-demo
+dphi> run wait YOUR_RUN_ID
+dphi> run logs YOUR_RUN_ID --component-name mount-reader
+dphi> storage downlink results artifact.txt ./named-artifact.txt
 ```
 
 `workload create` starts the first run. Human-readable `workload get` displays
 the component mounts. Keep the returned Run ID and use a distinct idempotency
 key for each intentional submission. The reader waits up to 30 seconds;
-inspect both jobs' logs if the run fails. Remote download paths are relative
+inspect both jobs' logs if the run fails. Remote downlink paths are relative
 to the volume, not the workload's mount path.
 
 ## Clean up safely
@@ -54,15 +60,15 @@ definition with the minimal example (no named mounts) to release its reference w
 starting another run:
 
 ```text
-cc-cli> workload update named-mount-demo docs/examples/minimal-workload.yaml
-cc-cli> storage delete results --yes
-cc-cli> storage get results
-cc-cli> storage list --limit 10
-cc-cli> storage summary
+dphi> workload update named-mount-demo docs/examples/minimal-workload.yaml
+dphi> storage delete results --yes
+dphi> storage get results
+dphi> storage list --limit 10
+dphi> storage summary
 ```
 
 **Deletion permanently removes files, without platform backups or recovery,
-and may interrupt file transfers.** Keep the downloaded copy first. Without
+and may interrupt file transfers.** Keep the downlinked copy first. Without
 `--yes`, deletion asks for interactive confirmation; non-interactive calls
 without `--yes` are refused. The flag cannot bypass server protections.
 Acceptance is not completed deletion: observe until the volume is absent and

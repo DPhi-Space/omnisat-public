@@ -1,5 +1,12 @@
 # Imaging example
 
+For the enclosing workload's CLI output, see [run acceptance](../../reference/cli-output.md#run-acceptance),
+[status](../../reference/cli-output.md#run-status),
+[program logs](../../reference/cli-output.md#program-logs),
+[file listings](../../reference/cli-output.md#stored-files), and
+[downlink results](../../reference/cli-output.md#downlink-result).
+These are workload/transfer formats, not camera API status examples.
+
 This finite workload hosts an internal callback endpoint, requests an access
 window for Lausanne, submits a capture, waits for the callback, and stores:
 
@@ -11,12 +18,12 @@ The default camera configuration returns a small synthetic JPEG. The result is
 useful for validating the workflow, not for proving that live imagery was
 acquired.
 
-## 1. Upload the application
+## 1. Uplink the application
 
 From the repository root in an interactive `cc-cli` session:
 
 ```text
-cc-cli> storage uplink default docs/examples/imaging/capture.py examples/imaging/capture.py
+dphi> storage uplink default docs/examples/imaging/capture.py examples/imaging/capture.py
 ```
 
 ## 2. Review the target
@@ -32,18 +39,18 @@ searches up to 24 hours of mission time.
 ## 3. Submit and observe the workload
 
 ```text
-cc-cli> run create docs/examples/imaging/workload.yaml --idempotency-key imaging-001
-cc-cli> run get YOUR_RUN_ID
-cc-cli> run wait YOUR_RUN_ID --timeout 86400
-cc-cli> run logs YOUR_RUN_ID --component-name imaging-callback
+dphi> run create docs/examples/imaging/workload.yaml --idempotency-key imaging-001
+dphi> run get YOUR_RUN_ID
+dphi> run wait YOUR_RUN_ID --timeout 86400
+dphi> run logs YOUR_RUN_ID --component-name imaging-callback
 ```
 
 The job remains active while it waits for an access window and callback. If it
 is no longer useful, cancel it explicitly:
 
 ```text
-cc-cli> run cancel YOUR_RUN_ID
-cc-cli> run wait YOUR_RUN_ID
+dphi> run cancel YOUR_RUN_ID
+dphi> run wait YOUR_RUN_ID
 ```
 
 Run only one copy of this example at a time. The callback component's internal
@@ -55,10 +62,10 @@ endpoint name is shared across the tenant and will conflict with another active
 After the Run reaches `Succeeded`:
 
 ```text
-cc-cli> storage files default results/imaging
-cc-cli> storage downlink default results/imaging/access-plan.json ./access-plan.json
-cc-cli> storage downlink default results/imaging/capture.json ./capture.json
-cc-cli> storage downlink default results/imaging/capture.jpg ./capture.jpg
+dphi> storage files default results/imaging
+dphi> storage downlink default results/imaging/access-plan.json ./access-plan.json
+dphi> storage downlink default results/imaging/capture.json ./capture.json
+dphi> storage downlink default results/imaging/capture.jpg ./capture.jpg
 ```
 
 Callback delivery is best effort and is not retried. A camera-service restart

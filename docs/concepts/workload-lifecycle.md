@@ -63,6 +63,11 @@ Creating a **Workload Definition** with its first run, starting an existing defi
 creating an ad hoc run are asynchronous. The returned Run ID means OmniCloud
 accepted the request; it does not mean a component has started.
 
+See [acceptance output](../reference/cli-output.md#run-acceptance),
+[pending capacity diagnostics](../reference/cli-output.md#pending-capacity),
+[successful status](../reference/cli-output.md#run-status), and
+[failed component output](../reference/cli-output.md#failed-component-diagnostics).
+
 ```mermaid
 flowchart LR
     P[Pending] --> R[Running]

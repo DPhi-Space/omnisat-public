@@ -24,6 +24,8 @@ in REALISTIC mode. DEV mode also uses service and requires operator permission.
 Use a complete one-shot command for automation. `--json` then writes the final
 JSON result to stdout; wait progress is written to stderr.
 
+The [wait-progress example](cli-output.md#wait-progress) shows those two outputs.
+
 `--insecure` disables certificate verification. It is unsafe for normal pilot
 use and should be reserved for intentional local development.
 
@@ -48,6 +50,10 @@ cc-cli USERNAME TENANT RESOURCE ACTION --help
 
 ## Accepting work
 
+See the rendered [run acceptance](cli-output.md#run-acceptance) and
+[build acceptance](cli-output.md#build-acceptance) examples for the IDs, phases,
+and idempotency keys returned by submission commands.
+
 These actions accept `--idempotency-key`:
 
 - `workload create`
@@ -59,6 +65,12 @@ These actions accept `--idempotency-key`:
 replaces the saved specification but does not start a run.
 
 ## Lists, history, and pagination
+
+Compare [active runs](cli-output.md#active-runs),
+[run history](cli-output.md#run-history), [active builds](cli-output.md#active-builds),
+and [build history](cli-output.md#build-history). Examples include pagination
+cursors, [empty lists](cli-output.md#empty-active-runs), and
+[paginated logs](cli-output.md#program-logs).
 
 `run list` and `build list` show active resources by default. `run history` and
 `build history` show `Succeeded`, `Failed`, and `Canceled` resources by default.
@@ -100,6 +112,12 @@ preserves structured API fields for automation. `workload get NAME` shows each
 component's mounts. Omitted mounts use implicit `default` at `/data`; an empty
 list attaches no persistent storage. Explicit entries require `volume` and
 `path` and attach exactly those volumes at their selected paths.
+
+Output examples: [volume creation](cli-output.md#volume-creation),
+[readiness](cli-output.md#volume-readiness), [listing](cli-output.md#volume-listing),
+[capacity summary](cli-output.md#storage-capacity-summary), and
+[workload mounts](cli-output.md#workload-mounts).
+
 Explicit `default` is permitted. JSON output preserves the API response without
 adding implicit mounts or derived paths.
 
@@ -112,6 +130,10 @@ volumes can be deleted, not `default` or external volumes. Running workloads and
 references in current Workload Definitions block deletion. Cancel runs and
 remove those definition references before retrying; there is no force-delete.
 
+See the [deletion acceptance message](cli-output.md#volume-deletion),
+[file tree](cli-output.md#stored-files), [uplink result](cli-output.md#uplink-result),
+and [downlink result](cli-output.md#downlink-result).
+
 **Deletion permanently removes files. There are no platform backups or recovery,
 and deletion can interrupt file transfers.** Keep an independent copy first.
 Requested capacity is not a hard byte cap or actual file usage.
@@ -119,8 +141,8 @@ Requested capacity is not a hard byte cap or actual file usage.
 `quotaUsed` includes their requested capacity until removal, with
 `terminatingVolumeCount` reported separately.
 
-Create/delete require human-only Storage management (`storage.manage`),
-independent of Storage listing, upload, and download permissions. Listing,
+Create/delete require human-only Storage management,
+independent of Storage listing, uplink, and downlink permissions. Listing,
 get, and summary require Storage listing. Workload machine identities cannot
 manage volumes. There is no storage wait or resize command, or `cc-admin`
 storage lifecycle command. See [Storage](../concepts/storage.md) and the
@@ -145,23 +167,43 @@ cc-cli USERNAME TENANT billing statement history --statement-id STATEMENT-ID --c
 ```
 
 `bl plan` shows the effective capacity limits, including administrator increases.
+
+See the [effective Plan output](cli-output.md#effective-plan) and
+[enrollment output](cli-output.md#tenant-enrollment).
 The `Concurrent Limit` column combines CPU cores, memory GiB, and GPU accesses
 with their units; it is separate from included billing-period usage.
 `--verbose` also shows the original enrolled meter terms. JSON retains the
 original `meterTerms` and includes the active limits as `effectiveCapacity`.
 
+The [verbose Plan example](cli-output.md#enrolled-versus-effective-limits)
+shows original enrolled terms alongside the effective limits.
+
 `usage` shows period-to-date monthly usage, resource overage, and provisioned
 storage usage by default.
+
+The [default usage example](cli-output.md#monthly-usage-and-overage) shows all
+three summary tables. [JSON output](cli-output.md#exact-json-quantities) keeps
+the full underlying quantities and reservations.
 
 Every billing command accepts `-v` / `--verbose`; the `Details` metadata box
 appears only when requested. Statement pagination cursors remain visible without
 verbose output, and Statement resource quantities appear as a compact summary.
+
+Compare the [verbose Details excerpt](cli-output.md#verbose-evidence-metadata),
+[Statement list](cli-output.md#closed-statement-list), and
+[current Statement](cli-output.md#current-statement).
 
 `bl control get` shows each resource as **Allowed** or **Blocked**, with its
 reason, remaining allowance, and decision validity. Reservation uncertainty and
 expired control snapshots are displayed separately. Use `--verbose` for decision
 codes and timestamps, or `--json` for exact decimal quantities. See
 [Resource Overage](../billing/usage.md#resource-overage) for allowance rules.
+
+Output examples: [Allowed and Blocked resources](cli-output.md#admission-control)
+and [an expired snapshot](cli-output.md#expired-admission-snapshot).
+
+The [verbose control example](cli-output.md#verbose-admission-details) includes
+decision codes and the validity timestamp.
 
 Use `--storage` to show only the storage reservation table, even with `--verbose`.
 Use `--compute` to add compute reservations, and repeat
@@ -171,6 +213,10 @@ all usage metadata and both reservation tables unless `--storage` is selected;
 `--enrollment` also displays the current Tenant enrollment before usage unless
 `--storage` is selected.
 
+Compare [compute reservations](cli-output.md#compute-reservations),
+[storage reservations](cli-output.md#storage-reservations), and the
+[filtered uncertain reservation](cli-output.md#uncertain-reservation-evidence).
+
 `statement current` adds resource quantities, operation attribution,
 and completeness information. `statement list` and `statement get` read immutable
 closed history; list accepts `--cursor` from the previous page. Use `--json` for
@@ -178,6 +224,9 @@ automation; resource quantities retain their exact decimal strings.
 For `usage`, JSON always contains the full raw usage response, regardless of
 display flags. With `--enrollment`, it is wrapped as `usage` plus `enrollment`.
 The same commands and `bl` shorthand work in the interactive shell.
+
+See [closed revision details](cli-output.md#closed-statement-detail) and
+[paginated rating history](cli-output.md#rating-revision-history) for those results.
 
 See [Understand billing usage](../billing/usage.md) for the meaning of included
 usage, remaining allowance, actual resource overage, and each displayed
@@ -212,7 +261,14 @@ WSL). `cc-cli` exits with the remote command's exit status. If the session ends
 for another reason, such as the maximum session duration, it prints the reason
 and a session ID for support, and exits `1`.
 
+See the [legacy terminal-close example](cli-output.md#legacy-terminal-close-messages)
+for that message format; it does not imply availability through the service.
+
 ## Wait behavior
+
+The [wait-result example](cli-output.md#wait-result) shows a successful terminal
+observation. [Failed component output](cli-output.md#failed-component-diagnostics)
+shows why the returned phase matters independently of an HTTP request's success.
 
 `run wait` and `build wait` poll every 5 seconds for at most 300 seconds by
 default. Change these with `--interval` and `--timeout`.
@@ -226,6 +282,9 @@ already have taken effect. At the prompt, Ctrl-C discards the current line; use
 `quit`, `exit`, or Ctrl-D to leave the shell.
 
 ## Exit status
+
+The [request-error example](cli-output.md#request-errors-and-correlation-ids)
+shows the HTTP status and correlation ID to retain alongside the exit status.
 
 | Status | Meaning in one-shot mode |
 | --- | --- |
@@ -256,7 +315,6 @@ Default URLs can be overridden for approved development environments with
 `BILLING_MANAGER_URL`, `KEYCLOAK_URL`, and related authentication variables. These variables configure developer access to onboard services; customer
 workstations must configure `endpoint` instead. Omitting it currently selects the
 legacy bypass path and is not the supported customer setup.
-
 
 ## Command shorthands
 
@@ -313,6 +371,10 @@ the observed communication status. The CLI does not currently predict the next
 communication window.
 
 ### Status symbols and mode colors
+
+See the [rendered queue/footer](cli-output.md#queue-and-footer) and
+[transfer-progress snapshots](cli-output.md#transfer-progress) for actual text
+with colors removed.
 
 DEV · direct is bright cyan and REALISTIC is bright magenta. The `dphi>` prompt uses the same
 mode color. Connection colors are independent of mode: dev access can execute
@@ -380,6 +442,8 @@ down/up, alongside arrow keys, Page Up/Down, and Home/End. Escape closes help,
 and Ctrl+/ or F1 toggle it. Closing
 restores prior focus, input, and transcript scroll positions. Background work
 continues while help is open. Help shortcuts are disabled during password entry.
+See the [rendered storage help](cli-output.md#command-help) for a text example.
+
 Inline mode prints the same styled help content without an overlay. `NO_COLOR`
 disables help colors without changing its structure. Scrollbars are
 hidden; keyboard and mouse scrolling remain available.
@@ -402,6 +466,11 @@ history. Ctrl-C clears command input while background work continues. Quit/EOF
 restores the terminal before any warning about interrupted remote work is printed.
 
 ### Queue execution
+
+Compare [pending commands and their footer](cli-output.md#queue-and-footer),
+[authentication correction](cli-output.md#authentication-correction), and
+[a DEV mode refusal](cli-output.md#dev-mode-refusal). The examples are generated
+by the actual queue handler using fictional local state.
 
 One-shot gateway commands capture credentials at startup, wait for communication,
 authenticate, and execute. Dev mode skips the connectivity wait.
@@ -448,10 +517,10 @@ refusal after earlier requests completed leaves an unknown outcome; inspect
 that outcome before retrying. Stable Thor development endpoints always allow
 DEV; normal sign-in and tenant permissions still apply.
 
-YAML workload/build inputs and regular upload files are captured in memory at
+YAML workload/build inputs and regular uplink files are captured in memory at
 submission. Editing or deleting the source later cannot change queued work. Streams,
-devices, directories as upload sources, and interactive `run exec` are rejected.
-Download destinations are checked locally at submission and again at execution.
+devices, directories as uplink sources, and interactive `run exec` are rejected.
+Downlink destinations are checked locally at submission and again at execution.
 Commands do not substitute values or resolve dependencies from earlier results.
 
 `--error-policy fail|continue` (or JSON `error_policy`) defaults to `continue`.
@@ -490,9 +559,8 @@ token once and repeat the rejected request. Compound commands can partially
 complete; a later unsent request does not erase earlier execution.
 
 Commands run sequentially with current authentication at dispatch. Streamed
-uploads refused by a gate race are reported unsent rather than replaying a
+uplinks refused by a gate race are reported unsent rather than replaying a
 consumed input stream.
-
 
 During interactive file transfers, the footer shows orange `↑UL` uplink progress
 or blue `↓DL` downlink progress on the right. Known sizes show a percentage and

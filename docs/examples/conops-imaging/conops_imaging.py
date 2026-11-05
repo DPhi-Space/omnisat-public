@@ -6,7 +6,7 @@ One module, one Job. The driver runs eight phases, each announced with a `phase=
                    camera-service for them soonest first until one is admitted
     1 commit       wait for satellite-manager to commit the capture to a pass window
     2 capture      wait for the exposure and for camera-service to deliver the product
-    3 fetch        download the product and verify its size and checksum
+    3 fetch        fetch the product and verify its size and checksum
     4 segment      MobileSAM on the GPU, plus the structured facts about what it found
     5 characterise write the target, its coordinates, and the capture window
     6 analyse      a short description of the captured image from the platform's vLLM endpoint
@@ -664,7 +664,7 @@ def write_file(path: Path, content: bytes) -> None:
 def fetch_product(
     http: Any, camera_api: str, product_id: str, directory: Path, image_name: str
 ) -> Any:
-    """Phase 3: download the product, verify it against its metadata, and save it.
+    """Phase 3: fetch the product, verify it against its metadata, and save it.
 
     The metadata's `url` is not fetchable from a Workload; the bytes come from the same
     endpoint with `download=true`. Returns `(path, metadata)`.

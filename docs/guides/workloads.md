@@ -1,5 +1,9 @@
 # Run workloads
 
+import RunAccepted from '../_partials/cli-output/_run-accepted.md';
+import RunDetail from '../_partials/cli-output/_run-detail.md';
+import WorkloadMounts from '../_partials/cli-output/_workload-mounts.md';
+
 A workload specification can be used in two ways:
 
 - An **ad hoc run** executes the specification once and does not save a named
@@ -15,18 +19,30 @@ Use the interactive client in the examples below. Replace values beginning with
 Submit a YAML specification directly:
 
 ```text
-cc-cli> run create docs/examples/minimal-workload.yaml --idempotency-key ad-hoc-001
+dphi> run create docs/examples/minimal-workload.yaml --idempotency-key ad-hoc-001
 ```
 
-Keep the returned Run ID. Observe the run and inspect its output:
+Keep the returned Run ID. The acceptance response has this shape (the sample uses `first-run-001` as its
+idempotency key):
+
+<RunAccepted />
+
+Observe the run and inspect its output:
 
 ```text
-cc-cli> run get YOUR_RUN_ID
-cc-cli> run wait YOUR_RUN_ID
-cc-cli> run logs YOUR_RUN_ID
+dphi> run get YOUR_RUN_ID
+dphi> run wait YOUR_RUN_ID
+dphi> run logs YOUR_RUN_ID
 ```
 
 Use an ad hoc run when you do not need to save or revise the specification.
+
+A successful status observation can look like this:
+
+<RunDetail />
+
+See the [wait result](../reference/cli-output.md#wait-result) and
+[program-log output](../reference/cli-output.md#program-logs) for the other commands.
 
 ## Create a reusable definition
 
@@ -34,7 +50,7 @@ Use an ad hoc run when you do not need to save or revise the specification.
 **and starts its first run**.
 
 ```text
-cc-cli> workload create report docs/examples/minimal-workload.yaml --idempotency-key report-v1
+dphi> workload create report docs/examples/minimal-workload.yaml --idempotency-key report-v1
 ```
 
 Do not immediately run `workload start` after this command unless you want a
@@ -43,23 +59,23 @@ second, independent run. Observe the first Run ID returned by `workload create`.
 To start another run later from the current definition:
 
 ```text
-cc-cli> workload start report --idempotency-key report-run-002
+dphi> workload start report --idempotency-key report-run-002
 ```
 
 To replace the saved specification for future runs:
 
 ```text
-cc-cli> workload update report path/to/updated-workload.yaml
-cc-cli> workload start report --idempotency-key report-run-003
+dphi> workload update report path/to/updated-workload.yaml
+dphi> workload start report --idempotency-key report-run-003
 ```
 
 Updating a definition never changes a run that OmniCloud has already accepted.
 
 ## Select storage mounts
 
-Omitted mounts retain default at `/data`; an empty list attaches no persistent
+Omitted mounts retain the default volume at `/data`; an empty list attaches no persistent
 storage. Explicit lists select all volumes and their paths, up to four per
-component. To select another PVC without changing application code, keep the
+component. To select another volume without changing application code, keep the
 path fixed and change the volume name. See the
 [manifest reference](../reference/workload-manifest.md#mount-fields) and
 [named mount walkthrough](../examples/workloads/storage/README.md).
@@ -70,15 +86,21 @@ finishes; update the definition to remove that reference before deleting.
 Active Pods also block deletion. Lifecycle management is human-only and does
 not grant listing or file-transfer permissions.
 
+<WorkloadMounts />
+
 ## Find active and completed runs
 
 `run list` shows active runs by default. `run history` shows terminal runs:
 
 ```text
-cc-cli> run list
-cc-cli> run history
-cc-cli> run list --phase Running --phase Failing
+dphi> run list
+dphi> run history
+dphi> run list --phase Running --phase Failing
 ```
+
+Compare [active run output](../reference/cli-output.md#active-runs),
+[terminal history](../reference/cli-output.md#run-history), and
+[an empty active list](../reference/cli-output.md#empty-active-runs).
 
 Terminal run records are retained for seven days. Save required evidence before
 the record expires.
@@ -89,9 +111,13 @@ Cancellation is asynchronous. Ask OmniCloud to stop the run, then continue
 observing until it becomes `Canceled`:
 
 ```text
-cc-cli> run cancel YOUR_RUN_ID
-cc-cli> run wait YOUR_RUN_ID
+dphi> run cancel YOUR_RUN_ID
+dphi> run wait YOUR_RUN_ID
 ```
+
+The [cancellation response](../reference/cli-output.md#cancellation-acceptance)
+shows `Canceling`; the [wait result](../reference/cli-output.md#wait-result)
+shows the terminal state actually observed.
 
 Partial files may remain in `/data`. Inspect them before deciding whether they
 are safe to use.

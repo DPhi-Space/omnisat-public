@@ -39,8 +39,8 @@ until their tenant isolation and customer contracts pass validation.
 | One storage volume | `GET, DELETE /customer-controller/api/v1/storage/volumes/{name}` |
 | Storage summary | `GET /customer-controller/api/v1/storage/summary` |
 | List files | `GET /downlink/api/v1/files/{volume}` |
-| Download file | `GET /downlink/api/v1/files/{volume}/{relativePath}` |
-| Upload file | `PUT /downlink/api/v1/files/{volume}/{relativePath}` |
+| Downlink file | `GET /downlink/api/v1/files/{volume}/{relativePath}` |
+| Uplink file | `PUT /downlink/api/v1/files/{volume}/{relativePath}` |
 | Telemetry | `GET /telemetry/api/v1/telemetry/...` |
 
 AI uses the OpenAI-compatible routes `GET /vllm/v1/models` and
@@ -105,8 +105,8 @@ Summary reports requested capacity, not actual file use or a hard byte cap.
 and `quantity`; size-limit fields describe admission limits.
 
 Create/delete require human-only Storage management (`storage.manage`);
-list/get/summary require independent Storage listing permission. Upload and
-download permissions are also independent. Workload machine identities cannot
+list/get/summary require independent Storage listing permission. Uplink and
+downlink permissions are also independent. Workload machine identities cannot
 manage volumes. See [Storage](../concepts/storage.md) for safety and mount rules.
 
 ## Common behavior

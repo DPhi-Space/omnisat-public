@@ -1,5 +1,12 @@
 # Understand billing usage
 
+import ComputeReservations from '../_partials/cli-output/_compute-reservations.md';
+import StorageReservations from '../_partials/cli-output/_storage-reservations.md';
+import UncertainReservation from '../_partials/cli-output/_uncertain-reservation.md';
+import ReservationCorrection from '../_partials/cli-output/_reservation-correction.md';
+import BillingUsage from '../_partials/cli-output/_billing-usage.md';
+import RatingHistory from '../_partials/cli-output/_rating-history.md';
+
 OmniCloud reports allocated resource quantities and independent compute
 allowances over a UTC calendar month. Concurrent capacity is a separate limit.
 
@@ -22,11 +29,18 @@ reservations.
 `statement current` adds operation attribution, completeness, and evidence gaps. Use `billing statement list` and `billing
 statement get STATEMENT-ID` for immutable closed history.
 
-The result is current through the displayed **Evidence Watermark**. Recent activity
+The result is current through the **Evidence Watermark**, displayed with
+`--verbose`. Recent activity
 after that timestamp may not appear yet. Use `--json` when exact decimal strings or
 the complete machine-readable evidence are required.
 
 ## Reservation-based quantities
+
+For the commands above, compare [default usage](../reference/cli-output.md#monthly-usage-and-overage),
+[enrollment](../reference/cli-output.md#tenant-enrollment),
+[verbose metadata](../reference/cli-output.md#verbose-evidence-metadata),
+[current Statements](../reference/cli-output.md#current-statement), and
+[closed Statement output](../reference/cli-output.md#closed-statement-list).
 
 CPU, memory, and optional GPU quantities come from native Pod reservations, not
 observed utilization. Billing begins when a Pod is scheduled and ends when its
@@ -46,15 +60,10 @@ A Pod with 2 CPU cores and 4 GiB of memory held for 20 seconds therefore contrib
 2 CPU-minutes and 4 GiB-minutes. A replacement Pod has its own reservation and its own minimum minute. Build
 validation and building share one native Pod and one reservation.
 
-OpenCost is not a billing source for CPU, memory, or GPU. It may still be used for
-separate utilization reporting, but Billing Manager continues rating reservations
-when OpenCost is unavailable.
-
 Persistent storage is independent of compute. A provisioned 5-GiB volume existing
 for 24 hours contributes 120 GiB-hours even when it is empty, unmounted, or no
 workload is running. Deleting files does not release the reservation; platform
-release of the volume ends it. Customer volume creation, resizing, and deletion
-remain outside this CLI's scope.
+release of the volume ends it. User volume resizing is currently not supported.
 
 ## Reservation evidence
 
@@ -62,11 +71,29 @@ The **Compute Reservations** table connects each Pod to its Run or Build, compon
 resolved CPU, memory, and GPU allocations, rounded duration, and evidence state.
 The **Storage Reservations** table shows each volume's provisioned size and lifetime.
 
+<ComputeReservations />
+
+Here `Source Id` identifies the Run and `Component` identifies `hello`. The
+390 rounded minutes at 2 CPU cores contribute 13 core-hours; 4 GiB of memory
+over the same interval contribute 26 GiB-hours. `No` means this reservation is
+not marked uncertain. Reservation IDs are shortened in the table; use JSON for
+their complete values.
+
+<StorageReservations />
+
+The active `default` reservation has 5 provisioned GiB over 24 hours, yielding
+120 GiB-hours. Its release timestamp is empty because it is still active.
+
 An uncertain compute reservation means Billing Manager has not received a fresh
 authoritative confirmation. After 15 minutes without confirmation, estimated
 accrual is capped at the last confirmation and projected excess is reversed. The
 table shows the last confirmation, estimate boundary, and any correction provenance.
 Uncertainty is local to that reservation; it does not by itself deny other work.
+
+This alternative state illustrates `release_missing`, the uncertainty indicator,
+and the confirmation/estimate timestamps:
+
+<UncertainReservation />
 
 ## Meter identity and units
 
@@ -119,6 +146,13 @@ overage allowance and cannot block Runs or Builds.
 
 ## Resource Overage
 
+The CLI separates Monthly Usage and Resource Overage into two tables:
+
+<BillingUsage />
+
+CPU overage is `3.00`, its allowance is `5.00`, and remaining overage is `2.00`.
+The memory meter displays `Unlimited` for its enabled unlimited overage.
+
 Actual overage is the observed quantity above the included allowance. It remains
 visible even when overage is disabled or a finite admission allowance is exhausted.
 CPU, memory, and GPU have independent budgets.
@@ -136,21 +170,14 @@ and concurrent capacity limits. Running and already accepted queued work continu
 
 ## Corrections and immutable history
 
-An administrator can correct an uncertain Compute Reservation using recovered
-release evidence, or apply an audited quantity adjustment. Reads retain the actor,
-reason, evidence reference, reservation identity, and rating revision. Quantity
-reversals and replacements preserve the accounting history; reduced consumption
-can restore a resource's admission eligibility. Corrections do not make old
-observations fresh.
+When a reservation has correction evidence, the CLI adds a section such as:
+
+<ReservationCorrection />
 
 Use `billing statement list` and `billing statement get STATEMENT-ID` to inspect
 closed revisions. A later correction appends a new revision; earlier documents
 and their canonical content hashes remain unchanged. `--verbose` shows Statement
 metadata and `--json` returns the complete document, including correction provenance.
-
-Ground archival services export an exact revision by Statement ID and content hash
-with the dedicated export capability. An archival acknowledgement applies only to
-that revision and never establishes payment or settlement.
 
 ## Statement provenance and rating history
 
@@ -181,7 +208,19 @@ cursor with the same Statement selection to continue. Selected-revision history
 stops at its immutable cutoff, even after later evidence or corrections arrive.
 `--json` preserves the exact returned page or Statement document.
 
+<RatingHistory />
+
+Use the actual returned cursor for the next page; `example-next-page` is a
+fictional placeholder. The example's `Rating Version` is distinct from a closed
+Statement's revision number. Compare a
+[closed revision's output](../reference/cli-output.md#closed-statement-detail).
+
 ## Precision and displayed rounding
+
+See [exact JSON output](../reference/cli-output.md#exact-json-quantities) for
+unrounded decimal strings and complete identifiers. The
+[verbose metadata example](../reference/cli-output.md#verbose-evidence-metadata)
+shows where to read the Evidence Watermark.
 
 The tables display quantities with two decimal places. Billing
 Manager calculates with the full precision returned by the API, so subtracting

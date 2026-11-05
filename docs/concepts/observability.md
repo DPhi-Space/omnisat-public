@@ -13,6 +13,11 @@ dphi> build get YOUR_BUILD_ID
 
 Use logs to understand what a program or builder reported:
 
+The [run status](../reference/cli-output.md#run-status) and
+[successful build](../reference/cli-output.md#published-build) examples show the
+status formats. Compare [program logs](../reference/cli-output.md#program-logs)
+with [builder logs](../reference/cli-output.md#builder-logs) for their output.
+
 ```text
 dphi> run logs YOUR_RUN_ID
 dphi> run logs YOUR_RUN_ID --component-name worker

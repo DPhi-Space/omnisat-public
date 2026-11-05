@@ -1,8 +1,5 @@
 # Relay-downlink capability
 
-**Pilot status: not available pending validation. Do not call the relay
-downlink API from a customer workload except as part of an explicitly approved
-single-tenant flatsat test.**
 
 The intended workflow accepts a named message and callback URL, returns a
 session ID, and lets the workload observe that session through `accepted`,

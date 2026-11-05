@@ -611,11 +611,11 @@ def _add_command_parsers(
     )
     files.set_defaults(breadth_first=True)
     uplink = _alias_parser(
-        storage_commands, "uplink", help="Upload a file to tenant storage"
+        storage_commands, "uplink", help="Uplink a file to tenant storage"
     )
     uplink.add_argument("pvc_name", metavar="PVC", help="Destination PVC name")
     local_path = uplink.add_argument(
-        "local_path", type=Path, metavar="LOCAL-PATH", help="Local file to upload"
+        "local_path", type=Path, metavar="LOCAL-PATH", help="Local file to uplink"
     )
     local_path.completer = FilesCompleter()
     uplink.add_argument(
@@ -624,7 +624,7 @@ def _add_command_parsers(
     downlink = _alias_parser(
         storage_commands,
         "downlink",
-        help="Download a file or directory from tenant storage",
+        help="Downlink a file or directory from tenant storage",
     )
     downlink.add_argument("pvc_name", metavar="PVC", help="Source PVC name")
     downlink.add_argument(
@@ -2486,7 +2486,7 @@ async def _prompt(
                 )
             else:
                 with _sigint_handler(signal.default_int_handler):
-                    line = input("cc-cli> ")
+                    line = input("dphi> ")
         except KeyboardInterrupt:
             print()
             continue
@@ -2581,7 +2581,7 @@ def _confirm_storage_delete(args: argparse.Namespace) -> None:
         raise RuntimeError("Non-interactive storage deletion requires --yes")
     print(
         f"Permanently delete Storage Volume {args.name!r}? No backup or recovery is provided. "
-        "Deletion may interrupt uploads, downloads, archives, or listings.\nConfirm deletion [y/N]: ",
+        "Deletion may interrupt uplinks, downlinks, archives, or listings.\nConfirm deletion [y/N]: ",
         end="",
         file=sys.stderr,
         flush=True,

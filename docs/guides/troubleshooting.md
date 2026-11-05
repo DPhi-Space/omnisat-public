@@ -1,5 +1,8 @@
 # Troubleshooting
 
+import RunFailed from '../_partials/cli-output/_run-failed.md';
+import QueueModeRefusal from '../_partials/cli-output/_queue-mode-refusal.md';
+
 | Symptom | What to do |
 | --- | --- |
 | DNS failure before sign-in | Confirm that you are using the pilot network path supplied during onboarding. VPN details are still being finalized; do not invent a host mapping. |
@@ -21,6 +24,21 @@ keep the previous root until OmniCloud confirms it can be removed. Restart
 `cc-cli` after refreshing the trust store.
 
 ## Contact support
+
+The [request-error example](../reference/cli-output.md#request-errors-and-correlation-ids)
+shows where to find the HTTP status and correlation ID.
+
+Failed component diagnostics can look like this:
+
+<RunFailed />
+
+A ground endpoint that disallows DEV reports a mode refusal instead of a bad
+password. Stable Thor allows DEV; other configurations can produce this output:
+
+<QueueModeRefusal />
+
+Compare the distinct [credential-correction message](../reference/cli-output.md#authentication-correction)
+before treating a mode refusal as a password problem.
 
 Email [software@dphispace.com](mailto:software@dphispace.com) with:
 

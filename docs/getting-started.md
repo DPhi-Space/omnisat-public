@@ -1,5 +1,9 @@
 # Getting started
 
+import RunAccepted from './_partials/cli-output/_run-accepted.md';
+import RunWait from './_partials/cli-output/_run-wait.md';
+import RunLogs from './_partials/cli-output/_run-logs.md';
+
 This guide takes you from a new workstation to a completed workload. You will
 install `cc-cli`, sign in to OmniCloud, start a small program on the flatsat,
 and read its logs.
@@ -163,7 +167,8 @@ commands while waiting; they stay in your CLI until they can be sent.
 The footer shows the mode, communication-link status, and queue state.
 See [connection and queue behavior](reference/cc-cli.md#connection-settings).
 
-Type `help` at any time.
+Type `help` at any time. The [storage help example](reference/cli-output.md#command-help)
+shows how command-specific help is displayed.
 
 :::warning
 Pending commands exist only in this CLI session and are
@@ -186,11 +191,18 @@ The response contains a **Run ID**, an identifier similar to
 `01J...`. OmniCloud has accepted the run, but the program might not have started
 yet. Copy that ID into the next command:
 
+<RunAccepted />
+
+The values above are fictional. Use the Run ID from your own response:
+
 ```text
 dphi> run wait YOUR_RUN_ID
 ```
 
 The run normally moves from `Pending` to `Running` and then `Succeeded`.
+
+<RunWait />
+
 `run wait` observes the run; it does not stop the run if the command times out.
 After it succeeds, read the program's output:
 
@@ -198,11 +210,10 @@ After it succeeds, read the program's output:
 dphi> run logs YOUR_RUN_ID
 ```
 
-Look for:
+Look for `OmniCloud workload completed`. The CLI prefixes the program's message
+with its timestamp and component name, as in this example:
 
-```text
-OmniCloud workload completed
-```
+<RunLogs />
 
 You have now completed the basic OmniCloud loop: submit work, observe its
 state, and inspect its result.

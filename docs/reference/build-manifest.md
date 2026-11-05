@@ -34,6 +34,9 @@ The successful build response includes that value in its `image` field. Use
 the complete value in a workload specification. Do not add `tenant-a` to the
 build manifest's `repository` field; OmniCloud adds it automatically.
 
+See the [rendered successful build](cli-output.md#published-build) for the image
+and digest fields as the CLI displays them.
+
 Paths can use letters, numbers, `.`, `_`, `/`, and `-`, must not contain `..`,
 and are limited to 512 characters. The repository is limited to 255 characters.
 Unknown fields are rejected.

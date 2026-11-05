@@ -1,7 +1,12 @@
 # Storage
 
+import StorageGet from '../_partials/cli-output/_storage-get.md';
+import StorageSummary from '../_partials/cli-output/_storage-summary.md';
+
 OmniCloud storage lets your workstation, image builder, and workloads exchange
-files. Storage is organized into named **volumes**. Pilot tenants receive a
+files. An **uplink** sends a file from your workstation to flatsat storage; a
+**downlink** retrieves a file from flatsat storage to your workstation.
+Storage is organized into named **volumes**. Pilot tenants receive a
 `default` volume, automatically provisioned and protected from deletion.
 Workloads that omit mounts see it at `/data`; an empty list opts out of storage.
 Explicit mounts select up to four `{volume, path}` pairs and do not implicitly
@@ -15,7 +20,8 @@ simulation](space-environment.md).
 
 ```mermaid
 flowchart LR
-    L[Your workstation] <-->|uplink/downlink| V[default volume]
+    L[Your workstation] -->|uplink| V[Flatsat storage volume]
+    V -->|downlink| L
     V -->|build context| B[Image builder]
     V <-->|/data| W[Workload]
 ```
@@ -34,11 +40,26 @@ dphi> storage downlink default results/output.txt ./output.txt
 ```
 
 The local paths may be absolute or use `~`. Remote paths are always relative
-to the selected volume and cannot contain `..`. `storage uplink` uploads one
-file. `storage downlink` downloads one file and replaces the local destination
+to the selected volume and cannot contain `..`. `storage uplink` uplinks one
+file. `storage downlink` downlinks one file and replaces the local destination
 atomically only after a successful transfer.
 
 ## Lifecycle and capacity
+
+The CLI displays a ready named volume like this:
+
+<StorageGet />
+
+This summary distinguishes active requested capacity from quota that also
+includes terminating volumes:
+
+<StorageSummary />
+
+See [volume creation](../reference/cli-output.md#volume-creation) and
+[paginated volume listing](../reference/cli-output.md#volume-listing) for the
+other lifecycle responses, and [file listings](../reference/cli-output.md#stored-files),
+[uplinks](../reference/cli-output.md#uplink-result), and
+[downlinks](../reference/cli-output.md#downlink-result) for file-transfer output.
 
 The default volume currently requests 5 GiB. Create named volumes with
 `storage create NAME SIZE`, using a storage quantity such as `1Gi` and the
@@ -52,17 +73,20 @@ usage. `requestedSize` and reported `capacity` are not disk-usage meters.
 The summary's `activeRequested` and `activeVolumeCount` exclude terminating
 volumes. `quotaUsed` includes requested capacity of terminating volumes until
 they are removed; `terminatingVolumeCount` reports that count separately.
-Deleting a volume does not immediately free quota. Uploads have a separate
+Deleting a volume does not immediately free quota. Uplinks have a separate
 5 GiB per-file limit.
 
 ## Safe deletion
+
+The [deletion output example](../reference/cli-output.md#volume-deletion) shows
+asynchronous acceptance rather than completed cleanup.
 
 ```text
 dphi> storage delete results --yes
 ```
 
 **Deletion is permanent. There are no platform backups or recovery. Deletion
-may interrupt ongoing upload or download transfers.** Download an independent
+may interrupt ongoing uplink or downlink transfers.** Downlink an independent
 copy of important files before deleting a volume.
 
 Without `--yes`, the CLI asks for interactive confirmation and refuses deletion
@@ -82,7 +106,7 @@ definition's reference.
 
 Storage management allow users to create and delete volumes.
 Workload machine identities cannot use it. Storage listing (including
-get and summary), upload, and download permissions are independent of management
+get and summary), uplink, and downlink permissions are independent of management
 and of each other. A mounted volume does not grant those API permissions.
 See the [capability matrix](../reference/capability-matrix.md) and
 [named mount walkthrough](../examples/workloads/storage/README.md).

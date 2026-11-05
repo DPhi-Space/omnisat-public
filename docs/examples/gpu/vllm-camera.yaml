@@ -1,5 +1,5 @@
 ---
-# Single-tenant experimental smoke test. Upload the script to
+# Single-tenant experimental smoke test. Uplink the script to
 # examples/gpu-vllm-camera.py in the default volume before creating this run.
 spec:
   components:

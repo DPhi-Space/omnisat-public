@@ -23,6 +23,10 @@ No. Access is supplied during controlled-pilot onboarding. Contact
 No. Acceptance means OmniCloud stored the request and assigned a Run ID. Use
 `run get`, `run logs`, or `run wait` to observe later execution.
 
+Compare the CLI's [acceptance](reference/cli-output.md#run-acceptance),
+[status](reference/cli-output.md#run-status), and
+[log](reference/cli-output.md#program-logs) examples.
+
 ## Does `workload create` start a run?
 
 Yes. It creates the named definition and accepts its first run together. Use
@@ -40,6 +44,8 @@ through [software@dphispace.com](mailto:software@dphispace.com).
 
 No. It declares required capacity. A valid run can remain `Pending` with
 `GPUUnavailable` until suitable capacity becomes available.
+
+See the [rendered pending diagnostic](reference/cli-output.md#pending-capacity).
 
 ## Is telemetry live spacecraft state?
 

@@ -1,9 +1,6 @@
 # Call OmniCloud APIs from a Workload
 
-**Pilot status: supported runtime authentication pattern. Individual service
-APIs retain the maturity shown in the [capability catalog](../concepts/capabilities.md).**
-
-Your login password belongs only in your local `cc-cli` session. Never put it
+Your login password belongs only in your local CLI session. Never put it
 in workload YAML, source code, or a container image.
 
 :::info
@@ -68,7 +65,7 @@ Request a new token when an API returns `401`. Do not log the token, client
 secret, or full environment.
 
 The storage list call requires Storage listing permission; get and summary use
-that same permission. Upload and download are independent permissions.
+that same permission. Uplink and downlink are independent permissions.
 Storage management (`storage.manage`) is human-only: a workload machine identity
 cannot create or delete volumes, even if it can list or transfer files. Explicit
 [workload mounts](../reference/workload-manifest.md#mount-fields) do not grant

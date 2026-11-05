@@ -1,5 +1,11 @@
 # Advanced GPU examples
 
+See the CLI examples for [pending GPU capacity](../../reference/cli-output.md#pending-capacity),
+[cancellation acceptance](../../reference/cli-output.md#cancellation-acceptance),
+[successful status](../../reference/cli-output.md#run-status), and
+[program-log formatting](../../reference/cli-output.md#program-logs).
+These fictional outputs do not establish GPU validation for these examples.
+
 Start with the one-GPU example in the
 [GPU guide](../../guides/ai-gpu.md#request-gpu-capacity). The examples here are
 for controlled capacity and integration tests.
@@ -28,13 +34,13 @@ Do not resubmit them with new idempotency keys. Cancel long-running services aft
 collecting their logs:
 
 ```text
-cc-cli> run cancel YOUR_RUN_ID
-cc-cli> run wait YOUR_RUN_ID
+dphi> run cancel YOUR_RUN_ID
+dphi> run wait YOUR_RUN_ID
 ```
 
-For `vllm-camera.yaml`, upload the script first:
+For `vllm-camera.yaml`, uplink the script first:
 
 ```text
-cc-cli> storage uplink default docs/examples/gpu/gpu-vllm-camera.py examples/gpu-vllm-camera.py
-cc-cli> run create docs/examples/gpu/vllm-camera.yaml --idempotency-key gpu-vllm-camera-001
+dphi> storage uplink default docs/examples/gpu/gpu-vllm-camera.py examples/gpu-vllm-camera.py
+dphi> run create docs/examples/gpu/vllm-camera.yaml --idempotency-key gpu-vllm-camera-001
 ```

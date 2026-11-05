@@ -8,7 +8,7 @@ access can differ between tenants.
 | Workload runs | Available | Submit and observe jobs or services with `cc-cli`. Run records are retained for seven days. |
 | Image builds and registry | Available | Build from live stored source and use the tenant-qualified image in a workload. Do not change source during a build. |
 | Storage | Available | Exchange files through `default` or named volumes; explicitly mount named volumes in workloads. Requested capacity is not a hard byte cap. |
-| Storage management | Available | Create/delete customer-owned volumes, independently of listing, upload, and download permissions. Deletion is asynchronous and permanent, without platform backups or recovery. |
+| Storage management | Available | Create/delete customer-owned volumes, independently of listing, uplink, and downlink permissions. Deletion is asynchronous and permanent, without platform backups or recovery. |
 | AI inference | Available | List models and use chat through `cc-cli`; workload API integration still requires validation. |
 | GPU workloads | Available | A runnable request example is published, but usable GPU execution still requires flatsat validation. |
 | Imaging | Available | A complete flatsat example is available for synthetic capture and best-effort callback; multi-tenant use is prohibited. |
@@ -20,7 +20,7 @@ The [full-pipeline imaging CONOPS](../examples/conops-imaging/README.md) is a fu
 that showcases the full capabilities onboard OmniSat.
 
 Workload machine identities cannot manage volumes. Storage listing covers
-list/get/summary, while upload and download remain separate permissions. `default`, external
+list/get/summary, while uplink and downlink remain separate permissions. `default`, external
 volumes, running workloads, and current Workload Definition references are protected
 from deletion; transfers can be interrupted by accepted deletion. See
 [Storage](storage.md) for lifecycle and capacity accounting details.

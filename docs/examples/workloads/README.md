@@ -1,5 +1,11 @@
 # Workload behavior examples
 
+Use the rendered [run status](../../reference/cli-output.md#run-status),
+[failed diagnostics](../../reference/cli-output.md#failed-component-diagnostics),
+[program logs](../../reference/cli-output.md#program-logs), and
+[cancellation](../../reference/cli-output.md#cancellation-acceptance) examples
+to interpret the commands below.
+
 These manifests demonstrate specific workload behaviors. They are reference
 and diagnostic examples, not the recommended first-run path.
 
@@ -18,8 +24,8 @@ historical telemetry, or imaging access for your tenant. Use a distinct
 idempotency key for every intentional run:
 
 ```text
-cc-cli> run create MANIFEST_PATH --idempotency-key UNIQUE_KEY
-cc-cli> run get YOUR_RUN_ID
-cc-cli> run logs YOUR_RUN_ID --component-name COMPONENT_NAME
-cc-cli> run wait YOUR_RUN_ID --timeout 900
+dphi> run create MANIFEST_PATH --idempotency-key UNIQUE_KEY
+dphi> run get YOUR_RUN_ID
+dphi> run logs YOUR_RUN_ID --component-name COMPONENT_NAME
+dphi> run wait YOUR_RUN_ID --timeout 900
 ```

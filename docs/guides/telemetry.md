@@ -1,9 +1,5 @@
 # Query historical telemetry
 
-**Pilot status: experimental.** Historical telemetry is suitable for analysis
-and reporting. It is not an authoritative source of current spacecraft state
-and must never drive a control decision.
-
 Call the telemetry API from a workload using the authentication pattern in
 [Call OmniCloud APIs from a workload](workload-api.md).
 
@@ -28,12 +24,8 @@ Prefix these paths with `https://api.dphi.space`.
 
 - Metric queries use PromQL.
 - Log queries use LogQL.
-- OmniCloud adds the permitted tenant scope to each query. Do not include a
-  `user_type` matcher yourself.
 - Metric range queries require `start`, `end`, and `step`.
 - Log range queries require `start` and `end`; `step` is optional.
-- Raw log-stream selectors such as `{service="customer-controller"}` must use
-  the range endpoint. Loki does not accept them as instant queries.
 - Log limits range from 1 to 1000 and default to 100.
 - Empty results are valid.
 - Historical samples can arrive late or be duplicated.

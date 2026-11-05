@@ -13,9 +13,9 @@ interface.
 | Image builds | Build a tenant registry image from files in storage | Available |
 | Registry browsing | List image tags and confirmed digests | Available |
 | Storage listing | List/get tenant volumes and read requested-capacity summary | Available |
-| Storage management (`storage.manage`) | Human-only create/delete of customer-owned volumes | Available; independent of listing, upload, and download |
-| Storage upload | Upload build inputs and workload data | Available |
-| Storage download | List and retrieve workload results | Available |
+| Storage management (`storage.manage`) | Human-only create/delete of customer-owned volumes | Available; independent of listing, uplink, and downlink |
+| Storage uplink | Uplink build inputs and workload data | Available |
+| Storage downlink | List and retrieve workload results | Available |
 | AI inference | List models and invoke chat inference | Available through `cc-cli`; workload integration pending |
 | GPU workloads | Request GPU capacity for a workload component | Runnable example published; execution validation pending |
 | Imaging | Plan access, request capture, and observe camera state | Single-tenant flatsat example available; multi-tenant use prohibited |
@@ -24,7 +24,7 @@ interface.
 | Full-pipeline imaging CONOPS | Compose imaging, GPU processing, a capture-window record, inference, and relay downlink | Advanced single-tenant flatsat exception; current validation pending |
 
 Storage management is not granted to workload machine identities. It does not
-imply Storage listing, upload, or download access, nor do those features imply
+imply Storage listing, uplink, or downlink access, nor do those features imply
 management. Workload mounts do not grant API permissions. See
 [Storage](../concepts/storage.md) for asynchronous lifecycle, deletion
 protections, permanent data-loss warnings, and requested-capacity semantics.

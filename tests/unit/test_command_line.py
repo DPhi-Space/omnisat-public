@@ -1383,7 +1383,7 @@ def test_terminal_delete_confirmation_uses_stderr(monkeypatch, capsys, answer):
     for warning in (
         "datasets",
         "No backup or recovery",
-        "uploads, downloads, archives, or listings",
+        "uplinks, downlinks, archives, or listings",
         "[y/N]",
     ):
         assert warning in captured.err
