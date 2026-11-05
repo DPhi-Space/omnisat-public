@@ -2,7 +2,7 @@
 
 ```text
 dphi> help storage
-usage: cc-cli storage [-h] ACTION ...
+usage: omnicloud-cli storage [-h] ACTION ...
 
 positional arguments:
   ACTION

@@ -3,6 +3,6 @@
 Legacy direct terminal access only; unavailable through the customer service endpoint.
 
 ```text
-$ cc-cli example-user tenant-a run exec 01K9A000000000000000000001
+$ omnicloud-cli example-user tenant-a run exec 01K9A000000000000000000001
 Exec session ended: maximum session duration reached (session example-session)
 ```

@@ -3,7 +3,7 @@
 One-shot progress (stderr) is followed by the final result (stdout).
 
 ```text
-$ cc-cli example-user tenant-a run wait 01K9A000000000000000000001
+$ omnicloud-cli example-user tenant-a run wait 01K9A000000000000000000001
 Run 01K9A000000000000000000001: Pending
 Run 01K9A000000000000000000001: Running
 Run 01K9A000000000000000000001: Succeeded

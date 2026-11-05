@@ -16,12 +16,11 @@ interface.
 | Storage management (`storage.manage`) | Human-only create/delete of customer-owned volumes | Available; independent of listing, uplink, and downlink |
 | Storage uplink | Uplink build inputs and workload data | Available |
 | Storage downlink | List and retrieve workload results | Available |
-| AI inference | List models and invoke chat inference | Available through `cc-cli`; workload integration pending |
+| AI inference | List models and invoke chat inference | Available through `omnicloud-cli`; workload integration pending |
 | GPU workloads | Request GPU capacity for a workload component | Runnable example published; execution validation pending |
-| Imaging | Plan access, request capture, and observe camera state | Single-tenant flatsat example available; multi-tenant use prohibited |
+| Imaging | Plan access, request capture, and observe camera state | Flatsat example available; concurrent multi-tenant validation pending |
 | Historical telemetry | Query retained metrics and logs | Experimental workload example validated on the flatsat |
-| Relay downlink | Submit and observe a relay message session | Not available pending tenant-isolation and correctness validation |
-| Full-pipeline imaging CONOPS | Compose imaging, GPU processing, a capture-window record, inference, and relay downlink | Advanced single-tenant flatsat exception; current validation pending |
+| Full-pipeline imaging CONOPS | Compose imaging, GPU processing, a capture-window record, inference, and stored results | Advanced flatsat example; current validation pending |
 
 Storage management is not granted to workload machine identities. It does not
 imply Storage listing, uplink, or downlink access, nor do those features imply

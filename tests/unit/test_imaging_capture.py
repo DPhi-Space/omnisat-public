@@ -1,0 +1,628 @@
+"""Behaviour of the CONOPS imaging example's decisions.
+
+Every test here guards a way the demo can fail: offering targets in an order that wastes
+the horizon, retrying a refusal that will refuse every target, waiting on a capture that
+is never coming, keeping a product whose bytes do not match their catalogue entry, and
+letting an optional step cost the Run its downlink. They are exercised through injected
+HTTP and clock callables rather than by matching strings in the example source -- a string
+match would pass on code that still hangs forever.
+"""
+
+import hashlib
+import importlib.util
+import io
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.error import HTTPError
+
+import pytest
+
+ROOT = Path(__file__).parents[2]
+EXAMPLE_DIRECTORY = ROOT / "docs/examples/imaging"
+EXAMPLE = EXAMPLE_DIRECTORY / "capture.py"
+CAMERA_API = "https://api.dphi.space/camera/api/v1"
+DOWNLINK_API = "https://api.dphi.space/downlink/api/v1"
+ORBIT_API = "https://api.dphi.space/orbit/api/v1"
+VLLM_URL = "https://api.dphi.space/vllm/v1/chat/completions"
+
+
+def _load_example():
+    specification = importlib.util.spec_from_file_location(
+        "conops_imaging_example", EXAMPLE
+    )
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    return module
+
+
+conops_imaging = _load_example()
+
+
+def _quiet(*_args, **_kwargs):
+    pass
+
+
+class FakeClock:
+    """A monotonic clock that only advances when the code under test sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def _refusal(code, detail):
+    body = io.BytesIO(json.dumps({"detail": detail}).encode())
+    return HTTPError("url", code, "refused", {}, body)
+
+
+def test_each_job_capture_name_is_unique_to_its_pod(monkeypatch):
+    monkeypatch.setenv("IMAGE_NAME", "conops_capture")
+    monkeypatch.setenv("HOSTNAME", "run-pod-123")
+
+    assert conops_imaging.capture_name() == "conops_capture-run-pod-123"
+
+
+def test_a_partial_target_override_fails_instead_of_selecting_another_target(
+    monkeypatch,
+):
+    monkeypatch.setenv("TARGET_LAT", "46.5197")
+    monkeypatch.delenv("TARGET_LON", raising=False)
+
+    with pytest.raises(conops_imaging.ConopsAborted, match="must be set together"):
+        conops_imaging.requested_catalog()
+
+
+# ---------------------------------------------------------------------------
+# Phase 0
+# ---------------------------------------------------------------------------
+
+MISSION_START = datetime(2026, 5, 26, 10, 0, tzinfo=UTC)
+PASS_SEARCH_URL = f"{ORBIT_API}/passes/search"
+
+CATALOG = {
+    "Pole": (80.0, 0.0),
+    "Later": (10.0, 20.0),
+    "Soon": (-5.0, 30.0),
+}
+
+
+def _pass(start):
+    return {
+        "start": start,
+        "end": start,
+        "max_elevation_deg": 80.0,
+        "max_elevation_at": start,
+    }
+
+
+def _passes(body, starts=None):
+    """orbit-service's answer to `body`: one first-pass start per target, or no pass."""
+    starts = (
+        {"Soon": "2026-05-26T10:09:15Z", "Later": "2026-05-26T10:50:00Z"}
+        if starts is None
+        else starts
+    )
+    return {
+        "from": "2026-05-26T10:00:00Z",
+        "to": "2026-05-27T10:00:00Z",
+        "min_elevation_deg": body["min_elevation_deg"],
+        "targets": [
+            {
+                "id": target["id"],
+                "passes": [_pass(starts[target["id"]])]
+                if target["id"] in starts
+                else [],
+            }
+            for target in body["targets"]
+        ],
+    }
+
+
+def _gateway(orbit=_passes, refusals=None):
+    """orbit-service answers via `orbit`; capture/create refuses the targets in `refusals`."""
+    created = []
+    searches = []
+
+    def http(method, url, body=None, timeout=None, headers=None, raw=False):
+        if url == PASS_SEARCH_URL:
+            assert method == "POST"
+            searches.append(body)
+            if isinstance(orbit, Exception):
+                raise orbit
+            return orbit(body)
+        assert (method, url) == ("POST", f"{CAMERA_API}/capture/create")
+        name = headers["Idempotency-Key"].removeprefix("run-1-")
+        created.append({"name": name, "body": body, "headers": headers})
+        if name in (refusals or {}):
+            raise _refusal(422, refusals[name])
+        return {"capture_id": f"capture-{name}", "status": "queued"}
+
+    http.searches = searches
+    return http, created
+
+
+def _plan(http, catalog=CATALOG, log=_quiet):
+    return conops_imaging.plan_capture(
+        http,
+        CAMERA_API,
+        ORBIT_API,
+        catalog,
+        image_name="run-1",
+        horizon_s=7200.0,
+        min_window_s=2.0,
+        log=log,
+    )
+
+
+def test_one_pass_search_asks_for_every_target_at_the_imaging_elevation():
+    http, _created = _gateway()
+
+    _plan(http)
+
+    # No `from`/`to`: orbit-service searches 24 h from the mission clock's own "now".
+    assert http.searches == [
+        {
+            "targets": [
+                {"id": "Pole", "latitude_deg": 80.0, "longitude_deg": 0.0},
+                {"id": "Later", "latitude_deg": 10.0, "longitude_deg": 20.0},
+                {"id": "Soon", "latitude_deg": -5.0, "longitude_deg": 30.0},
+            ],
+            "min_elevation_deg": 57,
+            "limit_per_target": 1,
+        }
+    ]
+
+
+def test_the_catalog_is_offered_soonest_pass_first_and_passless_last():
+    logged = []
+    http, created = _gateway(refusals={name: "no_qualifying_pass" for name in CATALOG})
+
+    with pytest.raises(conops_imaging.ConopsAborted, match="any of the 3 targets"):
+        _plan(http, log=lambda message, **_kwargs: logged.append(message))
+
+    assert [attempt["name"] for attempt in created] == ["Soon", "Later", "Pole"]
+    ranked = [line for line in logged if line.startswith("[plan]  ")]
+    assert ranked == [
+        "[plan]  1. Soon             visible in ~09m15s",
+        "[plan]  2. Later            visible in ~50m00s",
+        "[plan]  3. Pole             no estimate",
+    ]
+
+
+def test_a_target_without_a_pass_is_skipped_until_one_is_admitted():
+    http, created = _gateway(
+        refusals={"Soon": "unsatisfiable_geometry", "Later": "no_qualifying_pass"},
+    )
+
+    plan = _plan(http)
+
+    assert [attempt["name"] for attempt in created] == ["Soon", "Later", "Pole"]
+    assert plan["name"] == "Pole"
+    assert plan["capture_id"] == "capture-Pole"
+    assert plan["duration_s"] == 2.0
+    assert plan["estimated_at"] is None
+
+
+def test_a_refusal_that_would_refuse_every_target_ends_the_run():
+    http, created = _gateway(refusals={"Soon": "admission_closed"})
+
+    with pytest.raises(conops_imaging.ConopsAborted, match="admission_closed"):
+        _plan(http)
+
+    # Walking on would only collect the same refusal 75 more times.
+    assert [attempt["name"] for attempt in created] == ["Soon"]
+
+
+def test_the_request_uses_the_one_profile_camera_service_accepts():
+    http, created = _gateway()
+
+    plan = _plan(http)
+
+    assert created[0]["headers"] == {"Idempotency-Key": "run-1-Soon"}
+    latitude, longitude = CATALOG["Soon"]
+    assert created[0]["body"] == {
+        "target": {"type": "point", "coordinates": [longitude, latitude]},
+        "imaging": {"resolution": "high", "bands": ["PAN"]},
+        "timing": {"kind": "asap"},
+        "delivery": "offline",
+        # orbit-service's `from` -- the mission clock's "now" -- plus the horizon.
+        "deadline": {"kind": "expire_at", "expire_at": "2026-05-26T12:00:00Z"},
+        "duration_s": 2.0,
+    }
+    assert plan["mission_time"] == MISSION_START
+    assert plan["estimated_at"] == "2026-05-26T10:09:15Z"
+
+
+def test_a_catalog_larger_than_one_search_is_searched_in_chunks():
+    catalog = {f"T{index:03d}": (0.0, float(index)) for index in range(205)}
+    http, created = _gateway(
+        lambda body: _passes(body, {"T150": "2026-05-26T10:05:00Z"})
+    )
+
+    plan = _plan(http, catalog=catalog)
+
+    assert [len(search["targets"]) for search in http.searches] == [100, 100, 5]
+    assert [
+        target["id"] for search in http.searches for target in search["targets"]
+    ] == list(catalog)
+    # A pass found in a later chunk still ranks first.
+    assert plan["name"] == "T150"
+    assert [attempt["name"] for attempt in created] == ["T150"]
+
+
+@pytest.mark.parametrize(
+    "orbit",
+    [
+        _refusal(403, "missing capability orbit.passes.read"),
+        _refusal(503, "mission clock unavailable"),
+        lambda body: {"from": "2026-05-26T10:00:00Z"},
+        lambda body: _passes(body) | {"targets": _passes(body)["targets"][:1]},
+        lambda body: _passes(body) | {"from": "not a time"},
+        lambda body: _passes(body) | {"from": "2026-05-26T10:00:00"},
+        lambda body: _passes(body, {"Soon": None}),
+        lambda body: _passes(body) | {"targets": _passes(body)["targets"][::-1]},
+    ],
+    ids=[
+        "refused",
+        "unavailable",
+        "no-targets",
+        "short",
+        "bad-from",
+        "naive-from",
+        "bad-start",
+        "reordered",
+    ],
+)
+def test_without_orbit_service_the_catalog_is_offered_in_its_own_order(orbit):
+    http, created = _gateway(orbit, {"Pole": "no_qualifying_pass"})
+
+    plan = _plan(http)
+
+    assert [attempt["name"] for attempt in created] == ["Pole", "Later"]
+    # No mission time to add a horizon to: camera-service defaults the deadline itself.
+    assert created[0]["body"]["deadline"] == {"kind": "expire_at", "expire_at": None}
+    assert plan["mission_time"] is None
+    assert plan["estimated_at"] is None
+
+
+# ---------------------------------------------------------------------------
+# Phases 1-2
+# ---------------------------------------------------------------------------
+
+WINDOW = {
+    "start": "2026-05-26T10:10:00+00:00",
+    "end": "2026-05-26T10:10:02+00:00",
+    "committed": True,
+}
+STATUS_URL = f"{CAMERA_API}/capture/status?capture_id=c1"
+
+
+def _admitted(**overrides):
+    return {
+        "name": "Rome",
+        "lat": 41.9028,
+        "lon": 12.4964,
+        "capture_id": "c1",
+        "mission_time": MISSION_START,
+        "planned_at": 0.0,
+        "estimated_at": "2026-05-26T10:09:50Z",
+    } | overrides
+
+
+def _status(status, **fields):
+    return {
+        "capture_id": "c1",
+        "status": status,
+        "reason_code": None,
+        "window": WINDOW if status != "queued" else None,
+        "assets": [],
+        "activity_state": None,
+        "activity_reason": None,
+    } | fields
+
+
+def _camera(statuses, cancel=None):
+    """camera-service answering status reads in order, repeating the last one."""
+    calls = []
+
+    def http(method, url, body=None, timeout=None, headers=None, raw=False):
+        calls.append({"method": method, "url": url, "body": body, "headers": headers})
+        if url == f"{CAMERA_API}/capture/cancel":
+            if isinstance(cancel, Exception):
+                raise cancel
+            return {"capture_id": "c1", "status": "committed"}
+        assert (method, url) == ("GET", STATUS_URL)
+        return statuses.pop(0) if len(statuses) > 1 else statuses[0]
+
+    return http, calls
+
+
+def _follow(http, clock, plan=None, **options):
+    return conops_imaging.follow_capture(
+        http,
+        CAMERA_API,
+        plan or _admitted(),
+        sleep=clock.sleep,
+        monotonic=clock.monotonic,
+        log=options.pop("log", _quiet),
+        **options,
+    )
+
+
+def test_a_capture_is_followed_from_queued_to_delivered():
+    delivered = _status("delivered", assets=["p1"])
+    http, calls = _camera(
+        [
+            _status("queued"),
+            _status("committed"),
+            _status("executing"),
+            _status("processing"),
+            delivered,
+        ]
+    )
+    clock = FakeClock()
+
+    status = _follow(http, clock)
+
+    assert status == delivered
+    assert all(call["url"] == STATUS_URL for call in calls)
+
+
+@pytest.mark.parametrize("terminal", ["failed", "expired", "cancelled", "rejected"])
+def test_a_terminal_failure_ends_the_run_with_the_camera_reason(terminal):
+    http, _calls = _camera(
+        [
+            _status("queued"),
+            _status("committed"),
+            _status(
+                terminal,
+                reason_code="activity_window_missed",
+                activity_reason="attitude_not_settled",
+            ),
+        ]
+    )
+
+    with pytest.raises(conops_imaging.ConopsAborted) as aborted:
+        _follow(http, FakeClock())
+
+    assert f"is {terminal}" in str(aborted.value)
+    assert "activity_window_missed" in str(aborted.value)
+    assert "attitude_not_settled" in str(aborted.value)
+
+
+def test_a_capture_that_never_arrives_expires_and_is_cancelled():
+    logged = []
+    http, calls = _camera(
+        [_status("committed")],
+        # A failing cancel must not mask the reason the Run gave up.
+        cancel=_refusal(409, "preparation has begun; withdrawal is closed"),
+    )
+    clock = FakeClock()
+
+    with pytest.raises(conops_imaging.ConopsAborted) as aborted:
+        _follow(http, clock, log=lambda message, **_kwargs: logged.append(message))
+
+    # Two mission seconds to the end of the window, doubled, plus the margin.
+    assert (
+        clock.now >= 2 * conops_imaging.WAIT_SLACK + conops_imaging.WAIT_MARGIN_SECONDS
+    )
+    assert "had not reached executing" in str(aborted.value)
+    assert "status=committed" in str(aborted.value)
+    cancel = calls[-1]
+    assert (cancel["method"], cancel["url"]) == ("POST", f"{CAMERA_API}/capture/cancel")
+    assert cancel["body"] == {"capture_id": "c1"}
+    assert cancel["headers"] == {"Idempotency-Key": "cancel-c1"}
+    assert "withdrawal is closed" in logged[-1]
+
+
+def test_a_capture_the_manager_rejects_is_left_for_the_next_target():
+    http, calls = _camera(
+        [
+            _status("queued"),
+            _status(
+                "rejected",
+                reason_code="submission_refused",
+                activity_reason="no_feasible_interval",
+            ),
+        ]
+    )
+
+    with pytest.raises(conops_imaging.CaptureRejected):
+        _follow(http, FakeClock())
+
+    # Rejected is terminal on camera-service; there is nothing left to withdraw.
+    assert all(call["url"] == STATUS_URL for call in calls)
+
+
+def test_a_rejected_target_is_not_offered_again():
+    http, created = _gateway()
+
+    plan = conops_imaging.plan_capture(
+        http,
+        CAMERA_API,
+        ORBIT_API,
+        CATALOG,
+        image_name="run-1",
+        horizon_s=7200.0,
+        min_window_s=2.0,
+        log=_quiet,
+        skip={"Soon"},
+    )
+
+    assert plan["name"] == "Later"
+    assert [attempt["name"] for attempt in created] == ["Later"]
+
+
+def test_an_unexpected_error_after_admission_still_cancels_the_capture():
+    naive_window = WINDOW | {"end": "2026-05-26T10:10:02"}
+    http, calls = _camera([_status("committed", window=naive_window)])
+
+    with pytest.raises(TypeError):
+        _follow(http, FakeClock())
+
+    assert calls[-1]["url"] == f"{CAMERA_API}/capture/cancel"
+
+
+def test_a_cancelled_run_withdraws_its_capture_on_the_way_out():
+    http, calls = _camera([_status("committed")])
+
+    def terminated(_seconds):
+        # What the SIGTERM handler raises while the driver is sleeping between polls.
+        raise SystemExit(143)
+
+    with pytest.raises(SystemExit):
+        conops_imaging.follow_capture(
+            http,
+            CAMERA_API,
+            _admitted(),
+            sleep=terminated,
+            monotonic=FakeClock().monotonic,
+            log=_quiet,
+        )
+
+    assert calls[-1]["url"] == f"{CAMERA_API}/capture/cancel"
+
+
+def test_without_a_mission_time_the_capture_wait_falls_back_to_the_horizon():
+    http, _calls = _camera([_status("committed")])
+    clock = FakeClock()
+
+    with pytest.raises(conops_imaging.ConopsAborted):
+        _follow(http, clock, plan=_admitted(mission_time=None, estimated_at=None))
+
+    budget = (
+        conops_imaging.ACCESS_HORIZON_SECONDS * conops_imaging.WAIT_SLACK
+        + conops_imaging.WAIT_MARGIN_SECONDS
+    )
+    assert budget <= clock.now < budget + conops_imaging.POLL_SECONDS * 2
+
+
+def test_a_failing_status_read_is_retried_rather_than_ending_the_run():
+    responses = [
+        HTTPError(STATUS_URL, 503, "Service Unavailable", None, None),
+        _status("committed"),
+    ]
+
+    def http(method, url, body=None, timeout=None, headers=None, raw=False):
+        response = responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    clock = FakeClock()
+    status = conops_imaging.wait_for_capture(
+        http,
+        CAMERA_API,
+        "c1",
+        reached="committed",
+        deadline_seconds=60,
+        sleep=clock.sleep,
+        monotonic=clock.monotonic,
+        log=_quiet,
+    )
+
+    assert status["status"] == "committed"
+    assert clock.now == conops_imaging.POLL_SECONDS
+
+
+# ---------------------------------------------------------------------------
+# Phase 3
+# ---------------------------------------------------------------------------
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"pixels" * 10
+
+
+def _asset_service(content):
+    def http(method, url, body=None, timeout=None, headers=None, raw=False):
+        if raw:
+            assert url == f"{CAMERA_API}/asset/read?product_id=p1&download=true"
+            return content
+        assert url == f"{CAMERA_API}/asset/read?product_id=p1"
+        return {
+            "product_id": "p1",
+            "byte_size": len(PNG),
+            "checksum": f"sha256:{hashlib.sha256(PNG).hexdigest()}",
+            "content_type": "image/png",
+            "acquired_at": "2026-05-26T10:10:01+00:00",
+            # Not fetchable from a Workload; the bytes come from `download=true`.
+            "url": "memory://camera-products/p1",
+        }
+
+    return http
+
+
+def test_a_verified_product_is_saved_under_its_content_type(tmp_path):
+    path, metadata = conops_imaging.fetch_product(
+        _asset_service(PNG), CAMERA_API, "p1", tmp_path, "run-1"
+    )
+
+    assert path == tmp_path / "run-1.png"
+    assert path.read_bytes() == PNG
+    assert metadata["acquired_at"] == "2026-05-26T10:10:01+00:00"
+    assert sorted(tmp_path.iterdir()) == [path]
+
+
+def test_a_product_that_does_not_match_its_checksum_is_not_kept(tmp_path):
+    corrupted = PNG[:-1] + b"!"
+
+    with pytest.raises(conops_imaging.ConopsAborted, match="sha256"):
+        conops_imaging.fetch_product(
+            _asset_service(corrupted), CAMERA_API, "p1", tmp_path, "run-1"
+        )
+
+    assert list(tmp_path.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# Phases 6-7
+# ---------------------------------------------------------------------------
+
+
+def test_driver_retrieves_verified_product_without_callback(tmp_path, monkeypatch, capsys):
+    example = _load_example()
+    monkeypatch.setattr(example, "RUN_DIRECTORY", tmp_path)
+    monkeypatch.setattr(example, "requested_catalog", lambda: {"Rome": (41.9, 12.5)})
+    content = b"capture-data"
+    calls = []
+
+    def http(method, url, body=None, **kwargs):
+        calls.append((method, url))
+        if url.endswith("/passes/search"):
+            return {
+                "from": "2026-11-05T10:00:00Z",
+                "targets": [
+                    {"id": "Rome", "passes": [{"start": "2026-11-05T10:01:00Z"}]}
+                ],
+            }
+        if url.endswith("/capture/create"):
+            assert body["target"]["coordinates"] == [12.5, 41.9]
+            assert body["delivery"] == "offline"
+            assert kwargs["headers"]["Idempotency-Key"]
+            return {"capture_id": "capture-1", "status": "queued"}
+        if "/capture/status?" in url:
+            return {"status": "delivered", "assets": ["product-1"]}
+        if "/asset/read?" in url:
+            if kwargs.get("raw"):
+                return content
+            return {
+                "byte_size": len(content),
+                "checksum": "sha256:" + hashlib.sha256(content).hexdigest(),
+                "content_type": "image/png",
+            }
+        raise AssertionError(url)
+
+    monkeypatch.setattr(example, "http_json", http)
+    example.run_driver()
+    assert (tmp_path / "capture.png").read_bytes() == content
+    assert json.loads((tmp_path / "capture.json").read_text())["target"] == "Rome"
+    assert "targets" in json.loads((tmp_path / "access-plan.json").read_text())
+    assert len(calls) == 5
+    output = capsys.readouterr().out
+    assert "[wait-estimate] target=Rome" in output
+    assert "expected_wait=~01m00s mission-time" in output

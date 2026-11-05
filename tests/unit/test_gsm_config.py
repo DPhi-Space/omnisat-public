@@ -31,7 +31,7 @@ def test_config_and_explicit_precedence(tmp_path, monkeypatch, capsys, endpoint_
         sys,
         "argv",
         [
-            "cc-cli",
+            "omnicloud-cli",
             "--config",
             str(config),
             "--dev",
@@ -49,7 +49,7 @@ def test_config_and_explicit_precedence(tmp_path, monkeypatch, capsys, endpoint_
 
 def test_missing_credentials_fail_clearly(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr(sys, "argv", ["cc-cli", "workload", "list"])
+    monkeypatch.setattr(sys, "argv", ["omnicloud-cli", "workload", "list"])
     with pytest.raises(SystemExit):
         command_line.main()
     assert "Username and tenant are required" in capsys.readouterr().err
@@ -61,7 +61,7 @@ def test_invalid_config_error_policy_rejected(value, tmp_path, monkeypatch, caps
     config.write_text(
         json.dumps({"username": "alice", "tenant": "team", "error_policy": value})
     )
-    monkeypatch.setattr(sys, "argv", ["cc-cli", "--config", str(config)])
+    monkeypatch.setattr(sys, "argv", ["omnicloud-cli", "--config", str(config)])
     with pytest.raises(SystemExit):
         command_line.main()
     assert "error_policy" in capsys.readouterr().err
@@ -77,7 +77,7 @@ def test_default_and_explicit_error_policy(tmp_path, monkeypatch):
 
     monkeypatch.setattr(command_line, "_run", run)
     for options in ([], ["--error-policy", "fail"]):
-        monkeypatch.setattr(sys, "argv", ["cc-cli", "alice", "team", *options])
+        monkeypatch.setattr(sys, "argv", ["omnicloud-cli", "alice", "team", *options])
         command_line.main()
     assert seen == ["continue", "fail"]
     with pytest.raises(SystemExit):
@@ -98,7 +98,7 @@ def test_layout_config_precedence(configured, tmp_path, monkeypatch):
 
     monkeypatch.setattr(command_line, "_run", run)
     for extra in ([], ["--layout", "right"]):
-        monkeypatch.setattr(sys, "argv", ["cc-cli", "--config", str(config), *extra])
+        monkeypatch.setattr(sys, "argv", ["omnicloud-cli", "--config", str(config), *extra])
         command_line.main()
     assert seen == [configured, "right"]
 
@@ -109,7 +109,7 @@ def test_invalid_layout_config_rejected(value, tmp_path, monkeypatch, capsys):
     config.write_text(
         json.dumps({"username": "alice", "tenant": "team", "layout": value})
     )
-    monkeypatch.setattr(sys, "argv", ["cc-cli", "--config", str(config)])
+    monkeypatch.setattr(sys, "argv", ["omnicloud-cli", "--config", str(config)])
     with pytest.raises(SystemExit):
         command_line.main()
     assert "layout" in capsys.readouterr().err

@@ -9,7 +9,7 @@ This guide follows one complete workflow: uplink source, build an image, run
 that image, write a result to `/data`, and downlink the result.
 
 The files are under `docs/examples/build-storage/`. Run these commands from the
-repository root in an interactive `cc-cli` session.
+repository root in an interactive `omnicloud-cli` session.
 
 ## 1. Inspect storage
 

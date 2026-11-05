@@ -1,11 +1,11 @@
 # OmniCloud customer tools and documentation
 
-This repository contains the customer documentation and `cc-cli` command-line
+This repository contains the customer documentation and `omnicloud-cli` command-line
 client for the OmniCloud controlled pilot.
 
 The client also exposes Tenant Billing Manager reads. Start with
 [Understand billing usage](billing/usage.md), then see the
-[`cc-cli` reference](reference/cc-cli.md#billing-manager) for commands and
+[`omnicloud-cli` reference](reference/omnicloud-cli.md#billing-manager) for commands and
 availability requirements.
 
 For Storage Volume lifecycle commands, capacity semantics, and deletion safety,
@@ -32,11 +32,11 @@ client:
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
-cc-cli --help
+omnicloud-cli --help
 ```
 
 The client requires Python 3.12 or newer and is not published to PyPI. See the
-[complete installation instructions](getting-started.md#install-cc-cli) before
+[complete installation instructions](getting-started.md#install-omnicloud-cli) before
 connecting.
 
 ## Provisioned storage reporting

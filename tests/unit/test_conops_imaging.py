@@ -586,154 +586,6 @@ def test_a_product_that_does_not_match_its_checksum_is_not_kept(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_phase_7_sends_the_capture_segmentation_description_and_pass(
-    tmp_path, monkeypatch
-):
-    image = tmp_path / "capture.png"
-    segmented = tmp_path / "segmented.png"
-    report = tmp_path / "report.txt"
-    record = tmp_path / "pass.json"
-    image.write_bytes(b"\x89PNG-capture")
-    segmented.write_bytes(b"\x89PNG-segmented")
-    report.write_text("a river delta\n")
-    record.write_text('{"target": "Rome"}\n')
-    posted = []
-
-    def fake_downlink(_http, _api, name, content, webhook_url, **_options):
-        posted.append((name, content, webhook_url))
-        return {"downlink_id": name, "status": "accepted"}
-
-    def fake_wait(_http, _api, accepted, **_options):
-        return {"downlink_id": accepted["downlink_id"], "status": "completed"}
-
-    monkeypatch.setattr(conops_imaging, "downlink", fake_downlink)
-    monkeypatch.setattr(conops_imaging, "wait_for_downlink_completion", fake_wait)
-
-    delivered = conops_imaging._downlink_artifacts(
-        "conops_capture-pod",
-        (image, segmented, report, record),
-        "https://results.example/webhook",
-    )
-
-    assert delivered is True
-    assert posted == [
-        (
-            "conops_capture-pod-capture",
-            b"\x89PNG-capture",
-            "https://results.example/webhook",
-        ),
-        (
-            "conops_capture-pod-segmented",
-            b"\x89PNG-segmented",
-            "https://results.example/webhook",
-        ),
-        (
-            "conops_capture-pod-report",
-            b"a river delta\n",
-            "https://results.example/webhook",
-        ),
-        (
-            "conops_capture-pod-pass",
-            b'{"target": "Rome"}\n',
-            "https://results.example/webhook",
-        ),
-    ]
-
-
-def test_a_tenant_that_may_not_downlink_skips_the_downlink_with_the_reason():
-    logged = []
-
-    def refusing(method, url, body=None, timeout=None):
-        raise _refusal(403, "missing permission: downlink.message.create")
-
-    accepted = conops_imaging.downlink(
-        refusing,
-        DOWNLINK_API,
-        "run-1-report",
-        b"report",
-        "https://example.invalid",
-        log=lambda message, **_kwargs: logged.append(message),
-    )
-
-    assert accepted is None
-    assert "(403)" in logged[-1]
-    assert "downlink.message.create" in logged[-1]
-
-
-def test_a_failing_downlink_ends_the_run_with_the_reason():
-    def failing(method, url, body=None, timeout=None):
-        raise _refusal(503, "relay unavailable")
-
-    with pytest.raises(conops_imaging.ConopsAborted) as aborted:
-        conops_imaging.downlink(
-            failing, DOWNLINK_API, "run-1-report", b"report", "https://example.invalid"
-        )
-
-    assert "(503)" in str(aborted.value)
-    assert "relay unavailable" in str(aborted.value)
-
-
-def test_downlink_completion_polls_the_accepted_session_not_the_service_status():
-    accepted = {"downlink_id": "d1", "name": "sam_output", "status": "accepted"}
-    requested = []
-    session_bodies = iter(
-        [
-            {"downlink_id": "d1", "name": "sam_output", "status": "downlinking"},
-            {"downlink_id": "d1", "name": "sam_output", "status": "completed"},
-        ]
-    )
-
-    def http(method, url, body=None, timeout=None):
-        requested.append((method, url))
-        if url == f"{DOWNLINK_API}/status":
-            # The retired demo polled this and read a top-level `status` the service
-            # never returns, so its wait could not terminate. Reintroducing it fails here.
-            raise AssertionError(
-                "the service-wide downlink view is not a completion signal"
-            )
-        return next(session_bodies)
-
-    clock = FakeClock()
-    session = conops_imaging.wait_for_downlink_completion(
-        http, DOWNLINK_API, accepted, sleep=clock.sleep, monotonic=clock.monotonic
-    )
-
-    assert session["status"] == "completed"
-    assert requested == [
-        ("GET", f"{DOWNLINK_API}/session/d1/status"),
-        ("GET", f"{DOWNLINK_API}/session/d1/status"),
-    ]
-
-
-def test_downlink_completion_retries_a_transient_status_failure():
-    accepted = {"downlink_id": "d1", "name": "sam_output", "status": "accepted"}
-    responses = iter(
-        [
-            HTTPError("status", 503, "Service Unavailable", None, None),
-            {"downlink_id": "d1", "name": "sam_output", "status": "completed"},
-        ]
-    )
-
-    def http(method, url, body=None, timeout=None):
-        response = next(responses)
-        if isinstance(response, Exception):
-            raise response
-        return response
-
-    clock = FakeClock()
-    session = conops_imaging.wait_for_downlink_completion(
-        http,
-        DOWNLINK_API,
-        accepted,
-        sleep=clock.sleep,
-        monotonic=clock.monotonic,
-        log=_quiet,
-    )
-
-    assert session["status"] == "completed"
-    assert clock.now == conops_imaging.POLL_SECONDS
-
-
 def test_a_vllm_failure_still_produces_a_report(tmp_path):
     image = tmp_path / "capture.png"
     image.write_bytes(b"png-bytes")
@@ -821,7 +673,6 @@ def test_a_delivered_capture_without_a_window_is_not_recorded(tmp_path, monkeypa
 def test_public_example_uses_current_gateway_routes():
     assert conops_imaging.CAMERA_API == f"{conops_imaging.GATEWAY}/camera/api/v1"
     assert conops_imaging.ORBIT_API == f"{conops_imaging.GATEWAY}/orbit/api/v1"
-    assert conops_imaging.DOWNLINK_API == f"{conops_imaging.GATEWAY}/downlink/api/v1"
     assert (
         conops_imaging.VLLM_URL == f"{conops_imaging.GATEWAY}/vllm/v1/chat/completions"
     )
@@ -839,7 +690,7 @@ def test_public_manifest_matches_driver_and_build():
     # Nothing calls into the Job any more: it polls camera-service instead.
     assert "ports" not in component
     assert "CAPTURE_CALLBACK_URL" not in environment
-    assert "DOWNLINK_CALLBACK_URL" in environment
+    assert "DOWNLINK_CALLBACK_URL" not in environment
     assert component["image"].endswith(
         f"/{build['image']['repository']}:{build['image']['tag']}"
     )

@@ -12,8 +12,8 @@ AI inference and GPU execution are separate capabilities:
   capacity.
 
 The [full-pipeline imaging CONOPS](../examples/conops-imaging/README.md)
-combines both with imaging and relay downlink as an advanced
-single-tenant flatsat experiment.
+combines both with imaging and stored results as an advanced
+flatsat experiment.
 
 ## Inspect and call an AI model
 
@@ -62,7 +62,7 @@ spec:
           print(f"CUDA device: {torch.cuda.get_device_name(0)}")
 ```
 
-Submit it from the repository root in an interactive `cc-cli` session:
+Submit it from the repository root in an interactive `omnicloud-cli` session:
 
 ```text
 dphi> run create docs/examples/gpu-workload.yaml --idempotency-key gpu-check-001

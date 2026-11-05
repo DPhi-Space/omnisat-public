@@ -59,9 +59,3 @@ Imaging does not expose the same durable phase model as runs and builds. The
 status response contains one in-memory current task plus captured-image records.
 A new capture can replace a pending task, and a restart clears this state.
 Treat access windows as predictions and callbacks as best effort.
-
-## Relay downlink
-
-Observed session states are `accepted`, `queued`, `downlinking`, and
-`completed`. Sessions are non-durable. `completed` is inferred from a shared
-counter and is not destination-confirmed delivery.

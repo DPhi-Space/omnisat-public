@@ -16,7 +16,7 @@ The minimal example omits mounts and uses default at `/data`.
 
 ## Create and inspect
 
-Run from the repository root in an interactive `cc-cli` session. Creating and
+Run from the repository root in an interactive `omnicloud-cli` session. Creating and
 deleting require human-only Storage management (`storage.manage`); list/get/
 summary, uplink, and downlink require their independent permissions.
 

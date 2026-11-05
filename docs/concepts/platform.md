@@ -23,7 +23,7 @@ which image to start and what resources it needs. A **run** is one execution of
 that workload. Runs are asynchronous: submitting one creates an observable Run
 ID, and execution happens afterward.
 
-Use `cc-cli` to build images, manage files, submit workloads, and observe runs.
+Use `omnicloud-cli` to build images, manage files, submit workloads, and observe runs.
 A running workload can also call selected OmniCloud APIs with credentials that
 the platform injects at runtime.
 

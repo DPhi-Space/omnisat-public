@@ -5,7 +5,7 @@ import RunWait from './_partials/cli-output/_run-wait.md';
 import RunLogs from './_partials/cli-output/_run-logs.md';
 
 This guide takes you from a new workstation to a completed workload. You will
-install `cc-cli`, sign in to OmniCloud, start a small program on the flatsat,
+install `omnicloud-cli`, sign in to OmniCloud, start a small program on the flatsat,
 and read its logs.
 
 The current flatsat is a ground-based environment for developing and testing
@@ -29,7 +29,7 @@ This documentation assumes that pilot onboarding is complete. You should have:
 - Python 3.12 or newer and Git on your workstation; and
 - the VPN/network connection supplied for the pilot.
 
-This documentation tracks `cc-cli` 0.1.0 and the current controlled-pilot API.
+This documentation tracks `omnicloud-cli` 0.1.0 and the current controlled-pilot API.
 Use the client from the same repository revision as the documentation. When
 reporting a problem, include the revision and tool versions printed by:
 
@@ -58,7 +58,7 @@ cd omnisat-public/
 Use the certificate trust instructions supplied for your service endpoint.
 For a deployment using the bundled platform certificate authority (CA), follow
 the instructions below. Your computer must trust the bundled root certificate before
-`cc-cli` can connect.
+`omnicloud-cli` can connect.
 
 The bundled certificate currently belongs to the `thor-devkit-stable`
 environment, including `ground-stable.dphi.space`. Other deployments may use a
@@ -78,7 +78,7 @@ For a local CLI session, you can select the verified CA without changing system
 trust. Run from this repository root after installing the client:
 
 ```bash
-SSL_CERT_FILE="$PWD/certs/omnicloud-platform-root-ca.crt" cc-cli YOUR_USERNAME YOUR_TENANT_ID
+SSL_CERT_FILE="$PWD/certs/omnicloud-platform-root-ca.crt" omnicloud-cli YOUR_USERNAME YOUR_TENANT_ID
 ```
 
 This keeps certificate and hostname verification enabled. It is also useful when
@@ -115,7 +115,7 @@ Installing a root CA changes certificate trust for the whole workstation. Use
 the approved pilot workstation or profile, verify the fingerprint first, and
 remove the root only when pilot support instructs you to do so.
 
-## Install `cc-cli`
+## Install `omnicloud-cli`
 
 Create an isolated Python environment so the pilot client does not alter your
 system Python packages:
@@ -125,7 +125,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -e .
-cc-cli --help
+omnicloud-cli --help
 ```
 
 If `python3 --version` reports an older version or creation of `.venv` fails,
@@ -133,7 +133,7 @@ install Python 3.12 or newer and your operating system's Python `venv` support,
 then repeat these commands.
 
 On macOS and Linux, run `source .venv/bin/activate` in each new terminal before
-using `cc-cli`. The package is installed from this repository and is not
+using `omnicloud-cli`. The package is installed from this repository and is not
 published to PyPI.
 
 ## Sign in
@@ -145,7 +145,7 @@ runs on the ground-based flatsat.
 
 ```mermaid
 flowchart LR
-    A["Your computer<br/>cc-cli"] <-->|"VPN / HTTPS"| B["Ground endpoint"]
+    A["Your computer<br/>omnicloud-cli"] <-->|"VPN / HTTPS"| B["Ground endpoint"]
     B <-->|"Communication link"| C["Onboard system<br/>Sign-in and workloads"]
 ```
 
@@ -157,7 +157,7 @@ you to.
 Start the CLI with your username and Tenant ID:
 
 ```bash
-cc-cli YOUR_USERNAME YOUR_TENANT_ID
+omnicloud-cli YOUR_USERNAME YOUR_TENANT_ID
 ```
 
 Enter your password at the masked prompt. The `dphi>` workspace opens before
@@ -165,7 +165,7 @@ sign-in completes. When you submit your first command, the CLI waits for a
 connection, signs you in onboard, and sends the command. You can keep entering
 commands while waiting; they stay in your CLI until they can be sent.
 The footer shows the mode, communication-link status, and queue state.
-See [connection and queue behavior](reference/cc-cli.md#connection-settings).
+See [connection and queue behavior](reference/omnicloud-cli.md#connection-settings).
 
 Type `help` at any time. The [storage help example](reference/cli-output.md#command-help)
 shows how command-specific help is displayed.
@@ -242,7 +242,7 @@ The file is a workload specification written in YAML:
 Continue with [Workloads](guides/workloads.md) to create your own run, or learn
 the [workload lifecycle](concepts/workload-lifecycle.md) first.
 
-## Use `cc-cli` in automation
+## Use `omnicloud-cli` in automation
 
 After learning the interactive client, you can run one command at a time from
 your normal shell. Supply the password through the environment instead of a
@@ -250,14 +250,14 @@ command argument, and use `--json` for machine-readable output:
 
 ```bash
 export KEYCLOAK_PASSWORD="$(python -c 'import getpass; print(getpass.getpass("Password: "))')"
-cc-cli YOUR_USERNAME YOUR_TENANT_ID --json run list
+omnicloud-cli YOUR_USERNAME YOUR_TENANT_ID --json run list
 unset KEYCLOAK_PASSWORD
 ```
 
 This prompts without placing the password itself in shell history. For regular
 automation, inject `KEYCLOAK_PASSWORD` with your approved secret-management
 tool. Never store it in source control. See the
-[`cc-cli` reference](reference/cc-cli.md) for exit codes and scripting details.
+[`omnicloud-cli` reference](reference/omnicloud-cli.md) for exit codes and scripting details.
 
 ## CA rotation
 

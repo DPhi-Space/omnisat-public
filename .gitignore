@@ -10,3 +10,4 @@ build/
 /capture.jpg
 /capture.json
 /telemetry-query.json
+/.archive/

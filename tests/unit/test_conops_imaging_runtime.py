@@ -69,3 +69,26 @@ def test_segment_rejects_an_image_with_no_masks(monkeypatch, tmp_path):
     assert calls == [("init", str(weights)), ("predict", str(image))]
     assert "no masks" in message
     assert not output.exists()
+
+
+def test_driver_saves_four_results_without_callback(monkeypatch, tmp_path, capsys):
+    example = _load_example_module()
+    monkeypatch.delenv('DOWNLINK_CALLBACK_URL', raising=False)
+    monkeypatch.setattr(example, 'RUN_DIRECTORY', tmp_path)
+    monkeypatch.setattr(example, 'requested_catalog', lambda: [])
+    monkeypatch.setattr(example, 'plan_capture', lambda *a, **k: {'name': 'Rome', 'lat': 1, 'lon': 2, 'capture_id': 'c'})
+    monkeypatch.setattr(example, 'follow_capture', lambda *a: {'assets': ['p']})
+    def save(name):
+        path = tmp_path / name
+        path.write_text('result')
+        return path
+    monkeypatch.setattr(example, 'fetch_product', lambda *a: (save('capture.png'), {'byte_size': 6}))
+    monkeypatch.setattr(example, 'segment', lambda *a: (save('segmented.png'), {}))
+    monkeypatch.setattr(example, 'characterise', lambda *a: save('pass.json'))
+    monkeypatch.setattr(example, 'analyse', lambda *a: 'description')
+    def unexpected_request(*a, **k):
+        raise AssertionError('Unexpected network request')
+    monkeypatch.setattr(example, 'http_json', unexpected_request)
+    example.run_driver()
+    assert len(list(tmp_path.iterdir())) == 4
+    assert 'phase=done' in capsys.readouterr().out

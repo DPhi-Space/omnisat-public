@@ -257,7 +257,7 @@ def render(name, fixture):
     elif custom == "exec":
         note += " Legacy direct terminal access only; unavailable through the customer service endpoint."
     prompt = (
-        f"$ cc-cli example-user tenant-a {command}"
+        f"$ omnicloud-cli example-user tenant-a {command}"
         if "--json" in shlex.split(command) or custom in {"wait", "exec", "error"}
         else f"dphi> {command}"
     )

@@ -24,7 +24,7 @@ def test_file_sizes_use_simple_binary_units(size: int, expected: str):
 
 def test_customer_cli_command_grammar_and_aliases():
     parser = command_line._command_parser()
-    assert parser.prog == "cc-cli"
+    assert parser.prog == "omnicloud-cli"
     assert parser.parse_args(["wl", "list"]).command == "list"
     assert parser.parse_args(["r", "create", "workload.yaml"]).command == "run"
     assert parser.parse_args(["b", "create", "build.yaml"]).command == "build"
@@ -578,7 +578,7 @@ async def test_interactive_billing_command_fetches_data(
     await command_line._prompt(object(), billing_client=Billing())
 
     assert expected in output.getvalue()
-    assert "usage: cc-cli" not in capsys.readouterr().out
+    assert "usage: omnicloud-cli" not in capsys.readouterr().out
 
 
 def _interactive_shell(monkeypatch, lines):
@@ -654,7 +654,7 @@ def test_one_shot_interrupt_exits_quietly(monkeypatch):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(command_line, "_run", interrupted)
-    monkeypatch.setattr("sys.argv", ["cc-cli", "user", "tenant", "run", "wait", "r"])
+    monkeypatch.setattr("sys.argv", ["omnicloud-cli", "user", "tenant", "run", "wait", "r"])
 
     with pytest.raises(SystemExit) as exit_info:
         command_line.main()
@@ -1657,7 +1657,7 @@ def test_main_delete_exit_codes(
         return "no"
 
     monkeypatch.setattr("builtins.input", read)
-    words = ["cc-cli", "alice", "tenant-a", "storage", "delete", "datasets"]
+    words = ["omnicloud-cli", "alice", "tenant-a", "storage", "delete", "datasets"]
     if failure == "http":
         words += ["--yes"]
 

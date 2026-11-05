@@ -1,74 +1,65 @@
 # Imaging example
 
-For the enclosing workload's CLI output, see [run acceptance](../../reference/cli-output.md#run-acceptance),
-[status](../../reference/cli-output.md#run-status),
-[program logs](../../reference/cli-output.md#program-logs),
-[file listings](../../reference/cli-output.md#stored-files), and
-[downlink results](../../reference/cli-output.md#downlink-result).
-These are workload/transfer formats, not camera API status examples.
+This standalone job automatically selects a target, submits a Capture Request,
+waits for delivery, and fetches the verified Product into tenant storage.
+It requires no callback server or GPU processing.
 
-This finite workload hosts an internal callback endpoint, requests an access
-window for Lausanne, submits a capture, waits for the callback, and stores:
+## Prepare
 
-- `/data/results/imaging/access-plan.json`
-- `/data/results/imaging/capture.json`
-- `/data/results/imaging/capture.jpg`
+The workload machine account needs `camera.capture.write`, `camera.request.read`,
+and `camera.product.read`. Grant `orbit.passes.read` for predicted pass ordering.
+The catalog includes additional land and island targets to improve the chance
+of finding an earlier pass; a shorter wait is not guaranteed. Targets are searched
+in batches of at most 100. Without orbit predictions, the job tries the built-in target catalog in order.
+Predictions do not guarantee admission or delivery.
 
-The default camera configuration returns a small synthetic JPEG. The result is
-useful for validating the workflow, not for proving that live imagery was
-acquired.
-
-## 1. Uplink the application
-
-From the repository root in an interactive `cc-cli` session:
+Uplink the updated script before submitting a new run:
 
 ```text
 dphi> storage uplink default docs/examples/imaging/capture.py examples/imaging/capture.py
+dphi> run create docs/examples/imaging/workload.yaml --idempotency-key imaging-v2
+dphi> run logs YOUR_RUN_ID --component-name imaging-capture
 ```
 
-## 2. Review the target
-
-Replace the example `TENANT_ID` value `tenant-a` with the Tenant ID you use to
-sign in. The camera runs outside your tenant namespace and needs that value to
-resolve the callback endpoint.
-
-The manifest uses Lausanne as an example target. Edit `TARGET_NAME`,
-`TARGET_LAT`, and `TARGET_LON` if you need another location. Access planning
-searches up to 24 hours of mission time.
-
-## 3. Submit and observe the workload
+Check the `[wait-estimate]` line for the selected target's predicted pass and
+approximate wait in **mission time**. Scheduling and product processing add time;
+the simulation clock may advance faster or slower than wall time. If planning
+is still running, request the logs again. Then wait for completion:
 
 ```text
-dphi> run create docs/examples/imaging/workload.yaml --idempotency-key imaging-001
-dphi> run get YOUR_RUN_ID
 dphi> run wait YOUR_RUN_ID --timeout 86400
-dphi> run logs YOUR_RUN_ID --component-name imaging-callback
 ```
 
-The job remains active while it waits for an access window and callback. If it
-is no longer useful, cancel it explicitly:
+Use a fresh idempotency key for each intentional run. Camera-service chooses
+an admissible pass within its two-hour mission-time horizon. The job polls every
+five seconds and has a 24-hour wall-clock deadline across attempts. It tries
+another target after geometric admission refusals or scheduler rejection.
+Other terminal failures stop the job with the service reason.
 
-```text
-dphi> run cancel YOUR_RUN_ID
-dphi> run wait YOUR_RUN_ID
-```
+## Optional settings
 
-Run only one copy of this example at a time. The callback component's internal
-endpoint name is shared across the tenant and will conflict with another active
-`imaging-callback` component.
+Set both `TARGET_LAT` and `TARGET_LON` to pin one target; `TARGET_NAME` names it.
+`ACCESS_HORIZON_SECONDS` defaults to 7200; `CAPTURE_TIMEOUT_SECONDS` defaults to
+86400. The job refreshes its workload token as needed. Cancellation attempts to
+withdraw the outstanding Capture Request.
 
-## 4. Retrieve the result
+## Retrieve results
 
-After the Run reaches `Succeeded`:
+After `Succeeded`, inspect the exact paths printed in the logs:
 
 ```text
 dphi> storage files default results/imaging
 dphi> storage downlink default results/imaging/access-plan.json ./access-plan.json
 dphi> storage downlink default results/imaging/capture.json ./capture.json
-dphi> storage downlink default results/imaging/capture.jpg ./capture.jpg
+dphi> storage downlink default results/imaging/capture.png ./capture.png
 ```
 
-Callback delivery is best effort and is not retried. A camera-service restart
-forgets the capture task, and a missing callback eventually fails this workload
-with a timeout. The current camera API and callback path are not tenant-isolated;
-do not run this example in a multi-tenant environment.
+The image extension follows the Product content type; use the listed filename.
+`access-plan.json` contains the latest orbit prediction response or fallback
+explanation. `capture.json` records the selected target, final Capture Request
+status, and Product metadata. Image size and SHA-256 must match before the image
+is saved atomically. A blank simulated frame can still be a valid Product;
+success does not prove live imagery was acquired.
+
+Use the example only in an operator-approved flatsat environment. Retrieve results
+promptly: the flatsat is a [volatile test environment](../../concepts/space-environment.md).

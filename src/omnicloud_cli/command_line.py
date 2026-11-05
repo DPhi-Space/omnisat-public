@@ -1093,7 +1093,7 @@ async def _wait_for_terminal(
 
 def _command_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="cc-cli",
+        prog="omnicloud-cli",
         description="Commands available in the authenticated OmniCloud shell.",
         epilog="Interactive shell commands: help [COMMAND], clear, quit, exit.",
     )
@@ -2526,7 +2526,7 @@ async def _prompt(
             if args.command == "exec":
                 console.print(
                     "run exec must be run directly from a terminal: "
-                    "cc-cli USERNAME TENANT run exec RUN-ID"
+                    "omnicloud-cli USERNAME TENANT run exec RUN-ID"
                 )
                 continue
             _confirm_storage_delete(args)
@@ -2747,11 +2747,11 @@ def _parser() -> argparse.ArgumentParser:
         description="OmniCloud customer command-line client",
         epilog=(
             "Examples:\n"
-            "  cc-cli USERNAME TENANT\n"
-            "  cc-cli USERNAME TENANT --json workload list\n"
-            "  cc-cli USERNAME TENANT billing plan\n"
-            "  cc-cli USERNAME TENANT run logs RUN-ID --limit 100\n"
-            "  cc-cli USERNAME TENANT run exec RUN-ID -- /bin/bash\n\n"
+            "  omnicloud-cli USERNAME TENANT\n"
+            "  omnicloud-cli USERNAME TENANT --json workload list\n"
+            "  omnicloud-cli USERNAME TENANT billing plan\n"
+            "  omnicloud-cli USERNAME TENANT run logs RUN-ID --limit 100\n"
+            "  omnicloud-cli USERNAME TENANT run exec RUN-ID -- /bin/bash\n\n"
             "Interactive: omit COMMAND to keep one authenticated session.\n"
             "Interactive shell commands: help [COMMAND], clear, quit, exit.\n"
             "The client uses the OmniCloud customer gateway by default."

@@ -1,6 +1,6 @@
 # HTTP API reference
 
-Use `cc-cli` for workstation operations. Use HTTP APIs from a workload when a
+Use `omnicloud-cli` for workstation operations. Use HTTP APIs from a workload when a
 capability has no CLI command or must participate directly in your application.
 See [Call OmniCloud APIs from a workload](../guides/workload-api.md) for the
 supported authentication pattern.
@@ -16,7 +16,7 @@ code and filtered to approved customer routes:
 - [Historical telemetry](pathname:///openapi/telemetry.json)
 
 Regenerate them from adjacent `omnisat-public` and `omnicloud-services`
-checkouts with `npm run api:generate`. Imaging and relay downlink are excluded
+checkouts with `npm run api:generate`. Imaging and stored results are excluded
 until their tenant isolation and customer contracts pass validation.
 
 ## Customer route map
@@ -44,17 +44,17 @@ until their tenant isolation and customer contracts pass validation.
 | Telemetry | `GET /telemetry/api/v1/telemetry/...` |
 
 AI uses the OpenAI-compatible routes `GET /vllm/v1/models` and
-`POST /vllm/v1/chat/completions`; use `cc-cli ai` until its public API contract
+`POST /vllm/v1/chat/completions`; use `omnicloud-cli ai` until its public API contract
 is validated.
 
-Imaging and relay-downlink routes are intentionally omitted until their tenant
+Imaging routes are intentionally omitted until their tenant
 isolation and customer contracts pass validation.
 
 ## Billing reads
 
 The CLI uses these Billing Manager reads under the public gateway. The published
 OpenAPI downloads above currently exclude billing; use the
-[CLI billing commands](cc-cli.md#billing-manager) for customer operations while
+[CLI billing commands](omnicloud-cli.md#billing-manager) for customer operations while
 its standalone public HTTP contract remains unvalidated.
 
 | Purpose | Method and public path |
@@ -78,7 +78,7 @@ and `cursor`; rating history also accepts `statementId`.
 `wss://api.dphi.space/customer-controller/api/v1/workloads/runs/{runId}/exec`.
 WebSocket endpoints are not included in the generated OpenAPI document. Access
 requires a separate terminal-access grant and an allowed token client, and is
-scoped to the token's Tenant. Use the [CLI terminal command](cc-cli.md#interactive-terminal)
+scoped to the token's Tenant. Use the [CLI terminal command](omnicloud-cli.md#interactive-terminal)
 for the supported client flow. Interactive exec is unavailable through the service.
 
 ## Storage lifecycle

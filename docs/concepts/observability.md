@@ -35,6 +35,4 @@ or contain duplicate samples, and it does not represent authoritative current
 spacecraft state. Use it for analysis, reports, and audits, never as the source
 for a live control decision.
 
-Likewise, request acceptance is not completion. A Run ID means a run was
-accepted, and a downlink session marked `completed` currently represents
-inferred service tracking rather than proof of physical delivery.
+Request acceptance is not completion. A Run ID means a run was accepted.

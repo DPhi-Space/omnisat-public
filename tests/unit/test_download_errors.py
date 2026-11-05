@@ -269,7 +269,7 @@ def test_one_shot_download_error_exits_cleanly(
     monkeypatch.setattr(
         "sys.argv",
         [
-            "cc-cli",
+            "omnicloud-cli",
             "test",
             "test",
             "s",

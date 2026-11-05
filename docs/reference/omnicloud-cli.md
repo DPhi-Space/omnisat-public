@@ -1,13 +1,13 @@
-# `cc-cli` reference
+# `omnicloud-cli` reference
 
-`cc-cli` is the command-line client for customer-facing OmniCloud operations.
+`omnicloud-cli` is the command-line client for customer-facing OmniCloud operations.
 Supply a username and Tenant ID through positional arguments, named options,
 or the JSON configuration file:
 
 ```text
-cc-cli USERNAME TENANT [--json] [--insecure] [COMMAND]
-cc-cli --username USERNAME --tenant TENANT [COMMAND]
-cc-cli --config CONFIG_FILE [COMMAND]
+omnicloud-cli USERNAME TENANT [--json] [--insecure] [COMMAND]
+omnicloud-cli --username USERNAME --tenant TENANT [COMMAND]
+omnicloud-cli --config CONFIG_FILE [COMMAND]
 ```
 
 Named credential options override positional values; positional values override
@@ -45,7 +45,7 @@ Run `help RESOURCE ACTION` in the interactive shell or this command without
 authenticating:
 
 ```bash
-cc-cli USERNAME TENANT RESOURCE ACTION --help
+omnicloud-cli USERNAME TENANT RESOURCE ACTION --help
 ```
 
 ## Accepting work
@@ -88,12 +88,12 @@ as `registry.dphi.space/tenant-a/demo/hello:v1`, for use in workload YAML.
 ## Storage volumes
 
 ```bash
-cc-cli USERNAME TENANT storage create results 1Gi
-cc-cli USERNAME TENANT storage get results
-cc-cli USERNAME TENANT storage list --limit 10
-cc-cli USERNAME TENANT storage list --limit 10 --cursor YOUR_NEXT_CURSOR
-cc-cli USERNAME TENANT storage summary
-cc-cli USERNAME TENANT storage delete results --yes
+omnicloud-cli USERNAME TENANT storage create results 1Gi
+omnicloud-cli USERNAME TENANT storage get results
+omnicloud-cli USERNAME TENANT storage list --limit 10
+omnicloud-cli USERNAME TENANT storage list --limit 10 --cursor YOUR_NEXT_CURSOR
+omnicloud-cli USERNAME TENANT storage summary
+omnicloud-cli USERNAME TENANT storage delete results --yes
 ```
 
 `create NAME SIZE` takes a storage quantity such as `1Gi`. Inspect
@@ -154,16 +154,16 @@ Billing reads use the signed-in Tenant from your token. The commands do not take
 a Tenant ID:
 
 ```bash
-cc-cli USERNAME TENANT billing control get
-cc-cli USERNAME TENANT billing plan
-cc-cli USERNAME TENANT billing usage
-cc-cli USERNAME TENANT bl usage --compute --phase active
-cc-cli USERNAME TENANT bl usage --storage --enrollment
-cc-cli USERNAME TENANT billing statement current
-cc-cli USERNAME TENANT billing statement list --limit 25
-cc-cli USERNAME TENANT billing statement get STATEMENT-ID
-cc-cli USERNAME TENANT billing statement history --statement-id STATEMENT-ID --limit 25
-cc-cli USERNAME TENANT billing statement history --statement-id STATEMENT-ID --cursor NEXT-CURSOR
+omnicloud-cli USERNAME TENANT billing control get
+omnicloud-cli USERNAME TENANT billing plan
+omnicloud-cli USERNAME TENANT billing usage
+omnicloud-cli USERNAME TENANT bl usage --compute --phase active
+omnicloud-cli USERNAME TENANT bl usage --storage --enrollment
+omnicloud-cli USERNAME TENANT billing statement current
+omnicloud-cli USERNAME TENANT billing statement list --limit 25
+omnicloud-cli USERNAME TENANT billing statement get STATEMENT-ID
+omnicloud-cli USERNAME TENANT billing statement history --statement-id STATEMENT-ID --limit 25
+omnicloud-cli USERNAME TENANT billing statement history --statement-id STATEMENT-ID --cursor NEXT-CURSOR
 ```
 
 `bl plan` shows the effective capacity limits, including administrator increases.
@@ -247,8 +247,8 @@ standard customer connection workflow. Support is tracked in
 The following syntax applies only to existing developer access that uses a separate developer connection:
 
 ```bash
-cc-cli USERNAME TENANT run exec RUN-ID
-cc-cli USERNAME TENANT run exec RUN-ID --component NAME -- /bin/bash
+omnicloud-cli USERNAME TENANT run exec RUN-ID
+omnicloud-cli USERNAME TENANT run exec RUN-ID --component NAME -- /bin/bash
 ```
 
 `--component` is required when the Run has more than one component. The command
@@ -257,7 +257,7 @@ access.
 
 Run it directly from a terminal: it is not available in the interactive shell,
 requires a terminal on stdin and stdout, and is not supported on Windows (use
-WSL). `cc-cli` exits with the remote command's exit status. If the session ends
+WSL). `omnicloud-cli` exits with the remote command's exit status. If the session ends
 for another reason, such as the maximum session duration, it prints the reason
 and a session ID for support, and exits `1`.
 
@@ -346,7 +346,7 @@ Interactive builtins also accept `h` (help), `c` (clear), and `q`
 ### Connection settings
 
 The service address is configured for you during onboarding. Run
-`cc-cli USERNAME TENANT --json workload list`. Use `--dev` only when the operator
+`omnicloud-cli USERNAME TENANT --json workload list`. Use `--dev` only when the operator
 permits it; it still connects through the service.
 
 Operator settings are stored in `$XDG_CONFIG_HOME/omnisat/config.json`

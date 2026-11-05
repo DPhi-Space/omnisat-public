@@ -3,7 +3,7 @@
 #
 # The job asks orbit-service when each catalog target next passes, then asks camera-service
 # for a capture of the soonest one, so it can start at any time. It then waits for the product, segments and
-# analyses it, and submits the results for downlink.
+# analyses it, and saves the results in tenant storage.
 spec:
   components:
     - name: conops-driver
@@ -13,11 +13,6 @@ spec:
       memory: "2"
       command: ["python", "/app/conops_imaging.py"]
       env:
-        # Public HTTPS address of the local results dashboard. Start dashboard.py and
-        # forward this URL to its /webhook path before submitting the job. The on-board
-        # computer delivers the capture, segmentation, description and pass record there.
-        - name: DOWNLINK_CALLBACK_URL
-          value: https://example.invalid/replace-with-public-downlink-webhook
         # The job adds its unique runtime name to this prefix for its files and requests.
         - name: IMAGE_NAME
           value: conops_capture

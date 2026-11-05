@@ -2,7 +2,7 @@ import Link from "@docusaurus/Link";
 import Layout from "@theme/Layout";
 
 const paths = [
-  ["Start from zero", "Install cc-cli, connect to the pilot, and complete your first workload.", "/docs/getting-started"],
+  ["Start from zero", "Install omnicloud-cli, connect to the pilot, and complete your first workload.", "/docs/getting-started"],
   ["Build and run", "Package your program, submit work, and understand every lifecycle phase.", "/docs/guides/workloads"],
   ["Understand the environment", "Learn how the ground-based flatsat models communication, imaging, and shared spacecraft resources.", "/docs/concepts/space-environment"],
   ["Explore capabilities", "See what is available, what is experimental, and which limits apply.", "/docs/concepts/capabilities"]

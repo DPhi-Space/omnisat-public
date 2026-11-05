@@ -12,10 +12,10 @@ Controller logs from the previous 15 minutes. It writes the unmodified API
 responses, query strings, and log time bounds to
 `/data/results/telemetry-query.json`.
 
-From the repository root, uplink the application before starting `cc-cli`:
+From the repository root, uplink the application before starting `omnicloud-cli`:
 
 ```bash
-cc-cli YOUR_USERNAME YOUR_TENANT_ID storage uplink default \
+omnicloud-cli YOUR_USERNAME YOUR_TENANT_ID storage uplink default \
   docs/examples/telemetry/query.py examples/telemetry/query.py
 ```
 

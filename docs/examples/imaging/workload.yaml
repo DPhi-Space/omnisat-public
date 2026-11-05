@@ -1,23 +1,11 @@
 spec:
   components:
-    - name: imaging-callback
+    - name: imaging-capture
       mode: job
       image: registry.dphi.space/base/pytorch:25.08-py3
       command: ["python", "/data/examples/imaging/capture.py"]
       env:
-        # Replace tenant-a with the Tenant ID used to submit this workload.
-        - name: TENANT_ID
-          value: tenant-a
-        - name: TARGET_NAME
-          value: lausanne
-        - name: TARGET_LAT
-          value: "46.5197"
-        - name: TARGET_LON
-          value: "6.6323"
         - name: ACCESS_HORIZON_SECONDS
-          value: "86400"
+          value: "7200"
         - name: CAPTURE_TIMEOUT_SECONDS
           value: "86400"
-      ports:
-        - name: http
-          port: 8080

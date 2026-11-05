@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-cc-cli = "omnicloud_cli.command_line:main"
+omnicloud-cli = "omnicloud_cli.command_line:main"
 
 [project.optional-dependencies]
 test = [

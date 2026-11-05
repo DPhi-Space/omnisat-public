@@ -1,6 +1,6 @@
-"""CONOPS imaging: plan a pass, image the target, segment it, analyse it, downlink it.
+"""CONOPS imaging: plan a pass, image the target, segment it, analyse it, save the results.
 
-One module, one Job. The driver runs eight phases, each announced with a `phase=` line:
+One module, one Job. The driver runs seven phases, each announced with a `phase=` line:
 
     0 plan         ask orbit-service when each of ~76 ground targets next passes, and ask
                    camera-service for them soonest first until one is admitted
@@ -10,8 +10,6 @@ One module, one Job. The driver runs eight phases, each announced with a `phase=
     4 segment      MobileSAM on the GPU, plus the structured facts about what it found
     5 characterise write the target, its coordinates, and the capture window
     6 analyse      a short description of the captured image from the platform's vLLM endpoint
-    7 downlink     downlink the capture, the segmentation, the description and the pass
-                   record to the results webhook, and wait for `completed`
 
 Phase 0 is what makes this runnable at any time. camera-service owns the orbital maths: it
 searches for the next pass itself and refuses a target it cannot image in time, so this
@@ -48,7 +46,6 @@ from urllib.request import Request, urlopen
 GATEWAY = "https://api.dphi.space"
 
 CAMERA_API = os.getenv("CAMERA_API_URL", f"{GATEWAY}/camera/api/v1")
-DOWNLINK_API = os.getenv("DOWNLINK_API_URL", f"{GATEWAY}/downlink/api/v1")
 
 # orbit-service predicts passes over ground points from the mission clock; a Tenant needs
 # `orbit.passes.read`. Phase 0 asks it only which target to ASK camera-service for first --
@@ -68,9 +65,6 @@ RUN_DIRECTORY = Path(os.getenv("CONOPS_RUN_DIRECTORY", "/data/conops-imaging-run
 SAM_WEIGHTS = Path(os.getenv("SAM_WEIGHTS", "/app/mobile_sam.pt"))
 POLL_SECONDS = float(os.getenv("POLL_SECONDS", "5"))
 REQUEST_TIMEOUT_SECONDS = 30
-# The downlink accept path makes two synchronous inter-service calls before it can answer
-# 202, and the request body carries the whole base64 image. 30s is not enough for it.
-DOWNLINK_TIMEOUT_SECONDS = 120
 VLLM_TIMEOUT_SECONDS = float(os.getenv("VLLM_TIMEOUT_SECONDS", "120"))
 
 # How far ahead, in mission seconds, a capture may be scheduled. camera-service never
@@ -96,11 +90,7 @@ COMMIT_DEADLINE_SECONDS = 300.0
 # the readout and product processing after it.
 WAIT_SLACK = float(os.getenv("WAIT_SLACK", "2.0"))
 WAIT_MARGIN_SECONDS = float(os.getenv("WAIT_MARGIN_SECONDS", "900"))
-# Downlink completion is paced by IDRS relay windows, not by the plan, so it gets its own
-# budget rather than one derived from the capture window.
-DOWNLINK_DEADLINE_SECONDS = float(os.getenv("DOWNLINK_DEADLINE_SECONDS", "3600"))
 
-DOWNLINK_COMPLETED = "completed"
 RANKED_TARGETS_LOGGED = 8
 
 # A capture's status only moves forward through these; the rest are terminal failures.
@@ -538,45 +528,6 @@ def cancel_capture(
         )
 
 
-def wait_for_downlink_completion(
-    http: Any,
-    downlink_api: str,
-    accepted: Any,
-    **options: Any,
-) -> Any:
-    """Phase 7: block until the accepted downlink session reports `completed`.
-
-    `POST /downlink_message` answers 202 with the `downlink_id` of one session, and only
-    `GET /session/{downlink_id}/status` reports that session's status. The service-wide
-    `GET /status` returns sessions, AOCS pointing, and IDRS state -- it has no top-level
-    `status` field at all, so waiting for one there never terminates.
-    """
-    deadline_seconds = options.get("deadline_seconds", DOWNLINK_DEADLINE_SECONDS)
-    poll_seconds = options.get("poll_seconds", POLL_SECONDS)
-    sleep = options.get("sleep", time.sleep)
-    monotonic = options.get("monotonic", time.monotonic)
-    log = options.get("log", print)
-    session_url = f"{downlink_api}/session/{accepted['downlink_id']}/status"
-    started = monotonic()
-    status: Any = "unavailable"
-    while True:
-        try:
-            session = http("GET", session_url)
-            status = session.get("status")
-            if status == DOWNLINK_COMPLETED:
-                return session
-        except OSError as error:
-            log(f"[downlink] session status unavailable: {error}", flush=True)
-        waited = monotonic() - started
-        if waited >= deadline_seconds:
-            raise ConopsAborted(
-                f"downlink session {accepted['downlink_id']} was still {status!r} after "
-                f"{clock(waited)} (budget {clock(deadline_seconds)}); IDRS relay windows "
-                f"pace this, so raise DOWNLINK_DEADLINE_SECONDS if the pass is simply long"
-            )
-        sleep(poll_seconds)
-
-
 def error_detail(error: Any) -> Any:
     """The `detail` an HTTPError carries, or its reason when there is no JSON body."""
     try:
@@ -777,8 +728,8 @@ def analyse(
     """Phase 6: ask for a short description of the captured image.
 
     The request carries the image and the target location's name. A model that is
-    unreachable, unauthorised or slow must not cost the Run its downlink: the failure is
-    logged and a placeholder goes to phase 7 instead.
+    unreachable, unauthorised or slow must not discard the captured results: the failure is
+    logged and a placeholder report is saved instead.
     """
     mime = mimetypes.guess_type(image_path.name)[0] or "application/octet-stream"
     encoded = base64.b64encode(image_path.read_bytes()).decode("ascii")
@@ -824,78 +775,8 @@ def analyse(
     return report
 
 
-def downlink(
-    http: Any,
-    downlink_api: str,
-    *args: Any,
-    **options: Any,
-) -> Any:
-    """Hand one artefact to downlink-service and return its accepted session.
-
-    Returns None when the Tenant may not downlink (403): phase 7 is optional, and the
-    artefacts are already in tenant storage.
-    """
-    name, content, webhook_url = args
-    log = options.get("log", print)
-    try:
-        accepted = http(
-            "POST",
-            f"{downlink_api}/downlink_message",
-            {
-                "name": name,
-                "content": base64.b64encode(content).decode("ascii"),
-                # Required by the API. The off-cluster OBC cannot resolve anything inside
-                # the cluster, so the workload supplies a public or platform-provided sink.
-                "webhook_url": webhook_url,
-            },
-            DOWNLINK_TIMEOUT_SECONDS,
-        )
-    except HTTPError as error:
-        refusal = (
-            f"downlink-service refused {name} ({error.code}): {error_detail(error)}; "
-            f"the artefacts are still in {RUN_DIRECTORY}"
-        )
-        if error.code == 403:
-            log(f"[downlink] {refusal}; skipping the downlink", flush=True)
-            return None
-        raise ConopsAborted(refusal) from None
-    log(f"[downlink] accepted {name}: {accepted}", flush=True)
-    return accepted
-
-
 def phase(number: int, name: str, detail: str = "") -> None:
-    print(f"phase={name} ({number}/7) {detail}".rstrip(), flush=True)
-
-
-def _downlink_artifacts(
-    image_name: str,
-    paths: tuple[Path, Path, Path, Path],
-    callback_url: str,
-) -> bool:
-    """Send the four results to the webhook the local dashboard is listening on.
-
-    Each artefact is one relay message. The on-board computer posts it to `callback_url`
-    as JSON `{"name", "content"}`, with `content` the base64 file bytes. The dashboard
-    assembles the capture, segmentation, description and pass record from those posts.
-    """
-    image_path, segmented_path, report_path, pass_path = paths
-    artefacts = [
-        (f"{image_name}-capture", image_path.read_bytes()),
-        (f"{image_name}-segmented", segmented_path.read_bytes()),
-        (f"{image_name}-report", report_path.read_bytes()),
-        (f"{image_name}-pass", pass_path.read_bytes()),
-    ]
-    phase(7, "downlink", ", ".join(name for name, _ in artefacts))
-    sessions = []
-    for name, content in artefacts:
-        accepted = downlink(http_json, DOWNLINK_API, name, content, callback_url)
-        if accepted is None:
-            return False
-        sessions.append(accepted)
-    for accepted in sessions:
-        session = wait_for_downlink_completion(http_json, DOWNLINK_API, accepted)
-        print(f"[downlink] completed: {session}", flush=True)
-    return True
+    print(f"phase={name} ({number}/6) {detail}".rstrip(), flush=True)
 
 
 def capture_name() -> str:
@@ -907,7 +788,6 @@ def capture_name() -> str:
 
 def run_driver() -> None:
     image_name = capture_name()
-    downlink_callback_url = os.environ["DOWNLINK_CALLBACK_URL"]
 
     RUN_DIRECTORY.mkdir(parents=True, exist_ok=True)
 
@@ -959,16 +839,7 @@ def run_driver() -> None:
     report_path.write_text(report + "\n")
     print(f"[analyse] {report}", flush=True)
 
-    downlinked = _downlink_artifacts(
-        image_name,
-        (image_path, segmented_path, report_path, pass_path),
-        downlink_callback_url,
-    )
-    outcome = "downlinked" if downlinked else f"left in {RUN_DIRECTORY}"
-    print(
-        f"phase=done {plan['name']} imaged, segmented, characterised, analysed and {outcome}",
-        flush=True,
-    )
+    print(f"phase=done {plan['name']} results saved in {RUN_DIRECTORY}", flush=True)
 
 
 def main(argv: list[str]) -> None:
