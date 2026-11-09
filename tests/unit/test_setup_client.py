@@ -258,6 +258,7 @@ def test_browser_enrollment_verifies_callback_then_connects():
         patch.object(S, "run") as run,
         patch.object(S, "ask", return_value=True),
         patch.object(S.time, "sleep"),
+        patch.object(S, "is_wsl", return_value=False),
     ):
         S.enroll()
     assert [c.args[0] for c in run.call_args_list] == [
@@ -270,10 +271,12 @@ def test_callback_timeout_does_not_connect():
     with (
         patch.object(S, "warp_json", return_value=None),
         patch.object(S, "run") as run,
-        patch.object(S, "ask", side_effect=[True, False]),
+        patch.object(S, "ask", return_value=True),
+        patch.object(S, "is_wsl", return_value=False),
+        patch("builtins.input", return_value="c"),
         patch.object(S.time, "monotonic", side_effect=[0, 121]),
     ):
-        with pytest.raises(S.SetupError, match="Enrollment incomplete"):
+        with pytest.raises(S.SetupError, match="Enrollment cancelled"):
             S.enroll()
     assert len(run.call_args_list) == 1
 
@@ -359,6 +362,7 @@ def test_repeat_login_quotes_inputs_and_does_not_store_password(capsys):
         patch.object(S, "ask", return_value=True),
         patch.object(S, "install_warp"),
         patch.object(S, "enroll"),
+        patch.object(S, "install_ca"),
         patch.object(S, "install_cli", return_value=Path("/tmp/a space/omnicloud-cli")),
         patch.object(S, "check_ground"),
         patch.object(
@@ -688,3 +692,144 @@ def test_arch_package_query_distinguishes_missing_from_error():
     with patch.object(S, "run", return_value=SimpleNamespace(returncode=2, stdout="")):
         with pytest.raises(S.SetupError, match="pacman database"):
             S.arch_warp_packages()
+
+
+@pytest.mark.parametrize(
+    "release,arch",
+    [
+        ({"ID": "ubuntu"}, False),
+        ({"ID": "debian"}, False),
+        ({"ID": "arch"}, True),
+        ({"ID": "omarchy", "ID_LIKE": "arch"}, True),
+    ],
+)
+def test_system_ca_install(tmp_path, release, arch):
+    target = tmp_path / "anchor.crt"
+    ca = S.ROOT / "certs/omnicloud-platform-root-ca.crt"
+    with (
+        patch.object(S, "CA_ARCH", target),
+        patch.object(S, "CA_DEBIAN", target),
+        patch.object(S, "ask", return_value=True),
+        patch.object(S, "run") as run,
+    ):
+        S.install_ca(ca, "Linux", release)
+    assert run.call_args_list[0].args[0] == [
+        "sudo",
+        "install",
+        "-Dm0644",
+        str(ca),
+        str(target),
+    ]
+    assert run.call_args_list[1].args[0] == [
+        "sudo",
+        "update-ca-trust" if arch else "update-ca-certificates",
+    ]
+
+
+@pytest.mark.parametrize(
+    "existing", ["identical", "different", "symlink", "decline", "refresh_failure"]
+)
+def test_system_ca_existing_and_failures(tmp_path, existing):
+    ca = S.ROOT / "certs/omnicloud-platform-root-ca.crt"
+    target = tmp_path / "anchor.crt"
+    if existing in ("identical", "refresh_failure"):
+        target.write_bytes(ca.read_bytes())
+    elif existing == "different":
+        target.write_text("other CA")
+    elif existing == "symlink":
+        target.symlink_to(ca)
+    with (
+        patch.object(S, "CA_DEBIAN", target),
+        patch.object(S, "ask", return_value=False) as ask,
+        patch.object(S, "run") as run,
+    ):
+        if existing == "refresh_failure":
+            run.side_effect = S.SetupError("refresh failed")
+        if existing == "identical":
+            S.install_ca(ca, "Linux", {"ID": "ubuntu"})
+            ask.assert_not_called()
+            run.assert_called_once_with(["sudo", "update-ca-certificates"])
+        else:
+            with pytest.raises(S.SetupError):
+                S.install_ca(ca, "Linux", {"ID": "ubuntu"})
+            if existing != "refresh_failure":
+                run.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "url,valid",
+    [
+        (
+            "com.cloudflare.warp://dphispace.cloudflareaccess.com/auth?token=secret",
+            True,
+        ),
+        ("com.cloudflare.warp://other.cloudflareaccess.com/auth?token=secret", False),
+        ("https://dphispace.cloudflareaccess.com/auth?token=secret", False),
+        ("com.cloudflare.warp://dphispace.cloudflareaccess.com/auth?token=", False),
+        (
+            "com.cloudflare.warp://dphispace.cloudflareaccess.com/wrong?token=secret",
+            False,
+        ),
+        ("broken secret", False),
+    ],
+)
+def test_callback_validation_and_secrecy(url, valid, capsys):
+    with (
+        patch.object(S.getpass, "getpass", return_value=url),
+        patch.object(S, "run", return_value=SimpleNamespace(returncode=0)) as run,
+    ):
+        assert S.submit_callback() is valid
+    assert run.call_count == int(valid)
+    assert "secret" not in str(capsys.readouterr())
+    if valid:
+        assert run.call_args.kwargs["capture"] is True
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_wsl_callback_and_retry(retry, capsys):
+    team = {"organization": S.TEAM}
+    replies = (
+        [None, None, None, None, team, {"status": "Connected"}]
+        if retry
+        else [None, None, team, {"status": "Connected"}]
+    )
+    commands = []
+
+    def run(argv, **kwargs):
+        commands.append(argv)
+        return SimpleNamespace(
+            returncode=1
+            if argv[3:4] == ["token"] and retry and len(commands) == 2
+            else 0,
+            stdout="secret",
+            stderr="secret",
+        )
+
+    with (
+        patch.object(S, "warp_json", side_effect=replies),
+        patch.object(S, "is_wsl", return_value=True),
+        patch.object(S, "ask", return_value=True),
+        patch("builtins.input", side_effect=["p", "r", "p"] if retry else ["p"]),
+        patch.object(
+            S.getpass,
+            "getpass",
+            return_value="com.cloudflare.warp://dphispace.cloudflareaccess.com/auth?token=secret",
+        ),
+        patch.object(S, "run", side_effect=run),
+    ):
+        S.enroll()
+    assert commands[-1] == ["warp-cli", "--accept-tos", "connect"]
+    assert "secret" not in str(capsys.readouterr())
+
+
+def test_wsl_cancel_does_not_connect():
+    with (
+        patch.object(S, "warp_json", return_value=None),
+        patch.object(S, "is_wsl", return_value=True),
+        patch.object(S, "ask", return_value=True),
+        patch("builtins.input", return_value="c"),
+        patch.object(S, "run") as run,
+    ):
+        with pytest.raises(S.SetupError, match="cancelled"):
+            S.enroll()
+    assert len(run.call_args_list) == 1

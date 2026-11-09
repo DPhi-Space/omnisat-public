@@ -1,5 +1,6 @@
 """Interactive client onboarding. Imported by fixture tests without side effects."""
 
+import getpass
 import hashlib
 import json
 import os
@@ -14,7 +15,9 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import warnings
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 TEAM = "dphispace"
@@ -213,46 +216,108 @@ def registration_team(value):
     )
 
 
+def is_wsl():
+    return any(marker in platform.release().lower() for marker in ("microsoft", "wsl"))
+
+
+def submit_callback():
+    print(
+        "On the browser success page, view page source and copy the full "
+        "com.cloudflare.warp:// callback URL. Do not paste your password."
+    )
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            callback = getpass.getpass("Callback URL (hidden): ").strip()
+    except getpass.GetPassWarning as error:
+        raise SetupError(
+            "Cannot hide callback input. Run setup in an interactive terminal."
+        ) from error
+    try:
+        parsed = urlsplit(callback)
+        valid = (
+            parsed.scheme == "com.cloudflare.warp"
+            and parsed.netloc == f"{TEAM}.cloudflareaccess.com"
+            and parsed.path == "/auth"
+            and bool(parse_qs(parsed.query).get("token", [""])[0])
+            and not parsed.fragment
+            and not any(ord(c) < 32 for c in callback)
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        print(
+            "Invalid callback URL. Copy the full URL for dphispace from the success page."
+        )
+        return False
+    try:
+        result = run(
+            ["warp-cli", "--accept-tos", "registration", "token", callback],
+            capture=True,
+            check=False,
+        )
+    except SetupError:
+        print("Callback submission timed out. Check registration or try again.")
+        return False
+    finally:
+        callback = ""
+    if result.returncode:
+        print(
+            "Callback rejected or expired. Start fresh enrollment to obtain a new URL."
+        )
+        return False
+    return True
+
+
 def enroll():
     registration = warp_json("registration", "show")
-    if registration is not None:
-        if registration_team(registration) != TEAM:
-            raise SetupError(
-                "Cloudflare is registered to another organization. Keep that registration and contact your administrator."
+    started = False
+    while registration is None:
+        if not started:
+            print(f"Enroll in {TEAM} using your approved email in the browser.")
+            if not ask("Start browser enrollment and review Cloudflare's terms?"):
+                raise SetupError("Enrollment declined.")
+            run(
+                ["warp-cli", "--accept-tos", "registration", "new", TEAM],
+                capture=True,
+                timeout=120,
             )
-    else:
-        print(
-            f"Your browser will open to enroll in {TEAM}. Use your approved email and complete 'Open Link'."
-        )
-        print(
-            "Cloudflare handles your login; do not paste passwords or authentication tokens into this script."
-        )
-        if not ask(
-            "Start browser enrollment? This also lets Cloudflare display its terms for you to review."
-        ):
-            raise SetupError("Enrollment declined.")
-        run(["warp-cli", "--accept-tos", "registration", "new", TEAM], timeout=120)
-        while True:
-            end = time.monotonic() + 120
-            while time.monotonic() < end:
+            started = True
+            registration = warp_json("registration", "show")
+            if registration is not None:
+                break
+            prompt_now = is_wsl()
+        else:
+            prompt_now = True
+        if prompt_now:
+            choice = (
+                input(
+                    "Registration missing: [p]aste callback, [w]ait, "
+                    "[r]estart enrollment, or [c]ancel: "
+                )
+                .strip()
+                .lower()
+            )
+            if choice == "p":
+                submit_callback()
                 registration = warp_json("registration", "show")
-                if registration is not None:
-                    if registration_team(registration) != TEAM:
-                        raise SetupError(
-                            "Enrollment returned another organization; contact support."
-                        )
-                    break
-                time.sleep(2)
-            else:
-                print(
-                    "Enrollment is not verified. Finish the browser callback; if denied, ask DPhi to approve your email."
-                )
-                if ask("Wait another two minutes?"):
-                    continue
-                raise SetupError(
-                    "Enrollment incomplete. Rerun setup after completing browser login."
-                )
-            break
+                continue
+            if choice == "r":
+                started = False
+                continue
+            if choice != "w":
+                raise SetupError("Enrollment cancelled; rerun setup to resume.")
+        end = time.monotonic() + 120
+        while time.monotonic() < end:
+            registration = warp_json("registration", "show")
+            if registration is not None:
+                break
+            time.sleep(2)
+    if registration_team(registration) != TEAM:
+        raise SetupError(
+            "Cloudflare is registered to another organization. Keep that registration "
+            "and contact your administrator."
+        )
     run(["warp-cli", "--accept-tos", "connect"], capture=True)
     end = time.monotonic() + 60
     while time.monotonic() < end:
@@ -275,6 +340,37 @@ def verify_ca(path):
         raise SetupError(
             "Platform CA fingerprint mismatch. Contact DPhi before continuing."
         )
+
+
+CA_DEBIAN = Path("/usr/local/share/ca-certificates/omnicloud-platform-root-ca.crt")
+CA_ARCH = Path(
+    "/etc/ca-certificates/trust-source/anchors/omnicloud-platform-root-ca.crt"
+)
+
+
+def install_ca(ca, name, release):
+    verify_ca(ca)
+    if name != "Linux":
+        return
+    target = CA_ARCH if is_arch(release) else CA_DEBIAN
+    refresh = "update-ca-trust" if is_arch(release) else "update-ca-certificates"
+    if target.is_symlink() or (
+        target.exists()
+        and (not target.is_file() or target.read_bytes() != ca.read_bytes())
+    ):
+        raise SetupError(
+            f"Existing {target} differs or is a symlink; review it manually."
+        )
+    if not target.exists():
+        if not ask(
+            f"Trust the verified OmniCloud CA system-wide by installing {target} using sudo? "
+            "In WSL this changes Ubuntu trust only, not Windows"
+        ):
+            raise SetupError("Certificate installation declined.")
+        run(["sudo", "install", "-Dm0644", str(ca), str(target)])
+    # Refresh even on reruns, including recovery from an interrupted refresh.
+    run(["sudo", refresh])
+    print("OmniCloud CA installed in Linux system trust. Uninstall retains this CA.")
 
 
 def install_cli(root):
@@ -517,6 +613,7 @@ def main(argv=None):
     print(
         "DPhi must approve your enrollment email and supply your OmniCloud username and Tenant ID."
     )
+    install_ca(ca, name, release)
     install_warp(name, release)
     print("Review Cloudflare's terms: https://www.cloudflare.com/application/terms/")
     if not ask("Do you agree to Cloudflare's terms to configure the client?"):

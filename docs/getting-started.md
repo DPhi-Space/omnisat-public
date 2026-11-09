@@ -92,7 +92,9 @@ communication-window simulation is required.
 Setup prints a repeat-login command containing your username and tenant, with the
 correct endpoint, DEV mode and certificate path. It does not save your password
 or enrollment tokens. Certificate trust is scoped to the launched CLI through
-`SSL_CERT_FILE`; setup does not install a system-wide trusted root.
+`SSL_CERT_FILE`. On Linux, setup also offers to install the verified CA into the
+system trust store using sudo. In WSL this updates Ubuntu trust, not Windows.
+macOS retains CLI-scoped trust unless you install the CA manually.
 
 On Ubuntu/Debian, setup offers apt installation of missing Python and venv support
 and uses [Cloudflare's signed package repository](https://pkg.cloudflareclient.com/).
@@ -110,6 +112,16 @@ registration belongs to another organization, setup stops without replacing it.
 Other VPNs are not disabled automatically; if ground cannot be reached or transfers
 stall while another VPN is active, contact pilot support about the network path.
 Browser authentication and OS approval cannot be completed unattended.
+
+On Ubuntu WSL, the browser may return its authentication callback to Windows
+instead of the Linux WARP client. Setup offers a terminal menu immediately on
+WSL, or after waiting on other systems: paste a callback, wait, restart enrollment,
+or cancel. To paste a callback, finish browser authentication, view the success
+page source, and copy the entire `com.cloudflare.warp://dphispace.cloudflareaccess.com/auth?token=...`
+URL into the hidden prompt. Setup passes it to the Linux client and verifies the
+organization and connection. The callback is a credential: do not share it.
+If rejected or expired, select restart enrollment and obtain a fresh callback.
+A browser success message alone does not confirm registration.
 
 On **Arch Linux (including Omarchy)**, setup reuses an installed WARP client or installs the
 community-maintained AUR package `cloudflare-warp-bin` using an existing `paru` or
@@ -150,8 +162,9 @@ Homebrew's cask uninstall with `--zap` when managed by Homebrew, otherwise
 Cloudflare's bundled vendor uninstaller. OS administrator approval may be required.
 
 The repository, bundled certificate, your local files, system Python, Homebrew
-and shared dependencies are kept. Setup never installed the platform CA into the
-system trust store; certificates you installed manually must be managed separately.
+and shared dependencies are kept. The Linux system-trust CA is retained during uninstall. Remove it separately only
+when pilot support instructs you to do so; manually installed certificates also
+require separate management.
 Remote Cloudflare device/user records, OmniCloud accounts and stored tenant data
 are not deleted. An administrator can remove stale Cloudflare device records later.
 
@@ -190,7 +203,9 @@ For a local CLI session, you can select the verified CA without changing system
 trust. Run from this repository root after installing the client:
 
 ```bash
-SSL_CERT_FILE="$PWD/certs/omnicloud-platform-root-ca.crt" omnicloud-cli YOUR_USERNAME YOUR_TENANT_ID
+SSL_CERT_FILE="$PWD/certs/omnicloud-platform-root-ca.crt" \
+  omnicloud-cli YOUR_USERNAME YOUR_TENANT_ID \
+  --endpoint https://ground-stable.dphi.space --dev
 ```
 
 This keeps certificate and hostname verification enabled. It is also useful when
@@ -376,3 +391,14 @@ tool. Never store it in source control. See the
 When OmniCloud announces a CA rotation, verify and install the replacement root
 before the announced cutover. Keep the current root installed until OmniCloud
 confirms it can be removed.
+
+
+### Manual Ubuntu WSL setup acceptance check
+
+On a pilot-approved WSL test machine, run guided setup and approve the Linux CA
+installation. Complete browser authentication, choose callback entry and paste
+the callback into the hidden prompt. Confirm that setup verifies `dphispace`,
+reports WARP connected, verifies HTTPS readiness and launches the CLI. Close the
+CLI and test the printed repeat-login command in a fresh terminal. Rerun setup to
+check that the identical CA and existing registration are reused. Test cancel
+and expired-callback recovery without uninstalling the client.
