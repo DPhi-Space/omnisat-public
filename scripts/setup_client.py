@@ -1,0 +1,549 @@
+"""Interactive client onboarding. Imported by fixture tests without side effects."""
+
+import hashlib
+import json
+import os
+import platform
+import re
+import shlex
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TEAM = "dphispace"
+ENDPOINT = "https://ground-stable.dphi.space"
+CA_SHA256 = "ad06e69e53d16a3b3ceab277af69cb48844cd5cb5ba9740a21cc07f8e255a4ff"
+PYTHON_GUIDE = "https://www.python.org/downloads/macos/"
+WARP_GUIDE = "https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/"
+
+
+class SetupError(Exception):
+    pass
+
+
+def ask(message):
+    return input(message + " [y/N] ").strip().lower() == "y"
+
+
+def run(argv, *, capture=False, check=True, timeout=60):
+    try:
+        result = subprocess.run(
+            argv, capture_output=capture, text=True, timeout=timeout
+        )
+    except subprocess.TimeoutExpired as error:
+        raise SetupError(
+            f"{Path(argv[0]).name} timed out; rerun setup to retry."
+        ) from error
+    if check and result.returncode:
+        # Registration output may contain identity or authentication details.
+        raise SetupError(f"{Path(argv[0]).name} failed (exit {result.returncode}).")
+    return result
+
+
+def is_arch(release):
+    return release.get("ID") == "arch" or "arch" in release.get("ID_LIKE", "").split()
+
+
+def system():
+    name, arch = platform.system(), platform.machine()
+    if arch not in ("x86_64", "aarch64", "arm64"):
+        raise SetupError(
+            "Unsupported architecture. Follow the manual installation guide."
+        )
+    if name == "Darwin":
+        return name, {}
+    if name == "Linux":
+        release = platform.freedesktop_os_release()
+        if release.get("ID") in ("ubuntu", "debian") or is_arch(release):
+            return name, release
+    raise SetupError(
+        "Automatic setup supports macOS, Ubuntu, Debian and Arch Linux (including Omarchy)."
+    )
+
+
+def install_warp(name, release):
+    if shutil.which("warp-cli"):
+        print("Using the existing Cloudflare client; no upgrade requested.")
+        return
+    if name == "Linux" and is_arch(release):
+        helper = shutil.which("paru") or shutil.which("yay")
+        if not helper:
+            raise SetupError(
+                "Install an AUR helper (paru or yay), review cloudflare-warp-bin, then rerun setup. No helper was installed automatically."
+            )
+        if not ask(
+            "Install community-maintained AUR package cloudflare-warp-bin? Review the build files when the helper prompts."
+        ):
+            raise SetupError("Installation declined.")
+        run([helper, "-S", "--needed", "cloudflare-warp-bin"], timeout=None)
+        run(["sudo", "systemctl", "start", "warp-svc"])
+    elif name == "Darwin":
+        if not shutil.which("brew"):
+            print(
+                "Install the stable Cloudflare One Client from the official guide, then rerun setup:"
+            )
+            print(WARP_GUIDE)
+            run(["open", WARP_GUIDE], check=False)
+            raise SetupError(
+                "Cloudflare client installation is required; Homebrew will not be installed automatically."
+            )
+        if not ask(
+            "Install Cloudflare One Client using brew install --cask cloudflare-warp?"
+        ):
+            raise SetupError("Installation declined.")
+        run(["brew", "install", "--cask", "cloudflare-warp"], timeout=None)
+        run(["open", "-a", "Cloudflare WARP"], check=False)
+    else:
+        codename = release.get("VERSION_CODENAME", "")
+        if not re.fullmatch(r"[a-z]+", codename):
+            raise SetupError(
+                "Cannot determine the distribution codename; use manual installation."
+            )
+        if not ask(
+            "Install Cloudflare's signed apt repository and cloudflare-warp (requires sudo)?"
+        ):
+            raise SetupError("Installation declined.")
+        run(["sudo", "apt-get", "update"], timeout=None)
+        run(
+            ["sudo", "apt-get", "install", "ca-certificates", "curl", "gnupg"],
+            timeout=None,
+        )
+        with tempfile.TemporaryDirectory(prefix="omnicloud-setup-") as tmp:
+            directory = Path(tmp)
+            key, keyring, source = (
+                directory / n for n in ("key.asc", "key.gpg", "cloudflare-client.list")
+            )
+            # HTTPS verification remains enabled; never execute downloaded code.
+            run(
+                [
+                    "curl",
+                    "--fail",
+                    "--show-error",
+                    "--silent",
+                    "--proto",
+                    "=https",
+                    "--tlsv1.2",
+                    "--max-time",
+                    "60",
+                    "--output",
+                    str(key),
+                    "https://pkg.cloudflareclient.com/pubkey.gpg",
+                ],
+                capture=True,
+                timeout=65,
+            )
+            run(
+                ["gpg", "--batch", "--dearmor", "--output", str(keyring), str(key)],
+                capture=True,
+            )
+            source.write_text(
+                f"deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ {codename} main\n"
+            )
+            for src, dest in (
+                (keyring, "/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg"),
+                (source, "/etc/apt/sources.list.d/cloudflare-client.list"),
+            ):
+                path = Path(dest)
+                if path.exists() and path.read_bytes() != src.read_bytes():
+                    raise SetupError(
+                        f"Existing {dest} differs. Ask your administrator to review it; setup will not overwrite it."
+                    )
+                run(["sudo", "install", "-m", "0644", str(src), dest])
+        run(["sudo", "apt-get", "update"], timeout=None)
+        run(["sudo", "apt-get", "install", "cloudflare-warp"], timeout=None)
+        run(["sudo", "systemctl", "start", "warp-svc"])
+    if not shutil.which("warp-cli"):
+        raise SetupError(
+            "warp-cli is not on PATH yet. Open a new terminal and rerun setup."
+        )
+
+
+def warp_json(*args):
+    result = run(
+        ["warp-cli", "--accept-tos", "--json", *args],
+        capture=True,
+        check=False,
+        timeout=10,
+    )
+    if result.returncode:
+        error_text = (result.stdout + result.stderr).lower()
+        missing = (
+            "missing registration",
+            "registration missing",
+            "not registered",
+            "registration not found",
+            "no registration",
+        )
+        if args == ("registration", "show") and any(
+            text in error_text for text in missing
+        ):
+            return None
+        raise SetupError(
+            "Cannot communicate with the Cloudflare client. Start the client/service and rerun setup; no enrollment was replaced."
+        )
+    try:
+        return json.loads(result.stdout)
+    except ValueError as error:
+        raise SetupError(
+            "Cloudflare returned an unsupported response. Update it manually or contact support."
+        ) from error
+
+
+def registration_team(value):
+    if not isinstance(value, dict):
+        raise SetupError(
+            "Cannot verify existing Cloudflare registration. No enrollment was replaced."
+        )
+    # Fail closed for unknown schemas instead of replacing another organization's enrollment.
+    account = value.get("account")
+    if isinstance(account, dict) and isinstance(account.get("organization"), str):
+        return account["organization"].lower()
+    for key in ("organization", "team_name", "organization_name"):
+        if isinstance(value.get(key), str) and value[key]:
+            return value[key].lower()
+    raise SetupError(
+        "Existing Cloudflare registration does not identify its organization. No enrollment was replaced; contact support."
+    )
+
+
+def enroll():
+    registration = warp_json("registration", "show")
+    if registration is not None:
+        if registration_team(registration) != TEAM:
+            raise SetupError(
+                "Cloudflare is registered to another organization. Keep that registration and contact your administrator."
+            )
+    else:
+        print(
+            f"Your browser will open to enroll in {TEAM}. Use your approved email and complete 'Open Link'."
+        )
+        print(
+            "Cloudflare handles your login; do not paste passwords or authentication tokens into this script."
+        )
+        if not ask(
+            "Start browser enrollment? This also lets Cloudflare display its terms for you to review."
+        ):
+            raise SetupError("Enrollment declined.")
+        run(["warp-cli", "--accept-tos", "registration", "new", TEAM], timeout=120)
+        while True:
+            end = time.monotonic() + 120
+            while time.monotonic() < end:
+                registration = warp_json("registration", "show")
+                if registration is not None:
+                    if registration_team(registration) != TEAM:
+                        raise SetupError(
+                            "Enrollment returned another organization; contact support."
+                        )
+                    break
+                time.sleep(2)
+            else:
+                print(
+                    "Enrollment is not verified. Finish the browser callback; if denied, ask DPhi to approve your email."
+                )
+                if ask("Wait another two minutes?"):
+                    continue
+                raise SetupError(
+                    "Enrollment incomplete. Rerun setup after completing browser login."
+                )
+            break
+    run(["warp-cli", "--accept-tos", "connect"], capture=True)
+    end = time.monotonic() + 60
+    while time.monotonic() < end:
+        status = warp_json("status")
+        if isinstance(status, dict) and status.get("status") == "Connected":
+            print(f"Cloudflare enrollment in {TEAM} verified; connected.")
+            return
+        time.sleep(2)
+    raise SetupError(
+        "WARP did not connect within 60 seconds. Check the client and other VPNs; setup has not disabled them."
+    )
+
+
+def verify_ca(path):
+    try:
+        der = ssl.PEM_cert_to_DER_cert(path.read_text())
+    except (OSError, ValueError) as error:
+        raise SetupError("Cannot read the bundled platform CA.") from error
+    if hashlib.sha256(der).hexdigest() != CA_SHA256:
+        raise SetupError(
+            "Platform CA fingerprint mismatch. Contact DPhi before continuing."
+        )
+
+
+def install_cli(root):
+    python = root / ".venv/bin/python"
+    if not python.exists():
+        if (root / ".venv").exists():
+            raise SetupError(
+                "Existing .venv is incomplete. Repair it or move it aside before rerunning."
+            )
+        probe = run(
+            [sys.executable, "-c", "import venv, ensurepip"], capture=True, check=False
+        )
+        if probe.returncode:
+            if system()[1].get("ID") in ("ubuntu", "debian") and ask(
+                "Install Python venv support using sudo apt-get install python3-venv?"
+            ):
+                run(["sudo", "apt-get", "install", "python3-venv"], timeout=None)
+            else:
+                raise SetupError(
+                    "Python venv/ensurepip support is required. Repair your Python installation and rerun setup."
+                )
+        run([sys.executable, "-m", "venv", str(root / ".venv")])
+    run([str(python), "-c", "import sys; raise SystemExit(sys.version_info < (3,12))"])
+    run([str(python), "-m", "pip", "install", "-e", str(root)], timeout=None)
+    return root / ".venv/bin/omnicloud-cli"
+
+
+def check_ground(ca):
+    context = ssl.create_default_context(cafile=str(ca))
+    # Ignore proxy environment settings, as the CLI does; verify the included pilot endpoint.
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
+    )
+    try:
+        with opener.open(ENDPOINT + "/health/ready", timeout=10) as response:
+            if (
+                response.status != 200
+                or json.loads(response.read(65536)).get("status") != "ok"
+            ):
+                raise SetupError(
+                    "Ground is not ready. Retry later or contact software@dphispace.com."
+                )
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
+        raise SetupError(
+            "Cannot verify ground HTTPS readiness. Check WARP, pilot access and the platform certificate; do not use --insecure."
+        ) from error
+
+
+def identity(prompt):
+    while True:
+        value = input(prompt).strip()
+        if value and not value.startswith("-") and not any(ord(c) < 32 for c in value):
+            return value
+        print("Enter a nonempty value without control characters or a leading dash.")
+
+
+APT_SOURCE = Path("/etc/apt/sources.list.d/cloudflare-client.list")
+APT_KEY = Path("/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg")
+WARP_STATE = Path("/var/lib/cloudflare-warp")
+WARP_LOGS = Path("/var/log/cloudflare-warp")
+MAC_UNINSTALL = Path(
+    "/Applications/Cloudflare WARP.app/Contents/Resources/uninstall.sh"
+)
+
+
+def validate_venv(root):
+    target = root / ".venv"
+    if target.is_symlink():
+        raise SetupError(
+            "Refusing to remove a symlinked .venv. Remove it manually after reviewing its target."
+        )
+    if target.exists() and (
+        not target.is_dir() or not (target / "pyvenv.cfg").is_file()
+    ):
+        raise SetupError(
+            "Existing .venv is not a recognized Python environment; no removal performed."
+        )
+    return target
+
+
+def check_no_running_cli(root):
+    result = run(["ps", "-axo", "command="], capture=True)
+    for line in result.stdout.splitlines():
+        # Do not print command lines: other processes may contain credentials.
+        if str(root / ".venv/bin/omnicloud-cli") in line or (
+            str(root / ".venv/bin/python") in line
+            and ("omnicloud_cli" in line or "omnicloud-cli" in line)
+        ):
+            raise SetupError(
+                "Close the OmniCloud CLI from this checkout before uninstalling. No processes were stopped."
+            )
+
+
+def apt_cleanup_files():
+    if APT_SOURCE.is_symlink() or APT_KEY.is_symlink():
+        raise SetupError(
+            "Cloudflare apt files are symlinks; review them manually before uninstalling."
+        )
+    if APT_SOURCE.exists():
+        lines = [
+            line.strip()
+            for line in APT_SOURCE.read_text().splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        expected = r"deb \[signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring\.gpg\] https://pkg\.cloudflareclient\.com/? [a-z]+ main"
+        if any(not re.fullmatch(expected, line) for line in lines):
+            raise SetupError(
+                "Cloudflare apt source contains custom entries; review it manually before removing it."
+            )
+    # Preserve a signing key if another configured repository still references it.
+    shared = False
+    for directory, pattern in ((Path("/etc/apt/sources.list.d"), "*"),):
+        for path in directory.glob(pattern):
+            if (
+                path != APT_SOURCE
+                and path.is_file()
+                and str(APT_KEY) in path.read_text(errors="replace")
+            ):
+                shared = True
+    main_source = Path("/etc/apt/sources.list")
+    if main_source.exists() and str(APT_KEY) in main_source.read_text(errors="replace"):
+        shared = True
+    return [APT_SOURCE] + ([] if shared else [APT_KEY])
+
+
+def arch_warp_packages():
+    packages = []
+    for name in ("cloudflare-warp-bin", "cloudflare-warp"):
+        result = run(["pacman", "-Qq", name], capture=True, check=False)
+        if result.returncode == 0:
+            if result.stdout.strip() != name:
+                raise SetupError(
+                    "Unexpected pacman package response; nothing was removed."
+                )
+            packages.append(name)
+        elif result.returncode != 1:
+            raise SetupError("Cannot query the pacman database; nothing was removed.")
+    return packages
+
+
+def uninstall(root, name, release=None):
+    arch = name == "Linux" and is_arch(release or {})
+    packages = arch_warp_packages() if arch else []
+    if arch and shutil.which("warp-cli") and not packages:
+        raise SetupError(
+            "warp-cli is not owned by a recognized Arch WARP package. Review its installation manually; nothing was removed."
+        )
+    target = validate_venv(root)
+    check_no_running_cli(root)
+    apt_files = apt_cleanup_files() if name == "Linux" and not arch else []
+    for path in (WARP_STATE, WARP_LOGS) if name == "Linux" else ():
+        if path.is_symlink():
+            raise SetupError(
+                f"Refusing to remove symlinked {path}; review it manually."
+            )
+    print("Full uninstall will disconnect this device and remove:")
+    print(f"  - {target} (including an existing CLI installation)")
+    if name == "Linux":
+        print("  - cloudflare-warp, its enrollment/settings and diagnostic logs")
+        if not arch:
+            print("  - the standard Cloudflare apt source and its unshared signing key")
+    else:
+        print(
+            "  - Cloudflare One Client through its vendor uninstaller (including existing enrollment)"
+        )
+    print(
+        "The repository, certificates in the repository, test/data files, Python, Homebrew and shared dependencies are kept."
+    )
+    print(
+        "Cloudflare dashboard device/user records and OmniCloud accounts are not deleted."
+    )
+    if input("Type UNINSTALL to proceed: ").strip() != "UNINSTALL":
+        raise SetupError("Uninstall cancelled; nothing was removed.")
+    if shutil.which("warp-cli"):
+        # A stopped daemon is fine: package removal must also work offline.
+        run(
+            ["warp-cli", "--accept-tos", "disconnect"],
+            capture=True,
+            check=False,
+            timeout=10,
+        )
+    if name == "Linux":
+        run(["sudo", "systemctl", "stop", "warp-svc"], capture=True, check=False)
+        if arch:
+            if packages:
+                run(["sudo", "pacman", "-R", "--nosave", *packages], timeout=None)
+        else:
+            run(["sudo", "apt-get", "purge", "cloudflare-warp"], timeout=None)
+        # Do not delete enrollment while a daemon that could recreate it is active.
+        active = run(["systemctl", "is-active", "warp-svc"], capture=True, check=False)
+        if active.returncode not in (3, 4):
+            raise SetupError(
+                "Cloudflare daemon remains active; residual data was not removed. Rerun uninstall after stopping it."
+            )
+        for path in (WARP_STATE, WARP_LOGS):
+            if path.exists():
+                run(["sudo", "rm", "-r", "--", str(path)])
+        for path in apt_files:
+            if path.exists():
+                run(["sudo", "rm", "--", str(path)])
+    elif (
+        shutil.which("brew")
+        and run(
+            ["brew", "list", "--cask", "cloudflare-warp"], capture=True, check=False
+        ).returncode
+        == 0
+    ):
+        run(["brew", "uninstall", "--cask", "--zap", "cloudflare-warp"], timeout=None)
+    elif MAC_UNINSTALL.is_file():
+        run([str(MAC_UNINSTALL)], timeout=None)
+    elif shutil.which("warp-cli"):
+        raise SetupError(
+            "Cannot locate Cloudflare's macOS uninstaller. Use the official removal guide; .venv was preserved."
+        )
+    if target.exists():
+        shutil.rmtree(target)
+    print(
+        "Uninstall complete. Your next setup will require WARP enrollment and CLI installation again."
+    )
+
+
+def main(argv=None):
+    arguments = sys.argv[1:] if argv is None else argv
+    if os.geteuid() == 0:
+        raise SetupError("Run setup as your normal user, without sudo.")
+    if not sys.stdin.isatty():
+        raise SetupError("Run setup in an interactive terminal.")
+    os.umask(0o077)
+    name, release = system()
+    if arguments == ["--uninstall"]:
+        uninstall(ROOT, name, release)
+        return
+    if arguments:
+        raise SetupError("Unknown argument. Use bash scripts/setup-client.sh --help.")
+    ca = ROOT / "certs/omnicloud-platform-root-ca.crt"
+    verify_ca(ca)
+    print(
+        "OmniCloud setup: Cloudflare network login and OmniCloud application login are separate."
+    )
+    print(
+        "DPhi must approve your enrollment email and supply your OmniCloud username and Tenant ID."
+    )
+    install_warp(name, release)
+    print("Review Cloudflare's terms: https://www.cloudflare.com/application/terms/")
+    if not ask("Do you agree to Cloudflare's terms to configure the client?"):
+        raise SetupError("Cloudflare terms were not accepted.")
+    enroll()
+    cli = install_cli(ROOT)
+    check_ground(ca)
+    username, tenant = identity("OmniCloud username: "), identity("Tenant ID: ")
+    command = [str(cli), username, tenant, "--endpoint", ENDPOINT, "--dev"]
+    print(
+        "DEV mode skips communication-window waits. Enter your application password only at the CLI's masked prompt."
+    )
+    print(
+        "Repeat login in a new terminal with:\n"
+        + shlex.join(["env", f"SSL_CERT_FILE={ca}", *command]),
+        flush=True,
+    )
+    environment = dict(os.environ, SSL_CERT_FILE=str(ca))
+    os.execve(str(cli), command, environment)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (SetupError, KeyboardInterrupt, EOFError, OSError) as error:
+        print(
+            f"Setup stopped: {error or 'interrupted'}. Rerun the same command to resume.",
+            file=sys.stderr,
+        )
+        sys.exit(1)

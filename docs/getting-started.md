@@ -27,7 +27,8 @@ This documentation assumes that pilot onboarding is complete. You should have:
 - your Tenant ID, which identifies your organization's isolated workspace;
 - access to the `omnisat-public` GitHub repository;
 - Python 3.12 or newer and Git on your workstation; and
-- the VPN/network connection supplied for the pilot.
+- an email address approved by DPhi for Cloudflare device enrollment, or the
+  alternative VPN/network connection supplied for your pilot.
 
 This documentation tracks `omnicloud-cli` 0.1.0 and the current controlled-pilot API.
 Use the client from the same repository revision as the documentation. When
@@ -39,7 +40,8 @@ python3 --version
 git --version
 ```
 
-Connect to the supplied VPN before starting the CLI. All workstation access goes
+Connect to Cloudflare One Client (WARP), or the alternative VPN supplied for your
+pilot, before starting the CLI. All workstation access goes
 through the OmniCloud service, whose address we configure during
 onboarding. You do not need to enter a server address. For connection problems,
 contact [software@dphispace.com](mailto:software@dphispace.com).
@@ -52,6 +54,116 @@ Clone the repository:
 git clone https://github.com/DPhi-Space/omnisat-public.git
 cd omnisat-public/
 ```
+
+## Guided client setup (macOS, Ubuntu, Debian and Arch Linux including Omarchy)
+
+After cloning the repository, run this command **as your normal user**, without
+putting `sudo` in front:
+
+```bash
+bash scripts/setup-client.sh
+```
+
+The guided setup installs Cloudflare One Client and `omnicloud-cli`, verifies the
+bundled platform certificate, checks ground access, and launches an interactive
+CLI session. It shows installation actions before requesting administrator
+approval. Existing Cloudflare installations are reused without automatic upgrades.
+The script supports Intel and ARM64 machines on macOS, Ubuntu, Debian and Arch Linux (including Omarchy), subject
+to the vendor package's availability for your release and architecture.
+
+DPhi must first approve your enrollment email and provide your **OmniCloud
+username, password and Tenant ID**. These are two separate logins:
+
+1. Review Cloudflare's terms when prompted. Setup starts enrollment into the
+   **`dphispace`** organization, so you do not need to enter a team name.
+2. Complete Cloudflare authentication in your browser using your approved email.
+   Allow the browser to **Open Link** in Cloudflare One Client to finish enrollment.
+   If enrollment is denied, contact [software@dphispace.com](mailto:software@dphispace.com).
+3. Return to the terminal. Setup verifies enrollment and connection, installs the
+   CLI in `.venv`, then asks for your OmniCloud username and Tenant ID.
+4. Enter your OmniCloud password only at the CLI's masked password prompt.
+   Try `storage list` to check authenticated access.
+
+**Guided setup launches DEV mode**, which skips simulated communication-window
+waits. The manual setup below and `config/stable.json` retain REALISTIC mode.
+Use the mode specified for your pilot; the CLI supports `--mode realistic` when
+communication-window simulation is required.
+
+Setup prints a repeat-login command containing your username and tenant, with the
+correct endpoint, DEV mode and certificate path. It does not save your password
+or enrollment tokens. Certificate trust is scoped to the launched CLI through
+`SSL_CERT_FILE`; setup does not install a system-wide trusted root.
+
+On Ubuntu/Debian, setup offers apt installation of missing Python and venv support
+and uses [Cloudflare's signed package repository](https://pkg.cloudflareclient.com/).
+Python must be **3.12 or newer**. If your distribution's default Python is older
+(for example, Ubuntu 22.04 or Debian 12), install a supported Python with venv
+support before rerunning setup; the script does not add third-party Python repositories.
+
+On macOS, setup uses **Homebrew only if it is already installed**. Without it,
+setup opens the official Python or Cloudflare installation guide as needed.
+Complete that installation, open a new terminal if necessary, and rerun the same
+setup command. Homebrew itself is never installed automatically.
+
+You can safely rerun setup after interruption. If an existing Cloudflare
+registration belongs to another organization, setup stops without replacing it.
+Other VPNs are not disabled automatically; if ground cannot be reached or transfers
+stall while another VPN is active, contact pilot support about the network path.
+Browser authentication and OS approval cannot be completed unattended.
+
+On **Arch Linux (including Omarchy)**, setup reuses an installed WARP client or installs the
+community-maintained AUR package `cloudflare-warp-bin` using an existing `paru` or
+`yay` helper. Review the AUR build files when prompted. The script does not install
+an AUR helper automatically. If Python needs installing, setup offers
+`sudo pacman -Syu --needed python` and explicitly prompts about the system upgrade.
+Arch's Python package includes venv support. Arch-based distributions are recognized
+when `/etc/os-release` reports `ID=arch` or includes `arch` as a whitespace-delimited
+token in `ID_LIKE` (as Omarchy does).
+
+Windows and other Linux distributions should use the manual instructions below
+where applicable and [Cloudflare's enrollment guide](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/).
+The installer has fixture-based tests; clean-machine validation on macOS and
+Ubuntu/Debian is still required before treating automated setup as fully verified.
+
+## Uninstall client setup
+
+Close the OmniCloud CLI, then run from this checkout as your normal user:
+
+```bash
+bash scripts/setup-client.sh --uninstall
+```
+
+This is a **full uninstall**, including Cloudflare One Client and this checkout's
+`.venv` even if they existed before guided setup. The command lists its removal
+scope and asks you to type **`UNINSTALL`** before making changes. Removing WARP
+disconnects this device from the pilot; the next setup requires enrollment again.
+
+On Arch Linux (including Omarchy), uninstall removes installed `cloudflare-warp-bin` or
+`cloudflare-warp` packages using `pacman -R --nosave`, then cleans WARP enrollment,
+settings and logs. Shared dependencies and AUR helpers are retained.
+
+On Ubuntu/Debian, uninstall purges `cloudflare-warp`, removes its local enrollment,
+settings and diagnostic logs, and removes the standard Cloudflare apt source and
+signing key when that key is not referenced by another repository. Custom apt
+entries and symlinked cleanup targets require manual review. On macOS, it uses
+Homebrew's cask uninstall with `--zap` when managed by Homebrew, otherwise
+Cloudflare's bundled vendor uninstaller. OS administrator approval may be required.
+
+The repository, bundled certificate, your local files, system Python, Homebrew
+and shared dependencies are kept. Setup never installed the platform CA into the
+system trust store; certificates you installed manually must be managed separately.
+Remote Cloudflare device/user records, OmniCloud accounts and stored tenant data
+are not deleted. An administrator can remove stale Cloudflare device records later.
+
+Uninstall refuses a running CLI from this checkout, a symlinked/unrecognized
+`.venv`, and unknown repository configuration. If package removal fails, it stops
+before removing the CLI environment or residual enrollment data. Rerun the same
+command after resolving the reported problem. Uninstall never installs missing
+dependencies just to remove the client.
+
+The same platform restrictions apply as for installation: macOS, Ubuntu, Debian
+and Arch Linux (including Omarchy). Other distributions require their native package removal tools. Test the actual
+install/uninstall cycle on a supported test machine or VM before relying on it.
 
 ## Install the platform CA
 
