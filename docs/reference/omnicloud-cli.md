@@ -52,7 +52,7 @@ omnicloud-cli USERNAME TENANT RESOURCE ACTION --help
 ## Orbital telemetry
 
 `telemetry orbit` is a foreground read through GSM, outside the onboard queue.
-It requires an explicit/configured GSM endpoint. Add `--watch` for updates until
+It uses the default or explicitly configured GSM endpoint. Add `--watch` for updates until
 Ctrl+C, or `--json` for a snapshot/JSON lines. It uses ground authentication and
 remains available outside contact. See [orbital telemetry](../guides/telemetry.md#current-orbital-state-through-gsm)
 for fields, reference frames, freshness and deployment requirements.
@@ -321,9 +321,11 @@ scoped by Tenant ID and contains identifiers only.
 
 Default URLs can be overridden for approved development environments with
 `CUSTOMER_CONTROLLER_URL`, `DOWNLINK_SERVICE_URL`, `VLLM_BASE_URL`,
-`BILLING_MANAGER_URL`, `KEYCLOAK_URL`, and related authentication variables. These variables configure developer access to onboard services; customer
-workstations must configure `endpoint` instead. Omitting it currently selects the
-legacy bypass path and is not the supported customer setup.
+`BILLING_MANAGER_URL`, `KEYCLOAK_URL`, and related authentication variables. These variables configure onboard access selected with `--direct`. Customer
+commands default to `https://ground-stable.dphi.space`. Override that address
+with `--endpoint` or configuration. `--direct` overrides configuration but cannot
+be combined with an explicit endpoint argument. Direct-only terminal access requires
+`--direct` and an approved onboard network path.
 
 ## Command shorthands
 

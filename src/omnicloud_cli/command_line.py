@@ -48,6 +48,7 @@ from omnicloud_cli.status_display import (
 from omnicloud_cli.transfer_progress import TransferCallback
 
 console = OutputConsole()
+_DEFAULT_GSM_URL = "https://ground-stable.dphi.space"
 _DEFAULT_CONTROLLER_URL = "https://api.dphi.space/customer-controller"
 _DEFAULT_DOWNLINK_URL = "https://api.dphi.space/downlink"
 _DEFAULT_BILLING_MANAGER_URL = "https://api.dphi.space/billing-manager"
@@ -2637,7 +2638,7 @@ async def _run(args: argparse.Namespace) -> int:
             return 0
     if args.command == "exec":
         raise ValueError(
-            "Interactive terminal access is not supported through the service endpoint yet."
+            "Interactive terminal access is not supported through GSM yet. Use --direct with approved onboard network access."
         )
     try:
         password = await read_password()
@@ -2716,7 +2717,7 @@ async def _run_session(
 ) -> int:
     if getattr(args, "gsm_url", None) and args.command == "exec":
         raise ValueError(
-            "Interactive terminal access is not supported through the service endpoint yet."
+            "Interactive terminal access is not supported through GSM yet. Use --direct with approved onboard network access."
         )
     if args.command == "exec":
         exec_session.require_terminal(sys.stdin, sys.stdout)
@@ -2834,12 +2835,19 @@ def _parser() -> argparse.ArgumentParser:
             "  omnicloud-cli USERNAME TENANT run exec RUN-ID -- /bin/bash\n\n"
             "Interactive: omit COMMAND to keep one authenticated session.\n"
             "Interactive shell commands: help [COMMAND], clear, quit, exit.\n"
-            "The client uses the OmniCloud customer gateway by default."
+            "The client uses https://ground-stable.dphi.space by default."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--config", help="JSON configuration file")
-    parser.add_argument("--endpoint", dest="gsm_url", help="OmniCloud service URL")
+    parser.add_argument(
+        "--endpoint",
+        dest="gsm_url",
+        help="OmniCloud service URL (default: https://ground-stable.dphi.space)",
+    )
+    parser.add_argument(
+        "--direct", action="store_true", help="Use direct onboard access instead of GSM"
+    )
     parser.add_argument("--gsm-url", dest="gsm_url", help=argparse.SUPPRESS)
     parser.add_argument("--username", dest="username_option")
     parser.add_argument("--tenant", dest="tenant_option")
@@ -2982,8 +2990,19 @@ def main() -> None:
         parsed = parser.parse_args(args)
         parsed.username = parsed.username_option or parsed.username
         parsed.tenant = parsed.tenant_option or parsed.tenant
+        if parsed.direct and parsed.gsm_url:
+            raise ValueError(
+                "--direct cannot be combined with --endpoint or --gsm-url."
+            )
         parsed.gsm_url = (
-            parsed.gsm_url or config.get("endpoint") or config.get("gsm_url")
+            None
+            if parsed.direct
+            else (
+                parsed.gsm_url
+                or config.get("endpoint")
+                or config.get("gsm_url")
+                or _DEFAULT_GSM_URL
+            )
         )
         parsed.mode = parsed.mode or config.get("mode", "realistic")
         parsed.layout = parsed.layout or config.get("layout", "right")

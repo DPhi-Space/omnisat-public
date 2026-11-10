@@ -654,7 +654,9 @@ def test_one_shot_interrupt_exits_quietly(monkeypatch):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(command_line, "_run", interrupted)
-    monkeypatch.setattr("sys.argv", ["omnicloud-cli", "user", "tenant", "run", "wait", "r"])
+    monkeypatch.setattr(
+        "sys.argv", ["omnicloud-cli", "user", "tenant", "run", "wait", "r"]
+    )
 
     with pytest.raises(SystemExit) as exit_info:
         command_line.main()
@@ -1657,7 +1659,15 @@ def test_main_delete_exit_codes(
         return "no"
 
     monkeypatch.setattr("builtins.input", read)
-    words = ["omnicloud-cli", "alice", "tenant-a", "storage", "delete", "datasets"]
+    words = [
+        "omnicloud-cli",
+        "alice",
+        "tenant-a",
+        "--direct",
+        "storage",
+        "delete",
+        "datasets",
+    ]
     if failure == "http":
         words += ["--yes"]
 
@@ -1946,3 +1956,45 @@ def test_default_usage_shows_separate_storage_summary_and_keeps_volume_details_o
         "Resource Overage" not in rendered
         and "Provisioned Storage Usage" not in rendered
     )
+
+
+@pytest.mark.parametrize(
+    "flags,expected",
+    [
+        ([], "https://ground-stable.dphi.space"),
+        (["--endpoint", "https://custom.example"], "https://custom.example"),
+        (["--gsm-url", "https://alias.example"], "https://alias.example"),
+        (["--direct"], None),
+    ],
+)
+def test_default_ground_endpoint(monkeypatch, tmp_path, flags, expected):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    seen = []
+
+    async def run(args):
+        seen.append(args)
+        return 0
+
+    monkeypatch.setattr(command_line, "_run", run)
+    monkeypatch.setattr("sys.argv", ["omnicloud-cli", "user", "tenant", *flags])
+    command_line.main()
+    assert seen[0].gsm_url == expected
+    assert seen[0].mode == "realistic"
+
+
+def test_direct_rejects_explicit_endpoint(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "omnicloud-cli",
+            "user",
+            "tenant",
+            "--direct",
+            "--endpoint",
+            "https://custom.example",
+        ],
+    )
+    with pytest.raises(SystemExit) as error:
+        command_line.main()
+    assert error.value.code == 1
