@@ -21,7 +21,7 @@ trap 'rm -f "$body"; docker rm -f "$container" >/dev/null' EXIT
 [[ $(curl -sS -o "$body" -w '%{http_code}' "$origin/does-not-exist") == 404 ]]
 grep -q 'Page Not Found' "$body"
 html=$(curl -fsS "$origin/docs/getting-started")
-[[ "$html" == *'rel="canonical" href="https://omnisat.dphi.space/docs/getting-started"'* ]]
+[[ "$html" == *'rel="canonical" href="https://omnisat.dphispace.com/docs/getting-started"'* ]]
 asset=$(printf '%s' "$html" | python3 -c 'import sys,re; print(re.search(r"src=\"(/assets/[^\"]+\.js)\"",sys.stdin.read())[1])')
 curl -fsS "$origin$asset" >/dev/null
 [[ $(curl -sS -o /dev/null -w '%{http_code}' "$origin/assets/missing.js") == 404 ]]

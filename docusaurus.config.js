@@ -5,7 +5,7 @@ const config = {
   title: "OmniCloud",
   tagline: "Customer documentation and command-line tools for the OmniCloud controlled pilot.",
   favicon: "img/favicon.svg",
-  url: "https://omnisat.dphi.space",
+  url: "https://omnisat.dphispace.com",
   baseUrl: "/",
   organizationName: "DPhi-Space",
   projectName: "omnisat-public",
