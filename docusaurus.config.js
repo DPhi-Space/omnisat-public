@@ -4,7 +4,34 @@
 const config = {
   title: "OmniCloud",
   tagline: "Customer documentation and command-line tools for the OmniCloud controlled pilot.",
-  favicon: "img/favicon.svg",
+  favicon: "favicon.ico",
+  headTags: [
+    ...[16, 32, 48].map((size) => ({
+      tagName: "link",
+      attributes: {
+        rel: "icon",
+        type: "image/png",
+        sizes: `${size}x${size}`,
+        href: `/favicon-${size}x${size}.png`
+      }
+    })),
+    {
+      tagName: "link",
+      attributes: {
+        rel: "apple-touch-icon",
+        sizes: "180x180",
+        href: "/apple-touch-icon.png"
+      }
+    },
+    {
+      tagName: "link",
+      attributes: { rel: "manifest", href: "/site.webmanifest" }
+    },
+    {
+      tagName: "meta",
+      attributes: { name: "application-name", content: "OmniCloud" }
+    }
+  ],
   url: "https://omnisat.dphispace.com",
   baseUrl: "/",
   organizationName: "DPhi-Space",

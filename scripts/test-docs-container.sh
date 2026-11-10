@@ -9,7 +9,7 @@ for attempt in {1..30}; do
   if curl -fsS "$origin/" >/dev/null; then break; fi
   sleep 1
 done
-for path in / /docs/getting-started /docs/concepts/capabilities /img/favicon.svg; do
+for path in / /docs/getting-started /docs/concepts/capabilities /favicon.ico /favicon-16x16.png /favicon-32x32.png /favicon-48x48.png /apple-touch-icon.png /site.webmanifest /android-chrome-192x192.png /android-chrome-512x512.png; do
   curl -fsS "$origin$path" >/dev/null
 done
 for path in /docs /docs/; do
