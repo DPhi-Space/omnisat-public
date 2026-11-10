@@ -258,8 +258,20 @@ def _setting(name: str, default: str) -> str:
     return os.environ.get(name, default)
 
 
+_PLATFORM_CA_PATHS = (
+    Path("/usr/local/share/ca-certificates/omnicloud-platform-root-ca.crt"),
+    Path("/etc/ca-certificates/trust-source/anchors/omnicloud-platform-root-ca.crt"),
+)
+
+
 def _tls_context(insecure: bool) -> ssl.SSLContext:
     context = ssl.create_default_context()
+    # Some standalone Python distributions do not use the OS trust bundle.
+    # Load only certificates explicitly installed by the administrator/setup.
+    if sys.platform.startswith("linux"):
+        for certificate in _PLATFORM_CA_PATHS:
+            if certificate.is_file():
+                context.load_verify_locations(cafile=str(certificate))
     if insecure:
         print(
             "Warning: TLS certificate verification disabled (--insecure).",

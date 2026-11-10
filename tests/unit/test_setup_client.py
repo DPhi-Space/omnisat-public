@@ -258,9 +258,8 @@ def test_browser_enrollment_verifies_callback_then_connects():
         patch.object(S, "run") as run,
         patch.object(S, "ask", return_value=True),
         patch.object(S.time, "sleep"),
-        patch.object(S, "is_wsl", return_value=False),
     ):
-        S.enroll(manual_callback=False)
+        S.enroll()
     assert [c.args[0] for c in run.call_args_list] == [
         ["warp-cli", "--accept-tos", "registration", "new", S.TEAM],
         ["warp-cli", "--accept-tos", "connect"],
@@ -272,12 +271,10 @@ def test_callback_timeout_does_not_connect():
         patch.object(S, "warp_json", return_value=None),
         patch.object(S, "run") as run,
         patch.object(S, "ask", side_effect=[True, False]),
-        patch.object(S, "is_wsl", return_value=False),
-        patch.object(S, "submit_callback", return_value=False),
         patch.object(S.time, "monotonic", side_effect=[0, 121]),
     ):
         with pytest.raises(S.SetupError, match="Enrollment cancelled"):
-            S.enroll(manual_callback=False)
+            S.enroll()
     assert len(run.call_args_list) == 1
 
 
@@ -772,85 +769,6 @@ def test_system_ca_existing_and_failures(tmp_path, existing):
 
 
 @pytest.mark.parametrize(
-    "url,valid",
-    [
-        (
-            "com.cloudflare.warp://dphispace.cloudflareaccess.com/auth?token=secret",
-            True,
-        ),
-        ("com.cloudflare.warp://other.cloudflareaccess.com/auth?token=secret", False),
-        ("https://dphispace.cloudflareaccess.com/auth?token=secret", False),
-        ("com.cloudflare.warp://dphispace.cloudflareaccess.com/auth?token=", False),
-        (
-            "com.cloudflare.warp://dphispace.cloudflareaccess.com/wrong?token=secret",
-            False,
-        ),
-        ("broken secret", False),
-    ],
-)
-def test_callback_validation_and_secrecy(url, valid, capsys):
-    with (
-        patch.object(S.getpass, "getpass", return_value=url),
-        patch.object(S, "run", return_value=SimpleNamespace(returncode=0)) as run,
-    ):
-        assert S.submit_callback() is valid
-    assert run.call_count == int(valid)
-    assert "secret" not in str(capsys.readouterr())
-    if valid:
-        assert run.call_args.kwargs["capture"] is True
-
-
-@pytest.mark.parametrize("retry", [False, True])
-def test_wsl_callback_and_retry(retry, capsys):
-    team = {"organization": S.TEAM}
-    replies = (
-        [None, None, None, None, team, {"status": "Connected"}]
-        if retry
-        else [None, None, team, {"status": "Connected"}]
-    )
-    commands = []
-
-    def run(argv, **kwargs):
-        commands.append(argv)
-        return SimpleNamespace(
-            returncode=1
-            if argv[3:4] == ["token"] and retry and len(commands) == 2
-            else 0,
-            stdout="secret",
-            stderr="secret",
-        )
-
-    with (
-        patch.object(S, "warp_json", side_effect=replies),
-        patch.object(S, "is_wsl", return_value=True),
-        patch.object(S, "ask", return_value=True),
-        patch("builtins.input", side_effect=AssertionError("Unexpected menu prompt")),
-        patch.object(
-            S.getpass,
-            "getpass",
-            return_value="com.cloudflare.warp://dphispace.cloudflareaccess.com/auth?token=secret",
-        ),
-        patch.object(S, "run", side_effect=run),
-    ):
-        S.enroll()
-    assert commands[-1] == ["warp-cli", "--accept-tos", "connect"]
-    assert "secret" not in str(capsys.readouterr())
-
-
-def test_wsl_cancel_does_not_connect():
-    with (
-        patch.object(S, "warp_json", return_value=None),
-        patch.object(S, "is_wsl", return_value=True),
-        patch.object(S, "ask", side_effect=[True, False]),
-        patch.object(S, "submit_callback", return_value=False),
-        patch.object(S, "run") as run,
-    ):
-        with pytest.raises(S.SetupError, match="cancelled"):
-            S.enroll()
-    assert len(run.call_args_list) == 1
-
-
-@pytest.mark.parametrize(
     "restart,success", [(False, True), (True, True), (True, False)]
 )
 def test_warp_service_separate_from_gui(restart, success, capsys):
@@ -901,37 +819,6 @@ def test_wsl_without_systemd_is_actionable():
     run.assert_not_called()
 
 
-def test_ubuntu_callback_is_immediate_and_instructions_precede_browser(capsys):
-    def run(argv, **kwargs):
-        if "new" in argv:
-            assert "Decline Open Link" in capsys.readouterr().out
-        assert argv[0] == "warp-cli"
-        assert kwargs.get("capture") is True
-        return SimpleNamespace(returncode=0)
-
-    with (
-        patch.object(S.platform, "system", return_value="Linux"),
-        patch.object(S, "is_wsl", return_value=False),
-        patch.object(S, "ask", return_value=True),
-        patch.object(
-            S,
-            "warp_json",
-            side_effect=[None, None, {"organization": S.TEAM}, {"status": "Connected"}],
-        ),
-        patch.object(S, "run", side_effect=run),
-        patch("builtins.input", side_effect=AssertionError("Unexpected menu prompt")),
-        patch.object(
-            S.getpass,
-            "getpass",
-            return_value="com.cloudflare.warp://dphispace.cloudflareaccess.com/auth?token=secret",
-        ),
-        patch.object(S.time, "sleep") as sleep,
-    ):
-        S.enroll()
-    sleep.assert_not_called()
-    assert "secret" not in capsys.readouterr().out
-
-
 def test_no_color_and_plain_redirected_output(capsys):
     with (
         patch.dict(S.os.environ, {"NO_COLOR": "1"}),
@@ -945,69 +832,6 @@ def test_no_color_and_plain_redirected_output(capsys):
     assert "STEP: 1/8" in result.out
     assert "OK: Ready" in result.out
     assert "ERROR: Stopped" in result.err
-
-
-@pytest.mark.skipif(os.name != "posix", reason="requires a POSIX terminal")
-def test_callback_terminal_input_is_hidden():
-    import errno
-    import pty
-    import select
-    import time
-
-    master, slave = pty.openpty()
-    script = """
-import importlib.util, sys
-from types import SimpleNamespace
-spec=importlib.util.spec_from_file_location("setup",sys.argv[1])
-s=importlib.util.module_from_spec(spec);spec.loader.exec_module(s)
-s.run=lambda *args,**kwargs: SimpleNamespace(returncode=0)
-assert s.submit_callback()
-print("CALLBACK_ACCEPTED")
-"""
-    child = subprocess.Popen(
-        [
-            str(Path(S.sys.executable)),
-            "-c",
-            script,
-            str(S.ROOT / "scripts/setup_client.py"),
-        ],
-        stdin=slave,
-        stdout=slave,
-        stderr=slave,
-        start_new_session=True,
-    )
-    os.close(slave)
-    output = b""
-    sent = False
-    try:
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            if select.select([master], [], [], 0.1)[0]:
-                try:
-                    data = os.read(master, 65536)
-                except OSError as error:
-                    if error.errno == errno.EIO:
-                        break
-                    raise
-                if not data:
-                    break
-                output += data
-                if not sent and b"Callback URL (hidden):" in output:
-                    os.write(
-                        master,
-                        b"com.cloudflare.warp://dphispace.cloudflareaccess.com/auth?token=terminal-secret\n",
-                    )
-                    sent = True
-            if child.poll() is not None:
-                break
-        assert child.wait(timeout=2) == 0
-        assert b"CALLBACK_ACCEPTED" in output
-        assert b"terminal-secret" not in output
-    finally:
-        if child.poll() is None:
-            child.kill()
-            child.wait()
-        os.close(master)
 
 
 @pytest.mark.parametrize(

@@ -18,7 +18,6 @@ import urllib.request
 import warnings
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 TEAM = "dphispace"
@@ -241,62 +240,6 @@ def registration_team(value):
     )
 
 
-def is_wsl():
-    return any(marker in platform.release().lower() for marker in ("microsoft", "wsl"))
-
-
-def submit_callback():
-    show(
-        "ACTION REQUIRED",
-        "On the browser success page, view page source and copy the full "
-        "com.cloudflare.warp:// callback URL. Do not paste your password.",
-    )
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", getpass.GetPassWarning)
-            callback = getpass.getpass("Callback URL (hidden): ").strip()
-    except getpass.GetPassWarning as error:
-        raise SetupError(
-            "Cannot hide callback input. Run setup in an interactive terminal."
-        ) from error
-    try:
-        parsed = urlsplit(callback)
-        valid = (
-            parsed.scheme == "com.cloudflare.warp"
-            and parsed.netloc == f"{TEAM}.cloudflareaccess.com"
-            and parsed.path == "/auth"
-            and bool(parse_qs(parsed.query).get("token", [""])[0])
-            and not parsed.fragment
-            and not any(ord(c) < 32 for c in callback)
-        )
-    except ValueError:
-        valid = False
-    if not valid:
-        show(
-            "ERROR",
-            "Invalid callback URL. Copy the full URL for dphispace from the success page.",
-        )
-        return False
-    try:
-        result = run(
-            ["warp-cli", "--accept-tos", "registration", "token", callback],
-            capture=True,
-            check=False,
-        )
-    except SetupError:
-        show("ERROR", "Callback submission timed out. Check registration or try again.")
-        return False
-    finally:
-        callback = ""
-    if result.returncode:
-        show(
-            "ERROR",
-            "Callback rejected or expired. Start fresh enrollment to obtain a new URL.",
-        )
-        return False
-    return True
-
-
 # This fixed helper runs under the system Python. Secrets arrive over stdin,
 # never through command arguments or a user-readable temporary file.
 WRITE_MDM = """
@@ -394,50 +337,32 @@ def enroll_headless():
     )
 
 
-def enroll(*, manual_callback=None):
-    if manual_callback is None:
-        manual_callback = platform.system() == "Linux"
+def enroll():
     registration = warp_json("registration", "show")
-    started = False
     while registration is None:
-        if not started:
-            if manual_callback:
-                show(
-                    "ACTION REQUIRED",
-                    "Complete email authentication in the browser. "
-                    "Decline Open Link / Open Cloudflare One: return here instead. "
-                    "Keep the success page open so you can copy its callback URL.",
-                )
-            print(f"Enroll in {TEAM} using your approved email in the browser.")
-            if not ask("Start browser enrollment?"):
-                raise SetupError("Enrollment declined.")
-            run(
-                ["warp-cli", "--accept-tos", "registration", "new", TEAM],
-                capture=True,
-                timeout=120,
-            )
-            started = True
-            registration = warp_json("registration", "show")
-            if registration is not None:
-                break
-            prompt_now = manual_callback or is_wsl()
-        else:
-            prompt_now = True
-        if prompt_now:
-            submit_callback()
-            registration = warp_json("registration", "show")
-            if registration is not None:
-                continue
-            if not ask("Start fresh browser enrollment?"):
-                raise SetupError("Enrollment cancelled; rerun setup to resume.")
-            started = False
-            continue
+        show(
+            "ACTION REQUIRED",
+            "Complete browser authentication and allow Open Cloudflare One when prompted. Keep the app open until registration finishes.",
+        )
+        if not ask("Start browser enrollment?"):
+            raise SetupError("Enrollment cancelled; rerun setup to resume.")
+        run(
+            ["warp-cli", "--accept-tos", "registration", "new", TEAM],
+            capture=True,
+            timeout=120,
+        )
         end = time.monotonic() + 120
         while time.monotonic() < end:
             registration = warp_json("registration", "show")
             if registration is not None:
                 break
             time.sleep(2)
+        if registration is None and not ask(
+            "Registration did not finish. Start fresh browser enrollment?"
+        ):
+            raise SetupError(
+                "Enrollment cancelled; rerun setup to resume. For terminal service-token enrollment, use --headless."
+            )
     if registration_team(registration) != TEAM:
         raise SetupError(
             "Cloudflare is registered to another organization. Keep that registration "
@@ -801,9 +726,26 @@ def main(argv=None):
     if headless:
         enroll_headless()
     else:
-        enroll(manual_callback=name == "Linux")
+        enroll()
     step(6, "Install OmniCloud CLI")
     cli = install_cli(ROOT)
+    if name == "Linux":
+        # Verify the same Python/TLS path used by a fresh CLI invocation, without
+        # the scoped SSL_CERT_FILE that previously masked missing runtime trust.
+        run(
+            [
+                str(cli.parent / "python"),
+                "-c",
+                "import os, ssl; os.environ.pop('SSL_CERT_FILE', None); "
+                "from omnicloud_cli.command_line import _tls_context; "
+                "context = _tls_context(False); "
+                "certificate = ssl.PEM_cert_to_DER_cert(open(__import__('sys').argv[1]).read()); "
+                "assert certificate in context.get_ca_certs(binary_form=True), "
+                "'CLI runtime does not trust the installed platform certificate'",
+                str(ca),
+            ],
+            capture=True,
+        )
     show("OK", "OmniCloud CLI installed")
     step(7, "Verify ground HTTPS readiness")
     check_ground(ca)
