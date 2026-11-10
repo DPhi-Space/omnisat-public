@@ -12,6 +12,7 @@ access can differ between tenants.
 | AI inference | Available | List models and use chat through `omnicloud-cli`; workload API integration still requires validation. |
 | GPU workloads | Available | A runnable request example is published, but usable GPU execution still requires flatsat validation. |
 | Imaging | Available | An operator-approved flatsat example selects a target and retrieves a verified Product. |
+| Current orbital state | Requires upgraded GSM | Read simulated position, velocity and ground location with `telemetry orbit`, including outside contact. |
 | Historical telemetry | Available | A finite workload queries retained metrics and logs for analysis, never current control. |
 | Full-pipeline imaging CONOPS | Available | Composes imaging, GPU segmentation, a capture-window record, AI inference, and stored results. Current end-to-end validation is pending. |
 

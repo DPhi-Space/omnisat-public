@@ -52,3 +52,14 @@ latest revision, not execution history.
 
 **Workload Run**: One independently observable execution of a definition or an
 ad hoc specification.
+
+
+**Orbital observation**: Simulated satellite position, velocity and ground
+location for one observation time and simulator run. It is distinct from received
+flight telemetry and retained historical telemetry.
+
+**Simulation time**: Time within a simulator run, which may advance differently
+from wall-clock time or pause.
+
+**Stale orbital observation**: A last known orbital observation whose freshness
+has expired or whose live feed disconnected. Its original timestamp remains unchanged.

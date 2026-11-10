@@ -64,6 +64,60 @@ def make_workspace(monkeypatch):
     return factory
 
 
+async def test_orbital_snapshot_bypasses_onboard_queue(make_workspace, monkeypatch):
+    from test_orbit import snapshot
+
+    calls = []
+
+    async def orbital(options, command, **kwargs):
+        calls.append(command)
+        kwargs["render_snapshot"](snapshot())
+        return 0
+
+    monkeypatch.setattr(cli, "_run_orbit", orbital)
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        view.queue.pause_reason = "user"
+        view.handle("telemetry orbit")
+        await view.orbit_task
+        assert calls[0].command == "telemetry"
+        assert view.queue.records == []
+        assert view.queue.pause_reason == "user"
+        view.response_text()
+        assert "TEME" in view.ansi
+        assert "Simulated orbital state" in view.ansi
+
+
+async def test_foreground_orbital_watch_restores_workspace(make_workspace, monkeypatch):
+    from omnicloud_cli import workspace
+
+    suspended = []
+
+    @asynccontextmanager
+    async def terminal():
+        suspended.append(True)
+        try:
+            yield
+        finally:
+            suspended.append(False)
+
+    async def orbital(options, command, **kwargs):
+        assert suspended == [True]
+        assert command.watch
+        return 0
+
+    monkeypatch.setattr(workspace, "in_terminal", terminal)
+    monkeypatch.setattr(cli, "_run_orbit", orbital)
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        view.handle("telemetry orbit --watch")
+        await view.orbit_task
+        assert suspended == [True, False]
+        assert view.orbit_task is None
+        assert not view.queue.records
+        assert "Orbital watch stopped" in "\n".join(view.command_lines)
+
+
 @pytest.mark.parametrize("mode", ["dev", "realistic"])
 async def test_async_results_typing_layout_resize_and_clear(
     make_workspace, monkeypatch, mode

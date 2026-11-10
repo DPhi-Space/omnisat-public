@@ -113,15 +113,27 @@ Other VPNs are not disabled automatically; if ground cannot be reached or transf
 stall while another VPN is active, contact pilot support about the network path.
 Browser authentication and OS approval cannot be completed unattended.
 
-On Ubuntu WSL, the browser may return its authentication callback to Windows
-instead of the Linux WARP client. Setup offers a terminal menu immediately on
-WSL, or after waiting on other systems: paste a callback, wait, restart enrollment,
+On Ubuntu, Ubuntu WSL and other supported Linux distributions, setup uses browser
+email authentication with a terminal callback. It does not launch the Cloudflare
+One GUI. On the success page, **decline Open Link / Open Cloudflare One** and
+return to the terminal. Keep that page open until registration is verified.
+Setup offers a terminal menu immediately: paste a callback, wait, restart enrollment,
 or cancel. To paste a callback, finish browser authentication, view the success
 page source, and copy the entire `com.cloudflare.warp://dphispace.cloudflareaccess.com/auth?token=...`
 URL into the hidden prompt. Setup passes it to the Linux client and verifies the
 organization and connection. The callback is a credential: do not share it.
 If rejected or expired, select restart enrollment and obtain a fresh callback.
-A browser success message alone does not confirm registration.
+A browser success message alone does not confirm registration. If your browser
+remembers permission to launch Cloudflare One, decline that handoff rather than
+closing the GUI mid-authentication. Setup does not change browser protocol handlers.
+The Linux background `warp-svc` service must remain running, independently of the
+GUI; setup checks it and offers to start it with sudo if needed. If WSL lacks
+systemd, setup reports that separately from an incomplete browser callback.
+
+Setup displays nine numbered steps with `OK`, `ACTION REQUIRED` and `ERROR`
+messages. Package-manager prompts remain visible. Callback input is hidden and
+progress output does not animate while you type. Color is optional and can be
+disabled with `NO_COLOR=1`; bootstrap requires no formatting package.
 
 On **Arch Linux (including Omarchy)**, setup reuses an installed WARP client or installs the
 community-maintained AUR package `cloudflare-warp-bin` using an existing `paru` or
@@ -396,7 +408,8 @@ confirms it can be removed.
 ### Manual Ubuntu WSL setup acceptance check
 
 On a pilot-approved WSL test machine, run guided setup and approve the Linux CA
-installation. Complete browser authentication, choose callback entry and paste
+installation. Confirm the numbered steps are readable. Complete browser
+authentication, decline the desktop-app handoff, choose callback entry and paste
 the callback into the hidden prompt. Confirm that setup verifies `dphispace`,
 reports WARP connected, verifies HTTPS readiness and launches the CLI. Close the
 CLI and test the printed repeat-login command in a fresh terminal. Rerun setup to

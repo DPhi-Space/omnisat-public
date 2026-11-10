@@ -63,6 +63,7 @@ _PLATFORM_SETUP_GUIDANCE = (
 )
 _COMPONENT_COLORS = ("cyan", "magenta", "green", "yellow", "blue", "red")
 _COMMANDS = (
+    "telemetry",
     "ai",
     "a",
     "billing",
@@ -528,6 +529,22 @@ def _add_command_parsers(
         required=required,
         title="commands",
         metavar="COMMAND",
+    )
+    telemetry = _alias_parser(
+        commands, "telemetry", help="Read simulated orbital state through GSM"
+    )
+    telemetry_commands = telemetry.add_subparsers(
+        dest="telemetry_command", required=True
+    )
+    orbit = telemetry_commands.add_parser(
+        "orbit", help="Read current simulated position and velocity"
+    )
+    orbit.add_argument("--watch", action="store_true", help="Update until Ctrl+C")
+    orbit.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Print a JSON snapshot or JSON lines in watch mode",
     )
     ai = _alias_parser(commands, "ai", help="Interact with the platform AI service")
     ai_commands = ai.add_subparsers(dest="ai_command", required=True, metavar="ACTION")
@@ -2598,6 +2615,8 @@ def _confirm_storage_delete(args: argparse.Namespace) -> None:
 
 
 async def _run(args: argparse.Namespace) -> int:
+    if args.command == "telemetry":
+        return await _run_orbit(args, args)
     _confirm_storage_delete(args)
     if not getattr(args, "gsm_url", None):
         try:
@@ -2626,6 +2645,55 @@ async def _run(args: argparse.Namespace) -> int:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         await status.client.aclose()
+
+
+async def _run_orbit(options, command, *, password=None, render_snapshot=None):
+    from omnicloud_cli.orbit import OrbitClient, orbital_view
+
+    endpoint = getattr(options, "gsm_url", None)
+    if not endpoint:
+        raise ValueError(
+            "Orbital telemetry requires a GSM --endpoint (or endpoint configuration)."
+        )
+    password = password or await read_password()
+    stopped = False
+    task = asyncio.current_task()
+
+    def stop(*_):
+        nonlocal stopped
+        if not stopped:
+            stopped = True
+            task.cancel()
+
+    try:
+        async with httpx.AsyncClient(
+            verify=_tls_context(getattr(options, "insecure", False)),
+            trust_env=False,
+            follow_redirects=False,
+            timeout=getattr(options, "request_timeout", 120.0),
+        ) as http:
+            client = OrbitClient(
+                http, endpoint, options.tenant, _setting("CLIENT_ID", "customer-cli")
+            )
+            with _sigint_handler(stop):
+                await client.login(options.username, password)
+                password = None
+                if not command.watch and render_snapshot is not None:
+                    render_snapshot(await client.snapshot())
+                else:
+                    await orbital_view(
+                        client,
+                        watch=command.watch,
+                        as_json=getattr(command, "json", False),
+                        console=console,
+                    )
+    except asyncio.CancelledError:
+        if not stopped:
+            raise
+        task.uncancel()
+        if not command.watch:
+            raise KeyboardInterrupt from None
+    return 0
 
 
 async def _run_session(

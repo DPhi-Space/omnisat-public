@@ -13,7 +13,14 @@ class OutputConsole:
         self.default = Console()
 
     def __getattr__(self, name):
-        return getattr(_destination.get() or self.default, name)
+        return getattr(resolve_console(self), name)
+
+
+def resolve_console(console):
+    """Resolve the task's concrete Rich console for protocol-based renderers."""
+    if isinstance(console, OutputConsole):
+        return _destination.get() or console.default
+    return console
 
 
 @contextmanager

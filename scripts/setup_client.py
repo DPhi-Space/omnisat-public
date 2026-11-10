@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.request
 import warnings
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -31,14 +32,28 @@ class SetupError(Exception):
     pass
 
 
+def show(label, message, *, error=False):
+    stream = sys.stderr if error else sys.stdout
+    colors = {"OK": "32", "ACTION REQUIRED": "33", "ERROR": "31", "STEP": "36"}
+    prefix = label
+    if stream.isatty() and "NO_COLOR" not in os.environ:
+        prefix = f"\033[{colors.get(label, '36')}m{label}\033[0m"
+    print(f"{prefix}: {message}", file=stream, flush=True)
+
+
+def step(number, message):
+    print(flush=True)
+    show("STEP", f"{number}/9 — {message}")
+
+
 def ask(message):
-    return input(message + " [y/N] ").strip().lower() == "y"
+    return input("ACTION REQUIRED: " + message + " [y/N] ").strip().lower() == "y"
 
 
-def run(argv, *, capture=False, check=True, timeout=60):
+def run(argv, *, capture=False, check=True, timeout=60, input_text=None):
     try:
         result = subprocess.run(
-            argv, capture_output=capture, text=True, timeout=timeout
+            argv, capture_output=capture, text=True, timeout=timeout, input=input_text
         )
     except subprocess.TimeoutExpired as error:
         raise SetupError(
@@ -269,11 +284,117 @@ def submit_callback():
     return True
 
 
-def enroll():
+# This fixed helper runs under the system Python. Secrets arrive over stdin,
+# never through command arguments or a user-readable temporary file.
+WRITE_MDM = """
+import os, sys
+payload = sys.stdin.read()
+directory = '/var/lib/cloudflare-warp'
+os.makedirs(directory, mode=0o700, exist_ok=True)
+parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    fd = os.open('mdm.xml', os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                 0o600, dir_fd=parent)
+    with os.fdopen(fd, 'w') as output:
+        output.write(payload)
+finally:
+    os.close(parent)
+"""
+
+
+def enroll_headless():
+    registration = warp_json("registration", "show")
+    if registration is not None:
+        # Existing enrollment is preserved, including refusal of other teams.
+        enroll()
+        return
+    print(
+        "Terminal enrollment requires an administrator-issued service token "
+        "allowed by a dphispace Service Auth device-enrollment policy. "
+        "This device will have a service identity rather than your email identity."
+    )
+    if not ask(
+        "Configure terminal enrollment? Credentials will remain in root-only "
+        "/var/lib/cloudflare-warp/mdm.xml"
+    ):
+        raise SetupError("Terminal enrollment declined.")
+    run(["sudo", "-v"])
+    exists = run(
+        ["sudo", "test", "-e", "/var/lib/cloudflare-warp/mdm.xml"],
+        capture=True,
+        check=False,
+    )
+    if exists.returncode == 1:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            try:
+                client_id = getpass.getpass(
+                    "Service token Client ID (hidden): "
+                ).strip()
+                secret = getpass.getpass(
+                    "Service token Client Secret (hidden): "
+                ).strip()
+            except getpass.GetPassWarning as error:
+                raise SetupError(
+                    "An interactive terminal with hidden input is required."
+                ) from error
+        if not client_id or not secret:
+            raise SetupError("Both service-token credentials are required.")
+        config = ET.Element("dict")
+        for key, value in (
+            ("organization", TEAM),
+            ("auth_client_id", client_id),
+            ("auth_client_secret", secret),
+            ("service_mode", "warp"),
+        ):
+            ET.SubElement(config, "key").text = key
+            ET.SubElement(config, "string").text = value
+        ET.SubElement(config, "key").text = "onboarding"
+        ET.SubElement(config, "false")
+        ET.SubElement(config, "key").text = "auto_connect"
+        ET.SubElement(config, "integer").text = "1"
+        run(
+            ["sudo", "/usr/bin/python3", "-c", WRITE_MDM],
+            capture=True,
+            input_text=ET.tostring(config, encoding="unicode"),
+        )
+        client_id = secret = ""
+    elif exists.returncode == 0:
+        raise SetupError(
+            "Existing /var/lib/cloudflare-warp/mdm.xml requires administrator "
+            "review; it was not overwritten. Restart warp-svc after reviewing it."
+        )
+    else:
+        raise SetupError("Cannot inspect WARP managed configuration.")
+    run(["sudo", "systemctl", "restart", "warp-svc"], capture=True)
+    end = time.monotonic() + 120
+    while time.monotonic() < end:
+        registration = warp_json("registration", "show")
+        if registration is not None:
+            enroll()
+            return
+        time.sleep(2)
+    raise SetupError(
+        "Terminal enrollment incomplete. Ask your administrator to check "
+        "the service token and Service Auth enrollment policy. "
+        "The root-only configuration was retained for review."
+    )
+
+
+def enroll(*, manual_callback=None):
+    if manual_callback is None:
+        manual_callback = platform.system() == "Linux"
     registration = warp_json("registration", "show")
     started = False
     while registration is None:
         if not started:
+            if manual_callback:
+                show(
+                    "ACTION REQUIRED",
+                    "Complete email authentication in the browser. "
+                    "Decline Open Link / Open Cloudflare One: return here instead. "
+                    "Keep the success page open so you can copy its callback URL.",
+                )
             print(f"Enroll in {TEAM} using your approved email in the browser.")
             if not ask("Start browser enrollment and review Cloudflare's terms?"):
                 raise SetupError("Enrollment declined.")
@@ -286,7 +407,7 @@ def enroll():
             registration = warp_json("registration", "show")
             if registration is not None:
                 break
-            prompt_now = is_wsl()
+            prompt_now = manual_callback or is_wsl()
         else:
             prompt_now = True
         if prompt_now:
@@ -323,11 +444,48 @@ def enroll():
     while time.monotonic() < end:
         status = warp_json("status")
         if isinstance(status, dict) and status.get("status") == "Connected":
-            print(f"Cloudflare enrollment in {TEAM} verified; connected.")
+            show("OK", f"Cloudflare enrollment in {TEAM} verified; connected.")
             return
         time.sleep(2)
     raise SetupError(
         "WARP did not connect within 60 seconds. Check the client and other VPNs; setup has not disabled them."
+    )
+
+
+def ensure_warp_service(name):
+    if name != "Linux":
+        return
+    if not shutil.which("systemctl"):
+        raise SetupError(
+            "WARP service requires systemd. On WSL, enable systemd and restart "
+            "Ubuntu before rerunning setup; opening the GUI is not a substitute."
+        )
+    try:
+        active = run(["systemctl", "is-active", "warp-svc"], capture=True, check=False)
+        if active.returncode != 0:
+            if not ask(
+                "WARP background service is unavailable. Start warp-svc using sudo?"
+            ):
+                raise SetupError(
+                    "WARP service startup declined; enrollment has not started."
+                )
+            run(["sudo", "systemctl", "start", "warp-svc"], capture=True)
+            active = run(
+                ["systemctl", "is-active", "warp-svc"], capture=True, check=False
+            )
+            if active.returncode != 0:
+                raise SetupError("WARP background service did not become active.")
+    except OSError as error:
+        raise SetupError(
+            "Cannot start the WARP background service; check systemd support."
+        ) from error
+    except SetupError as error:
+        raise SetupError(
+            f"WARP service check failed: {error} No enrollment was replaced."
+        ) from error
+    show(
+        "OK",
+        "WARP background service is active; the Cloudflare One GUI is not required.",
     )
 
 
@@ -599,12 +757,17 @@ def main(argv=None):
     if not sys.stdin.isatty():
         raise SetupError("Run setup in an interactive terminal.")
     os.umask(0o077)
+    step(1, "Check platform")
     name, release = system()
+    show("OK", f"{name} platform supported")
     if arguments == ["--uninstall"]:
         uninstall(ROOT, name, release)
         return
-    if arguments:
+    headless = arguments == ["--headless"]
+    if arguments and not headless:
         raise SetupError("Unknown argument. Use bash scripts/setup-client.sh --help.")
+    if headless and name != "Linux":
+        raise SetupError("Terminal service-token setup currently supports Linux only.")
     ca = ROOT / "certs/omnicloud-platform-root-ca.crt"
     verify_ca(ca)
     print(
@@ -613,14 +776,31 @@ def main(argv=None):
     print(
         "DPhi must approve your enrollment email and supply your OmniCloud username and Tenant ID."
     )
+    step(2, "Verify and configure certificate trust")
     install_ca(ca, name, release)
+    show("OK", "Bundled CA fingerprint verified; CLI trust configured")
+    step(3, "Check Cloudflare installation")
     install_warp(name, release)
+    show("OK", "Cloudflare command-line client available")
+    step(4, "Check WARP background service")
+    ensure_warp_service(name)
     print("Review Cloudflare's terms: https://www.cloudflare.com/application/terms/")
     if not ask("Do you agree to Cloudflare's terms to configure the client?"):
         raise SetupError("Cloudflare terms were not accepted.")
-    enroll()
+    step(5, "Enroll and verify Cloudflare identity")
+    if headless:
+        enroll_headless()
+    else:
+        enroll(manual_callback=name == "Linux")
+    step(6, "Confirm WARP connection")
+    show("OK", "WARP connection verified")
+    step(7, "Install OmniCloud CLI")
     cli = install_cli(ROOT)
+    show("OK", "OmniCloud CLI installed")
+    step(8, "Verify ground HTTPS readiness")
     check_ground(ca)
+    show("OK", f"Ground ready: {ENDPOINT}")
+    step(9, "Launch OmniCloud CLI")
     username, tenant = identity("OmniCloud username: "), identity("Tenant ID: ")
     command = [str(cli), username, tenant, "--endpoint", ENDPOINT, "--dev"]
     print(
@@ -639,8 +819,9 @@ if __name__ == "__main__":
     try:
         main()
     except (SetupError, KeyboardInterrupt, EOFError, OSError) as error:
-        print(
-            f"Setup stopped: {error or 'interrupted'}. Rerun the same command to resume.",
-            file=sys.stderr,
+        show(
+            "ERROR",
+            f"{str(error).rstrip(chr(46)) or 'Interrupted'}. Rerun the same command to resume.",
+            error=True,
         )
         sys.exit(1)

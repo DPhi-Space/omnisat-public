@@ -3,11 +3,13 @@
 set -euo pipefail
 setup_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ "${1:-}" == --help ]]; then
-  echo 'Usage: bash scripts/setup-client.sh [--uninstall]'
+  echo 'Usage: bash scripts/setup-client.sh [--uninstall | --headless]'
   echo 'Guided macOS / Ubuntu / Debian / Arch Linux (including Omarchy) setup. Requires an interactive terminal.'
   exit 0
 fi
 setup_uninstall=false
+setup_headless=false
+if [[ "${1:-}" == --headless ]]; then setup_headless=true; shift; fi
 if [[ "${1:-}" == --uninstall ]]; then setup_uninstall=true; shift; fi
 if [[ $# -ne 0 ]]; then echo 'Unknown argument. Use --help.' >&2; exit 2; fi
 if [[ "$EUID" -eq 0 ]]; then echo 'Run as your normal user, without sudo.' >&2; exit 1; fi
@@ -82,5 +84,8 @@ if ! find_setup_python; then
 fi
 if [[ "$setup_uninstall" == true ]]; then
   exec "$setup_python" "$setup_root/scripts/setup_client.py" --uninstall
+fi
+if [[ "$setup_headless" == true ]]; then
+  exec "$setup_python" "$setup_root/scripts/setup_client.py" --headless
 fi
 exec "$setup_python" "$setup_root/scripts/setup_client.py"

@@ -38,6 +38,7 @@ use and should be reserved for intentional local development.
 | `build` | `b` | `create`, `list`, `history`, `get`, `logs`, `cancel`, `wait` |
 | `image` | `i` | `list` |
 | `storage` | `s` | `create`, `get`, `list`, `summary`, `delete`, `files`, `uplink`, `downlink` |
+| `telemetry` | — | `orbit` (optional `--watch`, `--json`) |
 | `ai` | `a` | `models`, `chat` |
 | `billing` | `bl` | `control get`, `plan`, `usage`, `statement current`, `statement list`, `statement get`, `statement history` |
 
@@ -47,6 +48,14 @@ authenticating:
 ```bash
 omnicloud-cli USERNAME TENANT RESOURCE ACTION --help
 ```
+
+## Orbital telemetry
+
+`telemetry orbit` is a foreground read through GSM, outside the onboard queue.
+It requires an explicit/configured GSM endpoint. Add `--watch` for updates until
+Ctrl+C, or `--json` for a snapshot/JSON lines. It uses ground authentication and
+remains available outside contact. See [orbital telemetry](../guides/telemetry.md#current-orbital-state-through-gsm)
+for fields, reference frames, freshness and deployment requirements.
 
 ## Accepting work
 

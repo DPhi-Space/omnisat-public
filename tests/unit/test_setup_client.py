@@ -260,7 +260,7 @@ def test_browser_enrollment_verifies_callback_then_connects():
         patch.object(S.time, "sleep"),
         patch.object(S, "is_wsl", return_value=False),
     ):
-        S.enroll()
+        S.enroll(manual_callback=False)
     assert [c.args[0] for c in run.call_args_list] == [
         ["warp-cli", "--accept-tos", "registration", "new", S.TEAM],
         ["warp-cli", "--accept-tos", "connect"],
@@ -277,7 +277,7 @@ def test_callback_timeout_does_not_connect():
         patch.object(S.time, "monotonic", side_effect=[0, 121]),
     ):
         with pytest.raises(S.SetupError, match="Enrollment cancelled"):
-            S.enroll()
+            S.enroll(manual_callback=False)
     assert len(run.call_args_list) == 1
 
 
@@ -833,3 +833,163 @@ def test_wsl_cancel_does_not_connect():
         with pytest.raises(S.SetupError, match="cancelled"):
             S.enroll()
     assert len(run.call_args_list) == 1
+
+
+@pytest.mark.parametrize(
+    "restart,success", [(False, True), (True, True), (True, False)]
+)
+def test_warp_service_separate_from_gui(restart, success, capsys):
+    replies = (
+        [SimpleNamespace(returncode=0)]
+        if not restart
+        else [
+            SimpleNamespace(returncode=3),
+            SimpleNamespace(returncode=0),
+            SimpleNamespace(returncode=0 if success else 3),
+        ]
+    )
+    with (
+        patch.object(S.shutil, "which", return_value="/bin/systemctl"),
+        patch.object(S, "ask", return_value=True),
+        patch.object(S, "run", side_effect=replies) as run,
+    ):
+        if success:
+            S.ensure_warp_service("Linux")
+            assert "GUI is not required" in capsys.readouterr().out
+        else:
+            with pytest.raises(S.SetupError, match="service check failed"):
+                S.ensure_warp_service("Linux")
+    commands = [c.args[0] for c in run.call_args_list]
+    assert all("warp-svc" in c for c in commands)
+    if restart:
+        assert ["sudo", "systemctl", "start", "warp-svc"] in commands
+
+
+def test_service_start_declined_before_enrollment():
+    with (
+        patch.object(S.shutil, "which", return_value="/bin/systemctl"),
+        patch.object(S, "ask", return_value=False),
+        patch.object(S, "run", return_value=SimpleNamespace(returncode=3)) as run,
+    ):
+        with pytest.raises(S.SetupError, match="declined"):
+            S.ensure_warp_service("Linux")
+    assert run.call_count == 1
+
+
+def test_wsl_without_systemd_is_actionable():
+    with (
+        patch.object(S.shutil, "which", return_value=None),
+        patch.object(S, "run") as run,
+    ):
+        with pytest.raises(S.SetupError, match="enable systemd"):
+            S.ensure_warp_service("Linux")
+    run.assert_not_called()
+
+
+def test_ubuntu_callback_is_immediate_and_instructions_precede_browser(capsys):
+    def run(argv, **kwargs):
+        if "new" in argv:
+            assert "Decline Open Link" in capsys.readouterr().out
+        assert argv[0] == "warp-cli"
+        assert kwargs.get("capture") is True
+        return SimpleNamespace(returncode=0)
+
+    with (
+        patch.object(S.platform, "system", return_value="Linux"),
+        patch.object(S, "is_wsl", return_value=False),
+        patch.object(S, "ask", return_value=True),
+        patch.object(
+            S,
+            "warp_json",
+            side_effect=[None, None, {"organization": S.TEAM}, {"status": "Connected"}],
+        ),
+        patch.object(S, "run", side_effect=run),
+        patch("builtins.input", return_value="p"),
+        patch.object(
+            S.getpass,
+            "getpass",
+            return_value="com.cloudflare.warp://dphispace.cloudflareaccess.com/auth?token=secret",
+        ),
+        patch.object(S.time, "sleep") as sleep,
+    ):
+        S.enroll()
+    sleep.assert_not_called()
+    assert "secret" not in capsys.readouterr().out
+
+
+def test_no_color_and_plain_redirected_output(capsys):
+    with (
+        patch.dict(S.os.environ, {"NO_COLOR": "1"}),
+        patch.object(S.sys.stdout, "isatty", return_value=True),
+    ):
+        S.step(1, "Check platform")
+        S.show("OK", "Ready")
+        S.show("ERROR", "Stopped", error=True)
+    result = capsys.readouterr()
+    assert "\033" not in result.out + result.err
+    assert "STEP: 1/9" in result.out
+    assert "OK: Ready" in result.out
+    assert "ERROR: Stopped" in result.err
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires a POSIX terminal")
+def test_callback_terminal_input_is_hidden():
+    import errno
+    import pty
+    import select
+    import time
+
+    master, slave = pty.openpty()
+    script = """
+import importlib.util, sys
+from types import SimpleNamespace
+spec=importlib.util.spec_from_file_location("setup",sys.argv[1])
+s=importlib.util.module_from_spec(spec);spec.loader.exec_module(s)
+s.run=lambda *args,**kwargs: SimpleNamespace(returncode=0)
+assert s.submit_callback()
+print("CALLBACK_ACCEPTED")
+"""
+    child = subprocess.Popen(
+        [
+            str(Path(S.sys.executable)),
+            "-c",
+            script,
+            str(S.ROOT / "scripts/setup_client.py"),
+        ],
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        start_new_session=True,
+    )
+    os.close(slave)
+    output = b""
+    sent = False
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if select.select([master], [], [], 0.1)[0]:
+                try:
+                    data = os.read(master, 65536)
+                except OSError as error:
+                    if error.errno == errno.EIO:
+                        break
+                    raise
+                if not data:
+                    break
+                output += data
+                if not sent and b"Callback URL (hidden):" in output:
+                    os.write(
+                        master,
+                        b"com.cloudflare.warp://dphispace.cloudflareaccess.com/auth?token=terminal-secret\n",
+                    )
+                    sent = True
+            if child.poll() is not None:
+                break
+        assert child.wait(timeout=2) == 0
+        assert b"CALLBACK_ACCEPTED" in output
+        assert b"terminal-secret" not in output
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        os.close(master)

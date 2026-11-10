@@ -50,6 +50,10 @@ def capture_inputs(args):
         raise ValueError(
             "run exec is not supported in the queue; use a direct terminal."
         )
+    if args.command == "telemetry":
+        raise ValueError(
+            "Orbital telemetry is a foreground read, not a queued onboard command."
+        )
     for name in ("workload", "request"):
         path = getattr(args, name, None)
         if path is not None:
@@ -539,7 +543,13 @@ async def inline_queue_prompt(options, status, transport, session_options):
                             help_document(parser, help_args[:-1]).rich_text(status.mode)
                         )
                     else:
-                        queue.submit(parser.parse_args(words))
+                        command = parser.parse_args(words)
+                        if command.command == "telemetry":
+                            await cli._run_orbit(
+                                options, command, password=queue.password
+                            )
+                        else:
+                            queue.submit(command)
                 except KeyboardInterrupt:
                     cli.console.print(
                         "Input cleared. Background execution continues; use queue controls."
@@ -548,8 +558,8 @@ async def inline_queue_prompt(options, status, transport, session_options):
                     return
                 except SystemExit:
                     pass
-                except (ValueError, OSError) as error:
-                    cli.console.print(str(error), markup=False)
+                except (ValueError, RuntimeError, httpx.HTTPError, OSError) as error:
+                    cli.console.print(cli._format_error(error), markup=False)
         finally:
             status.invalidate = previous
             await queue.close(worker)

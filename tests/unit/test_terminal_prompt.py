@@ -71,7 +71,7 @@ asyncio.run(main())
 
 
 class Terminal:
-    def __init__(self, layout, monkeypatch):
+    def __init__(self, layout, monkeypatch, *, child=CHILD):
         import pty
         import termios
 
@@ -79,6 +79,7 @@ class Terminal:
         termios.tcsetwinsize(slave, (18, 80))
         self.signal_reader, signal_writer = os.pipe()
         self.signals = b""
+        self.raw = bytearray()
         self.screen = pyte.Screen(80, 18)
         self.stream = pyte.Stream(self.screen)
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
@@ -91,7 +92,7 @@ class Terminal:
         )
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2] / "src")
         self.process = subprocess.Popen(
-            [sys.executable, "-u", "-c", CHILD],
+            [sys.executable, "-u", "-c", child],
             stdin=slave,
             stdout=slave,
             stderr=slave,
@@ -114,6 +115,7 @@ class Terminal:
                 if fd == self.signal_reader:
                     self.signals += data
                 else:
+                    self.raw.extend(data)
                     self.stream.feed(self.decoder.decode(data))
                     if b"\x1b[6n" in data:
                         self.send(
@@ -193,5 +195,79 @@ def test_prompt_survives_rendered_long_path_and_validation_error(monkeypatch, co
         terminal.until(
             lambda: "dphi> next" in terminal.screen.display[terminal.screen.cursor.y]
         )
+    finally:
+        terminal.close()
+
+
+ORBIT_CHILD = r"""
+import asyncio, os
+from types import SimpleNamespace as NS
+from omnicloud_cli import command_line as cli
+from omnicloud_cli.orbit import OrbitClient
+from omnicloud_cli.workspace import Workspace
+
+calls = 0
+async def login(*args):
+    pass
+async def snapshot(*args):
+    global calls
+    calls += 1
+    if calls == 4 and os.environ.get('ORBIT_FINISH') == 'error':
+        raise RuntimeError('test orbital feed failure')
+    os.write(int(os.environ['TEST_SIGNALS']), b'U')
+    return dict(status='stale' if calls == 2 else 'current', age_seconds=0,
+        observation=dict(run_id='run-1', simulation_time='2026-11-09T12:00:00Z',
+        frame='TEME', position_km=dict(x=1,y=2,z=3), velocity_km_s=dict(x=4,y=5,z=6),
+        latitude_deg=46, longitude_deg=6, altitude_km=550))
+OrbitClient.login = login
+OrbitClient.snapshot = snapshot
+cli._cached_ids = lambda *args: []
+
+async def main():
+    view = Workspace(NS(layout='right', username='test', tenant='test',
+        gsm_url='https://gsm.test', error_policy='fail'),
+        NS(mode='realistic', connection='disconnected', invalidate=lambda: None),
+        NS(begin_command=lambda **kwargs: None), {'password':'test'})
+    task = asyncio.create_task(view.run())
+    while not (view.app and view.app.is_running and view.app.renderer._last_screen):
+        await asyncio.sleep(.01)
+    os.write(int(os.environ['TEST_SIGNALS']), b'R')
+    while not task.done():
+        # Exercise status invalidations while the fullscreen renderer is suspended.
+        view.queue.notify()
+        await asyncio.sleep(.05)
+    await task
+asyncio.run(main())
+"""
+
+
+@pytest.mark.parametrize("finish", ["cancel", "error"])
+def test_orbital_watch_suspends_workspace_once_and_restores_it(monkeypatch, finish):
+    import signal
+
+    monkeypatch.setenv("ORBIT_FINISH", finish)
+    terminal = Terminal("right", monkeypatch, child=ORBIT_CHILD)
+    enter, leave = b"\x1b[?1049h", b"\x1b[?1049l"
+    try:
+        terminal.until(lambda: b"R" in terminal.signals)
+        terminal.read(0.2)
+        initial_enter, initial_leave = (
+            terminal.raw.count(enter),
+            terminal.raw.count(leave),
+        )
+        terminal.send("telemetry orbit --watch\r")
+        terminal.until(lambda: terminal.signals.count(b"U") >= 3)
+        assert terminal.raw.count(enter) == initial_enter
+        assert terminal.raw.count(leave) == initial_leave + 1
+        assert "TEME" in "\n".join(terminal.screen.display)
+        if finish == "cancel":
+            os.kill(terminal.process.pid, signal.SIGINT)
+        terminal.until(lambda: terminal.raw.count(enter) == initial_enter + 1)
+        terminal.read(0.2)
+        assert terminal.raw.count(enter) == initial_enter + 1
+        assert terminal.raw.count(leave) == initial_leave + 1
+        assert b"lost sys.stderr" not in terminal.raw
+        assert b"TypeError" not in terminal.raw
+        assert "dphi>" in "\n".join(terminal.screen.display)
     finally:
         terminal.close()

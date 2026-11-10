@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import json
 import os
 import shlex
 import sys
@@ -9,7 +10,9 @@ from bisect import bisect_right
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 
+import httpx
 from prompt_toolkit import Application
+from prompt_toolkit.application import in_terminal
 from prompt_toolkit.data_structures import Point
 from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition
@@ -104,6 +107,7 @@ class Workspace:
         self.done = False
         self.login_future = None
         self.local_tasks = set()
+        self.orbit_task = None
         self.local_output = False
         self.shutdown_messages = []
         session_options = dict(session_options)
@@ -595,7 +599,17 @@ class Workspace:
                 self.show_help([word for word in words if word not in {"--help", "-h"}])
             else:
                 with redirect_stdout(output), redirect_stderr(output):
-                    self.queue.submit(self.parser.parse_args(words))
+                    command = self.parser.parse_args(words)
+                    if command.command == "telemetry":
+                        if self.orbit_task is not None:
+                            raise ValueError("An orbital view is already active.")
+                        self.orbit_task = asyncio.create_task(
+                            self.foreground_orbit(command)
+                        )
+                        self.local_tasks.add(self.orbit_task)
+                        self.orbit_task.add_done_callback(self.local_tasks.discard)
+                    else:
+                        self.queue.submit(command)
         except SystemExit:
             pass
         except (ValueError, OSError) as error:
@@ -604,6 +618,43 @@ class Workspace:
             self.local_output = False
             if output.getvalue():
                 self.message(output.getvalue().rstrip())
+
+    async def foreground_orbit(self, command):
+        from omnicloud_cli import command_line as cli
+        from omnicloud_cli.orbit import orbital_table
+
+        def render(value):
+            self.append(
+                lambda console: console.print(
+                    json.dumps(value)
+                    if getattr(command, "json", False)
+                    else orbital_table(value),
+                    markup=False,
+                )
+            )
+
+        try:
+            if command.watch or not self.queue.password:
+                async with in_terminal():
+                    await cli._run_orbit(
+                        self.queue.options,
+                        command,
+                        password=self.queue.password,
+                        render_snapshot=render,
+                    )
+                if command.watch:
+                    self.message("Orbital watch stopped.")
+            else:
+                await cli._run_orbit(
+                    self.queue.options,
+                    command,
+                    password=self.queue.password,
+                    render_snapshot=render,
+                )
+        except (ValueError, RuntimeError, httpx.HTTPError, OSError) as error:
+            self.message(cli._format_error(error))
+        finally:
+            self.orbit_task = None
 
     def accept_password(self, buffer):
         if buffer.text and self.login_future and not self.login_future.done():

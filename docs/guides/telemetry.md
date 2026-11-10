@@ -1,4 +1,72 @@
-# Query historical telemetry
+# Orbital and historical telemetry
+
+## Current orbital state through GSM
+
+Use `telemetry orbit` to read the latest complete simulated orbital observation.
+No workload is required. All requests go through your configured GSM endpoint;
+this ground-only feature remains available outside satellite contact in both
+REALISTIC and DEV modes. It does not use DEV permission to bypass onboard gates.
+The GSM deployment must support orbital telemetry and have ground authentication
+configured. Otherwise the CLI reports that an operator upgrade or configuration
+is required.
+
+From the repository root, using your assigned username and Tenant ID:
+
+```bash
+SSL_CERT_FILE="$PWD/certs/omnicloud-platform-root-ca.crt" \
+  omnicloud-cli USERNAME TENANT --endpoint https://ground-stable.dphi.space \
+  telemetry orbit
+```
+
+Inside the authenticated CLI workspace:
+
+```text
+telemetry orbit
+telemetry orbit --watch
+telemetry orbit --json
+telemetry orbit --watch --json
+```
+
+The default command prints one snapshot. Watch polls once per second in a
+foreground view; Ctrl+C stops it and returns to the prompt, or exits a standalone
+watch successfully. Telemetry reads are separate from the onboard command queue:
+an onboard command waiting for contact does not block orbital access. Already
+queued onboard work can continue while the foreground view is open.
+
+`--json` prints one JSON object for a snapshot and one object per line during
+watch. It can also precede the resource name for standalone commands.
+
+| Value | Meaning |
+| --- | --- |
+| `observation.run_id` | Simulator run identity; observations from different runs are never combined. |
+| `observation.simulation_time` | Source observation time, RFC 3339 UTC; this is simulation time, not workstation time. |
+| `observation.frame` | Cartesian vector reference frame. The current SGP4 backend emits TEME, despite the legacy topic name containing `icrf`. |
+| `observation.position_km` | Cartesian `x`, `y`, `z` position in km. |
+| `observation.velocity_km_s` | Cartesian `x`, `y`, `z` velocity in km/s in the same frame. |
+| `observation.latitude_deg`, `longitude_deg`, `altitude_km` | Ground location: angles in degrees and altitude in km. |
+| `age_seconds` | Wall-clock seconds since GSM received the latest complete orbital observation. |
+| `status` | `current`, `stale` or `unavailable`. |
+
+Ground position and vectors must share a source timestamp and run identity.
+An observation is stale immediately on feed disconnection, or after five seconds
+without a newer complete observation by default. Duplicate observations do not
+refresh freshness. A paused simulation can therefore show stale data even while
+the stream remains connected.
+
+Stale observations remain visible with their original simulation timestamp;
+the CLI never extrapolates them. Before a complete observation exists, or after
+a simulator run change until a new complete observation arrives, `observation`
+is `null` and status is `unavailable`. If GSM becomes unreachable during watch,
+the last displayed observation is marked stale and polling continues. Login or
+authorization failures stop the command; a failed one-shot request exits with an
+error. A successful stale or unavailable snapshot is still a valid response.
+
+All authenticated customers on the same GSM endpoint see the same satellite's
+orbital state. Normal customer token validation and the expected Tenant ID still
+apply. This is simulator truth for observation, not received flight telemetry,
+subsystem health, an orbit prediction, or historical metrics.
+
+## Query historical telemetry
 
 Call the telemetry API from a workload using the authentication pattern in
 [Call OmniCloud APIs from a workload](workload-api.md).
