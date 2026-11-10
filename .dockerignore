@@ -1,0 +1,15 @@
+# Allowlist: operator files, archives and IaC never enter the build context.
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!docusaurus.config.js
+!sidebars.js
+!docs/
+!docs/**
+!src/
+!src/**
+!static/
+!static/**
+!deployment/
+!deployment/nginx.conf
