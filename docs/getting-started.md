@@ -117,12 +117,11 @@ On Ubuntu, Ubuntu WSL and other supported Linux distributions, setup uses browse
 email authentication with a terminal callback. It does not launch the Cloudflare
 One GUI. On the success page, **decline Open Link / Open Cloudflare One** and
 return to the terminal. Keep that page open until registration is verified.
-Setup offers a terminal menu immediately: paste a callback, wait, restart enrollment,
-or cancel. To paste a callback, finish browser authentication, view the success
+Setup goes directly to a hidden callback prompt. Finish browser authentication, view the success
 page source, and copy the entire `com.cloudflare.warp://dphispace.cloudflareaccess.com/auth?token=...`
 URL into the hidden prompt. Setup passes it to the Linux client and verifies the
 organization and connection. The callback is a credential: do not share it.
-If rejected or expired, select restart enrollment and obtain a fresh callback.
+If rejected or expired, setup offers to restart enrollment for a fresh callback or cancel.
 A browser success message alone does not confirm registration. If your browser
 remembers permission to launch Cloudflare One, decline that handoff rather than
 closing the GUI mid-authentication. Setup does not change browser protocol handlers.
@@ -130,7 +129,9 @@ The Linux background `warp-svc` service must remain running, independently of th
 GUI; setup checks it and offers to start it with sudo if needed. If WSL lacks
 systemd, setup reports that separately from an incomplete browser callback.
 
-Setup displays nine numbered steps with `OK`, `ACTION REQUIRED` and `ERROR`
+Setup displays the DPhi artwork when it fits the terminal, or a compact text title
+in narrower terminals. Redirected output uses the text title. Python bootstrap
+messages may appear first when Python needs installing. Setup displays eight numbered steps with `OK`, `ACTION REQUIRED` and `ERROR`
 messages. Package-manager prompts remain visible. Callback input is hidden and
 progress output does not animate while you type. Color is optional and can be
 disabled with `NO_COLOR=1`; bootstrap requires no formatting package.

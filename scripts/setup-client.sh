@@ -69,10 +69,6 @@ if ! find_setup_python; then
     sudo apt-get update
     sudo apt-get install python3 python3-venv
     if ! find_setup_python; then
-  if [[ "$setup_uninstall" == true ]]; then
-    echo 'Uninstall requires Python 3.12+. No dependencies will be installed during removal.' >&2
-    exit 1
-  fi
       echo 'Your distribution supplies Python older than 3.12. Install Python 3.12+ with venv support, then rerun setup.' >&2
       exit 1
     fi

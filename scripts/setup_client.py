@@ -41,9 +41,19 @@ def show(label, message, *, error=False):
     print(f"{prefix}: {message}", file=stream, flush=True)
 
 
+def banner(*, uninstall=False):
+    artwork = (ROOT / "scripts/setup-banner.txt").read_text()
+    width = shutil.get_terminal_size(fallback=(80, 24)).columns
+    if sys.stdout.isatty() and width >= max(map(len, artwork.splitlines())):
+        print(artwork, end="", flush=True)
+    else:
+        print("DPHI SPACE", flush=True)
+    print("OmniCloud uninstall" if uninstall else "OmniCloud setup", flush=True)
+
+
 def step(number, message):
     print(flush=True)
-    show("STEP", f"{number}/9 — {message}")
+    show("STEP", f"{number}/8 — {message}")
 
 
 def ask(message):
@@ -88,7 +98,7 @@ def system():
 
 def install_warp(name, release):
     if shutil.which("warp-cli"):
-        print("Using the existing Cloudflare client; no upgrade requested.")
+        show("OK", "Using the existing Cloudflare client; no upgrade requested.")
         return
     if name == "Linux" and is_arch(release):
         helper = shutil.which("paru") or shutil.which("yay")
@@ -236,9 +246,10 @@ def is_wsl():
 
 
 def submit_callback():
-    print(
+    show(
+        "ACTION REQUIRED",
         "On the browser success page, view page source and copy the full "
-        "com.cloudflare.warp:// callback URL. Do not paste your password."
+        "com.cloudflare.warp:// callback URL. Do not paste your password.",
     )
     try:
         with warnings.catch_warnings():
@@ -261,8 +272,9 @@ def submit_callback():
     except ValueError:
         valid = False
     if not valid:
-        print(
-            "Invalid callback URL. Copy the full URL for dphispace from the success page."
+        show(
+            "ERROR",
+            "Invalid callback URL. Copy the full URL for dphispace from the success page.",
         )
         return False
     try:
@@ -272,13 +284,14 @@ def submit_callback():
             check=False,
         )
     except SetupError:
-        print("Callback submission timed out. Check registration or try again.")
+        show("ERROR", "Callback submission timed out. Check registration or try again.")
         return False
     finally:
         callback = ""
     if result.returncode:
-        print(
-            "Callback rejected or expired. Start fresh enrollment to obtain a new URL."
+        show(
+            "ERROR",
+            "Callback rejected or expired. Start fresh enrollment to obtain a new URL.",
         )
         return False
     return True
@@ -396,7 +409,7 @@ def enroll(*, manual_callback=None):
                     "Keep the success page open so you can copy its callback URL.",
                 )
             print(f"Enroll in {TEAM} using your approved email in the browser.")
-            if not ask("Start browser enrollment and review Cloudflare's terms?"):
+            if not ask("Start browser enrollment?"):
                 raise SetupError("Enrollment declined.")
             run(
                 ["warp-cli", "--accept-tos", "registration", "new", TEAM],
@@ -411,23 +424,14 @@ def enroll(*, manual_callback=None):
         else:
             prompt_now = True
         if prompt_now:
-            choice = (
-                input(
-                    "Registration missing: [p]aste callback, [w]ait, "
-                    "[r]estart enrollment, or [c]ancel: "
-                )
-                .strip()
-                .lower()
-            )
-            if choice == "p":
-                submit_callback()
-                registration = warp_json("registration", "show")
+            submit_callback()
+            registration = warp_json("registration", "show")
+            if registration is not None:
                 continue
-            if choice == "r":
-                started = False
-                continue
-            if choice != "w":
+            if not ask("Start fresh browser enrollment?"):
                 raise SetupError("Enrollment cancelled; rerun setup to resume.")
+            started = False
+            continue
         end = time.monotonic() + 120
         while time.monotonic() < end:
             registration = warp_json("registration", "show")
@@ -528,7 +532,9 @@ def install_ca(ca, name, release):
         run(["sudo", "install", "-Dm0644", str(ca), str(target)])
     # Refresh even on reruns, including recovery from an interrupted refresh.
     run(["sudo", refresh])
-    print("OmniCloud CA installed in Linux system trust. Uninstall retains this CA.")
+    show(
+        "OK", "OmniCloud CA installed in Linux system trust. Uninstall retains this CA."
+    )
 
 
 def install_cli(root):
@@ -582,7 +588,10 @@ def identity(prompt):
         value = input(prompt).strip()
         if value and not value.startswith("-") and not any(ord(c) < 32 for c in value):
             return value
-        print("Enter a nonempty value without control characters or a leading dash.")
+        show(
+            "ACTION REQUIRED",
+            "Enter a nonempty value without control characters or a leading dash.",
+        )
 
 
 APT_SOURCE = Path("/etc/apt/sources.list.d/cloudflare-client.list")
@@ -757,6 +766,7 @@ def main(argv=None):
     if not sys.stdin.isatty():
         raise SetupError("Run setup in an interactive terminal.")
     os.umask(0o077)
+    banner(uninstall=arguments == ["--uninstall"])
     step(1, "Check platform")
     name, release = system()
     show("OK", f"{name} platform supported")
@@ -792,15 +802,13 @@ def main(argv=None):
         enroll_headless()
     else:
         enroll(manual_callback=name == "Linux")
-    step(6, "Confirm WARP connection")
-    show("OK", "WARP connection verified")
-    step(7, "Install OmniCloud CLI")
+    step(6, "Install OmniCloud CLI")
     cli = install_cli(ROOT)
     show("OK", "OmniCloud CLI installed")
-    step(8, "Verify ground HTTPS readiness")
+    step(7, "Verify ground HTTPS readiness")
     check_ground(ca)
     show("OK", f"Ground ready: {ENDPOINT}")
-    step(9, "Launch OmniCloud CLI")
+    step(8, "Launch OmniCloud CLI")
     username, tenant = identity("OmniCloud username: "), identity("Tenant ID: ")
     command = [str(cli), username, tenant, "--endpoint", ENDPOINT, "--dev"]
     print(

@@ -271,9 +271,9 @@ def test_callback_timeout_does_not_connect():
     with (
         patch.object(S, "warp_json", return_value=None),
         patch.object(S, "run") as run,
-        patch.object(S, "ask", return_value=True),
+        patch.object(S, "ask", side_effect=[True, False]),
         patch.object(S, "is_wsl", return_value=False),
-        patch("builtins.input", return_value="c"),
+        patch.object(S, "submit_callback", return_value=False),
         patch.object(S.time, "monotonic", side_effect=[0, 121]),
     ):
         with pytest.raises(S.SetupError, match="Enrollment cancelled"):
@@ -359,9 +359,18 @@ def test_repeat_login_quotes_inputs_and_does_not_store_password(capsys):
         patch.object(S.sys.stdin, "isatty", return_value=True),
         patch.object(S.os, "umask"),
         patch.object(S, "system", return_value=("Darwin", {})),
-        patch.object(S, "ask", return_value=True),
+        patch.object(S, "ask", return_value=True) as approval,
         patch.object(S, "install_warp"),
-        patch.object(S, "enroll"),
+        patch.object(
+            S,
+            "enroll",
+            side_effect=lambda **kwargs: (
+                approval.assert_called_once_with(
+                    "Do you agree to Cloudflare's terms to configure the client?"
+                ),
+                S.show("OK", "Cloudflare enrollment in dphispace verified; connected."),
+            ),
+        ),
         patch.object(S, "install_ca"),
         patch.object(S, "install_cli", return_value=Path("/tmp/a space/omnicloud-cli")),
         patch.object(S, "check_ground"),
@@ -375,7 +384,13 @@ def test_repeat_login_quotes_inputs_and_does_not_store_password(capsys):
     assert argv[1:3] == ["user $(touch nope)", "tenant with space"]
     assert argv[-1] == "--dev"
     assert launch.call_args.args[2]["SSL_CERT_FILE"].endswith(".crt")
-    assert "'user $(touch nope)'" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "'user $(touch nope)'" in output
+    assert [
+        line.split(" — ")[0] for line in output.splitlines() if line.startswith("STEP:")
+    ] == [f"STEP: {number}/8" for number in range(1, 9)]
+    assert output.count("verified; connected.") == 1
+    assert "WARP connection verified" not in output
 
 
 def test_command_deadline_and_nonzero_do_not_disclose_output():
@@ -809,7 +824,7 @@ def test_wsl_callback_and_retry(retry, capsys):
         patch.object(S, "warp_json", side_effect=replies),
         patch.object(S, "is_wsl", return_value=True),
         patch.object(S, "ask", return_value=True),
-        patch("builtins.input", side_effect=["p", "r", "p"] if retry else ["p"]),
+        patch("builtins.input", side_effect=AssertionError("Unexpected menu prompt")),
         patch.object(
             S.getpass,
             "getpass",
@@ -826,8 +841,8 @@ def test_wsl_cancel_does_not_connect():
     with (
         patch.object(S, "warp_json", return_value=None),
         patch.object(S, "is_wsl", return_value=True),
-        patch.object(S, "ask", return_value=True),
-        patch("builtins.input", return_value="c"),
+        patch.object(S, "ask", side_effect=[True, False]),
+        patch.object(S, "submit_callback", return_value=False),
         patch.object(S, "run") as run,
     ):
         with pytest.raises(S.SetupError, match="cancelled"):
@@ -904,7 +919,7 @@ def test_ubuntu_callback_is_immediate_and_instructions_precede_browser(capsys):
             side_effect=[None, None, {"organization": S.TEAM}, {"status": "Connected"}],
         ),
         patch.object(S, "run", side_effect=run),
-        patch("builtins.input", return_value="p"),
+        patch("builtins.input", side_effect=AssertionError("Unexpected menu prompt")),
         patch.object(
             S.getpass,
             "getpass",
@@ -927,7 +942,7 @@ def test_no_color_and_plain_redirected_output(capsys):
         S.show("ERROR", "Stopped", error=True)
     result = capsys.readouterr()
     assert "\033" not in result.out + result.err
-    assert "STEP: 1/9" in result.out
+    assert "STEP: 1/8" in result.out
     assert "OK: Ready" in result.out
     assert "ERROR: Stopped" in result.err
 
@@ -993,3 +1008,42 @@ print("CALLBACK_ACCEPTED")
             child.kill()
             child.wait()
         os.close(master)
+
+
+@pytest.mark.parametrize(
+    "columns,terminal,uninstall,no_color,full",
+    [
+        (160, True, False, False, True),
+        (160, True, True, True, True),
+        (80, True, False, False, False),
+        (0, True, False, False, False),
+        (160, False, False, False, False),
+    ],
+)
+def test_setup_banner_adapts_to_output(
+    columns, terminal, uninstall, no_color, full, capsys
+):
+    with (
+        patch.object(S.sys.stdout, "isatty", return_value=terminal),
+        patch.object(
+            S.shutil, "get_terminal_size", return_value=os.terminal_size((columns, 24))
+        ),
+        patch.dict(S.os.environ, {"NO_COLOR": "1"} if no_color else {}),
+    ):
+        S.banner(uninstall=uninstall)
+    output = capsys.readouterr().out
+    artwork = (S.ROOT / "scripts/setup-banner.txt").read_text()
+    assert output == (artwork if full else "DPHI SPACE\n") + (
+        "OmniCloud uninstall\n" if uninstall else "OmniCloud setup\n"
+    )
+    assert "\033" not in output
+
+
+def test_banner_unknown_terminal_width_uses_compact_title(capsys):
+    with (
+        patch.object(S.sys.stdout, "isatty", return_value=True),
+        patch.dict(S.os.environ, {}, clear=True),
+        patch.object(S.os, "get_terminal_size", side_effect=OSError),
+    ):
+        S.banner()
+    assert capsys.readouterr().out == "DPHI SPACE\nOmniCloud setup\n"
