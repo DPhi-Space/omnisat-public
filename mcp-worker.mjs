@@ -27,11 +27,11 @@ async function start() {
     try {
       const upstream = await fetch(endpoint, {method, headers, body: body?.length ? body : undefined, signal: AbortSignal.timeout(workerData.timeout)});
       const contentLength = Number(upstream.headers.get('content-length'));
-      if (Number.isFinite(contentLength) && contentLength > workerData.responseMaximum) { upstream.body?.cancel(); parentPort.postMessage({type: 'response-too-large', id}); return; }
+      if (Number.isFinite(contentLength) && contentLength > workerData.responseMaximum) { await upstream.body?.cancel(); parentPort.postMessage({type: 'response-too-large', id}); return; }
       const output = await boundedBody(upstream, workerData.responseMaximum);
       if (!output) { parentPort.postMessage({type: 'response-too-large', id}); return; }
       parentPort.postMessage({type: 'response', id, status: upstream.status, headers: responseHeaders(upstream.headers), body: output});
-    } catch { parentPort.postMessage({type: 'unavailable', id}); }
+    } catch (error) { parentPort.postMessage({type: ['TimeoutError', 'AbortError'].includes(error.name) ? 'deadline' : 'unavailable', id}); }
   });
 }
 start().catch(() => { parentPort.postMessage({type: 'startup-failed'}); process.exitCode = 1; });

@@ -5,6 +5,27 @@ import {request as httpRequest} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 
+// External container tests connect through their network alias while validating
+// exactly the production authority. Native fetch may overwrite a supplied Host.
+async function fetch(input, options = {}) {
+  if (!process.env.DOCS_TEST_HOST) return globalThis.fetch(input, options);
+  const url = new URL(input);
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(url, {method: options.method || 'GET', headers: {Host: process.env.DOCS_TEST_HOST, ...options.headers}, signal: options.signal}, incoming => {
+      const chunks = [];
+      incoming.on('data', chunk => chunks.push(chunk)); incoming.on('error', reject);
+      incoming.on('end', async () => {
+        if ([301, 302, 303, 307, 308].includes(incoming.statusCode) && options.redirect !== 'manual') {
+          try { resolve(await fetch(new URL(incoming.headers.location, url), {...options, redirect: 'manual'})); } catch (error) { reject(error); }
+          return;
+        }
+        resolve(new Response([204, 205, 304].includes(incoming.statusCode) || options.method === 'HEAD' ? null : Buffer.concat(chunks), {status: incoming.statusCode, headers: incoming.headers}));
+      });
+    });
+    request.on('error', reject); request.end(options.body);
+  });
+}
+
 export async function rpc(origin, method, params = {}, protocolVersion = '2025-03-26') {
   const response = await fetch(`${origin}/mcp`, {
     method: 'POST', signal: AbortSignal.timeout(15000),
@@ -18,7 +39,7 @@ export async function rpc(origin, method, params = {}, protocolVersion = '2025-0
 function rawRequest(origin, pathname, headers) {
   return new Promise((resolve, reject) => {
     const url = new URL(pathname, origin);
-    const request = httpRequest(url, {headers}, response => { response.resume(); response.on('end', () => resolve(response)); });
+    const request = httpRequest(url, {agent: false, headers: {...(process.env.DOCS_TEST_HOST ? {Host: process.env.DOCS_TEST_HOST} : {}), ...headers}}, response => { response.resume(); response.on('end', () => resolve(response)); });
     request.on('error', reject); request.end();
   });
 }
@@ -61,9 +82,9 @@ export async function acceptance(origin) {
   assert.equal(status.searchProvider, 'local');
   assert.equal((await rawRequest(origin, '/readyz', {Host: 'untrusted.example'})).statusCode, 421);
   assert.equal((await fetch(`${origin}/readyz`, {headers: {Origin: 'https://untrusted.example'}})).status, 403);
-  const cors = await fetch(`${origin}/mcp`, {headers: {Origin: 'http://127.0.0.1', 'X-Forwarded-Host': 'untrusted.example', 'X-Forwarded-For': '198.51.100.7'}});
+  const cors = await fetch(`${origin}/mcp`, {headers: {Origin: 'https://omnisat.dphispace.com', 'X-Forwarded-Host': 'untrusted.example', 'X-Forwarded-For': '198.51.100.7'}});
   assert.equal(cors.status, 200);
-  assert.equal(cors.headers.get('access-control-allow-origin'), 'http://127.0.0.1');
+  assert.equal(cors.headers.get('access-control-allow-origin'), 'https://omnisat.dphispace.com');
   for (const route of ['/healthz', '/readyz', '/docs/getting-started', '/favicon.ico', '/favicon-16x16.png', '/favicon-32x32.png', '/favicon-48x48.png', '/apple-touch-icon.png', '/site.webmanifest', '/android-chrome-192x192.png', '/android-chrome-512x512.png']) {
     const get = await fetch(origin + route), head = await fetch(origin + route, {method: 'HEAD'});
     assert.equal(get.status, 200, route); assert.equal(head.status, 200, route);
@@ -224,6 +245,14 @@ export async function acceptance(origin) {
   assert.equal(malformed.status, 400);
   const oversized = await fetch(`${origin}/mcp`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: 'x'.repeat(1024 * 1024 + 1)});
   assert.equal(oversized.status, 413);
+  const chunkedStatus = await new Promise((resolve, reject) => {
+    const request = httpRequest(new URL('/mcp', origin), {method: 'POST', headers: {...(process.env.DOCS_TEST_HOST ? {Host: process.env.DOCS_TEST_HOST} : {}), 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked'}}, response => {
+      response.resume(); response.on('end', () => resolve(response.statusCode));
+    });
+    request.on('error', reject);
+    request.end(Buffer.alloc(1024 * 1024 + 1, 120));
+  });
+  assert.equal(chunkedStatus, 413, 'Chunked overflow returns an explicit response');
   const saturated = await Promise.all(Array.from({length: 16}, async (_, i) => {
     if (i % 2) return (await fetch(`${origin}/docs/getting-started`)).status;
     return (await fetch(`${origin}/mcp`, {method: 'POST', headers: {'Content-Type': 'application/json', Accept: 'application/json, text/event-stream'}, body: JSON.stringify({jsonrpc: '2.0', id: i, method: 'tools/call', params: {name: 'docs_search', arguments: {query: 'imaging'}}})})).status;
@@ -247,9 +276,9 @@ async function hardening() {
   } finally { await disabled.stop(); }
   const limited = await launch('build', {DOCS_MCP_ENABLED: 'false', DOCS_STATIC_RATE: '1', DOCS_STATIC_BURST: '1', DOCS_PEER_STATIC_RATE: '1', DOCS_PEER_STATIC_BURST: '1'});
   try {
-    assert.equal((await fetch(`${limited.origin}/docs/getting-started`)).status, 200);
-    const exhausted = await fetch(`${limited.origin}/docs/getting-started`);
-    assert.equal(exhausted.status, 429); assert.match(exhausted.headers.get('retry-after'), /^[1-9]/);
+    assert.equal((await rawRequest(limited.origin, '/docs/getting-started')).statusCode, 200);
+    const exhausted = await rawRequest(limited.origin, '/docs/getting-started');
+    assert.equal(exhausted.statusCode, 429); assert.match(exhausted.headers['retry-after'], /^[1-9]/);
     assert.equal((await fetch(`${limited.origin}/healthz`)).status, 200, 'health probes retain capacity');
   } finally { await limited.stop(); }
   console.log('Host/origin, disablement, forwarding-header, rate-limit, and health-reserve checks passed.');

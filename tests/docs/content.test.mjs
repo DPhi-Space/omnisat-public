@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile, readdir, mkdtemp, mkdir, writeFile, rm, symlink} from 'node:fs/promises';
+import {readFile, readdir, mkdtemp, mkdir, writeFile, rm, symlink, cp} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
@@ -136,6 +136,9 @@ test('fresh extraction reflects corrections and removes withdrawn pages; sentine
 test('missing or corrupt artifacts fail startup without listening', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'docs-bad-bundle-'));
   try {
+    await cp('build/agent-content', path.join(dir, 'agent-content'), {recursive: true});
+    await cp('build/docs', path.join(dir, 'docs'), {recursive: true});
+    await cp('build/404.html', path.join(dir, '404.html'));
     for (const scenario of ['missing', 'invalid-json', 'invalid-search-index']) {
       if (scenario !== 'missing') {
         await mkdir(path.join(dir, 'mcp'), {recursive: true});
@@ -157,6 +160,8 @@ test('HTTP static serving denies symlinks and raw or encoded traversal', async (
   const dir = await mkdtemp(path.join(tmpdir(), 'docs-static-boundaries-'));
   let server;
   try {
+    await cp('build/agent-content', path.join(dir, 'agent-content'), {recursive: true});
+    await cp('build/docs', path.join(dir, 'docs'), {recursive: true});
     await mkdir(path.join(dir, 'mcp'));
     await writeFile(path.join(dir, 'mcp/bundle.json'), JSON.stringify(bundle));
     await writeFile(path.join(dir, '404.html'), 'Page Not Found');

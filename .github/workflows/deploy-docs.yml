@@ -12,6 +12,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,5 +32,32 @@ jobs:
       - run: npm run docs:build:prepared
       - run: npm run test:content
       - run: npm run test:mcp
+      - run: npm run test:hardening
       - run: docker build -t omnisat-docs:test .
       - run: bash scripts/test-docs-container.sh omnisat-docs:test
+      - run: docker save omnisat-docs:test -o /tmp/omnisat-docs-test.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: documentation-test-image
+          path: /tmp/omnisat-docs-test.tar
+          retention-days: 1
+
+  load:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: documentation-test-image
+          path: /tmp
+      - run: docker load -i /tmp/omnisat-docs-test.tar
+      - run: bash scripts/test-docs-container.sh omnisat-docs:test load
+        env:
+          DOCS_EVIDENCE_DIR: /tmp/docs-load-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: documentation-load-evidence
+          path: /tmp/docs-load-evidence

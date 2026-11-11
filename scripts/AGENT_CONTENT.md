@@ -13,8 +13,10 @@ npm run content:check
 npm run docs:build
 npm run test:content
 npm run test:mcp
+npm run test:hardening
 docker build -t omnisat-docs:mcp-local-test .
 bash scripts/test-docs-container.sh omnisat-docs:mcp-local-test
+bash scripts/test-docs-container.sh omnisat-docs:mcp-local-test load
 ```
 
 After editing an approved example source, run `npm run content:generate` and
@@ -37,7 +39,7 @@ container test verifies that Docusaurus, webpack, and MDX tooling are absent.
 The final container test uses a temporary internal Docker network with no host
 published port, UID 101, a read-only root, dropped capabilities, no privilege
 escalation, one CPU, 256 MiB memory, and 64 MiB temporary storage. It tests
-outbound denial, records memory usage and the image ID, verifies SIGTERM, and
+the internal-network configuration, records memory usage and the image ID, verifies SIGTERM, and
 removes its containers and network afterward. A second local container runs the
 HTTP client on that same isolated network, mounting only the test script,
 publication manifest, and explicitly approved example files read-only. It does
@@ -66,6 +68,22 @@ socket-peer token buckets. The documented `DOCS_*` environment names in
 inconsistent values fail startup. The upstream MCP handler is isolated in one
 worker and can restart no more than once per ten seconds. Its output is drained
 without exposing arbitrary upstream text in application logs.
+
+Four of the 64 connection slots are reserved from ordinary application sockets
+(`DOCS_HEALTH_CONNECTION_RESERVE=4`). Health requests bypass the rate and peer
+budgets. Incomplete headers have a five-second absolute deadline. This reserve
+does not guarantee availability when all sockets are occupied before HTTP
+headers arrive; ingress-level connection protection remains a deployment concern.
+
+Container smoke acceptance sends the production Host header and keeps local-test
+mode disabled. Its exhaustive corpus run uses explicitly elevated test budgets;
+the separate `load` mode uses unchanged production defaults for 600 seconds at
+one CPU and 256 MiB. It alternates normal traffic with MCP overload, requires
+health/static responses within two seconds and successful MCP recovery, and
+checks memory, restart and shutdown state. `DOCS_EVIDENCE_DIR` selects the output
+directory for sanitized latency, configuration, image, resource and network
+evidence. Internal Docker networking is evidence for this local test only;
+Kubernetes policy acceptance requires attributable controls on the deployment.
 
 The HTTP acceptance suite covers protocol revisions `2025-03-26`, `2025-06-18`
 and `2025-11-25`, including search, page fetch and section fetch for each.

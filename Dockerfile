@@ -20,7 +20,7 @@ COPY tests/docs ./tests/docs
 COPY runtime/package.json runtime/package-lock.json ./runtime/
 COPY server.mjs mcp-worker.mjs docs-server-config.mjs ./
 RUN npm run docs:build:prepared
-RUN npm run test:content && npm run test:mcp
+RUN npm run test:content && npm run test:mcp && npm run test:hardening
 
 FROM node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS runtime-dependencies
 WORKDIR /site

@@ -1,5 +1,19 @@
 # Current impact notes
 
+## Bounded documentation service requests
+
+The documentation service now validates its public authority and browser Origin,
+limits request sizes and concurrent work, and returns explicit 429 or 503
+responses during overload. Clients should honor `Retry-After`. A document fetch
+that exceeds the response limit directs the caller to retrieve a specific section;
+authoritative document text is never truncated. Human pages and Markdown remain
+available when operators intentionally disable MCP or its worker is recovering.
+
+The supported CLI revision remains
+`48f45516f34ae1e9e0be175a83ea97fa33b41d63`; no CLI migration is required.
+Use the existing [agent onboarding](guides/agent-onboarding.md) and
+[documentation status](documentation-status.md) workflow to retrieve current guidance.
+
 ## Agent onboarding and separate publication identities
 
 ### Affected behavior
