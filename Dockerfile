@@ -18,7 +18,7 @@ COPY scripts/source-indexer.mjs ./scripts/source-indexer.mjs
 COPY scripts/publication-status.cjs scripts/check_cli_compatibility.py scripts/current_guidance.py ./scripts/
 COPY tests/docs ./tests/docs
 COPY runtime/package.json runtime/package-lock.json ./runtime/
-COPY server.mjs ./server.mjs
+COPY server.mjs mcp-worker.mjs docs-server-config.mjs ./
 RUN npm run docs:build:prepared
 RUN npm run test:content && npm run test:mcp
 
@@ -33,7 +33,7 @@ FROM node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15
 WORKDIR /site
 COPY --from=build /site/build ./build
 COPY --from=runtime-dependencies /site/node_modules ./node_modules
-COPY server.mjs ./server.mjs
+COPY server.mjs mcp-worker.mjs docs-server-config.mjs ./
 USER 101:101
 EXPOSE 8080
 CMD ["node", "server.mjs"]

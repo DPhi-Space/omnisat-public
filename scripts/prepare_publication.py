@@ -37,7 +37,7 @@ def main():
             baseline[name] = {"sha256": hashlib.sha256(data).hexdigest(), "executable": mode == "100755"}
     if baseline != working_inputs(ROOT):
         raise SystemExit("Supported CLI pin does not match current CLI inputs; review policy and pin deliberately")
-    public = ["package.json", "package-lock.json", "docusaurus.config.js", "sidebars.js", "publication-manifest.json", "cli-compatibility-policy.json", "server.mjs"]
+    public = ["package.json", "package-lock.json", "docusaurus.config.js", "sidebars.js", "publication-manifest.json", "cli-compatibility-policy.json", "server.mjs", "mcp-worker.mjs", "docs-server-config.mjs"]
     for directory in ("docs", "static", "src/css", "src/pages", "src/components", "tests/docs", "runtime"):
         public.extend(p.relative_to(ROOT).as_posix() for p in (ROOT / directory).rglob("*") if p.is_file())
     public.extend("scripts/" + n for n in ("content.cjs", "publication-plugin.cjs", "publication.cjs", "source-indexer.mjs", "publication-status.cjs", "check_cli_compatibility.py", "current_guidance.py"))

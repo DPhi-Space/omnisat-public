@@ -12,6 +12,8 @@ trap cleanup EXIT
 container=$(docker run -d --network "$network" --network-alias docs-under-test --read-only --cap-drop ALL \
   --security-opt no-new-privileges --cpus 1 --memory 256m --memory-swap 256m \
   --pids-limit 128 --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+  -e DOCS_LOCAL_TEST_MODE=true -e DOCS_MCP_RATE=1000 -e DOCS_MCP_BURST=1000 -e DOCS_PEER_MCP_RATE=1000 -e DOCS_PEER_MCP_BURST=1000 \
+  -e DOCS_STATIC_RATE=1000 -e DOCS_STATIC_BURST=1000 -e DOCS_PEER_STATIC_RATE=1000 -e DOCS_PEER_STATIC_BURST=1000 \
   "$image")
 ready=false
 for attempt in {1..30}; do

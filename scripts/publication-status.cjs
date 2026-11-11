@@ -10,7 +10,7 @@ function loadStatus() {
   assert(/^[a-f0-9]{40}$/.test(status.supportedCliRevision));
   assert(['verified', 'unverified'].includes(status.publicationVerification));
   const inputs = JSON.parse(fs.readFileSync(path.join(root, '.publication/inputs.json')));
-  const expected = ['package.json', 'package-lock.json', 'docusaurus.config.js', 'sidebars.js', 'publication-manifest.json', 'cli-compatibility-policy.json', 'server.mjs'];
+  const expected = ['package.json', 'package-lock.json', 'docusaurus.config.js', 'sidebars.js', 'publication-manifest.json', 'cli-compatibility-policy.json', 'server.mjs', 'mcp-worker.mjs', 'docs-server-config.mjs'];
   function walk(relative) {
     for (const entry of fs.readdirSync(path.join(root, relative), {withFileTypes: true})) {
       const name = relative + '/' + entry.name;

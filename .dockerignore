@@ -10,6 +10,8 @@
 !scripts/content.cjs
 !scripts/publication-plugin.cjs
 !server.mjs
+!mcp-worker.mjs
+!docs-server-config.mjs
 !docs/
 !docs/**
 !src/

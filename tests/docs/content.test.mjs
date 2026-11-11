@@ -148,7 +148,7 @@ test('missing or corrupt artifacts fail startup without listening', async () => 
       const timer = setTimeout(() => child.kill('SIGKILL'), 20000);
       const [code] = await once(child, 'exit'); clearTimeout(timer);
       assert.equal(code, 1); assert(!output.includes('"event":"ready"'));
-      assert.match(errors, /Documentation startup failed:/);
+      assert.match(errors, /"event":"startup_failed","category":"configuration_or_artifact"/);
     }
   } finally {await rm(dir, {recursive: true, force: true});}
 });

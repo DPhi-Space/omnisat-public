@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {request as httpRequest} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 
@@ -14,9 +15,19 @@ export async function rpc(origin, method, params = {}, protocolVersion = '2025-0
   return response.json();
 }
 
-export async function launch(buildDir = 'build') {
+function rawRequest(origin, pathname, headers) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(pathname, origin);
+    const request = httpRequest(url, {headers}, response => { response.resume(); response.on('end', () => resolve(response)); });
+    request.on('error', reject); request.end();
+  });
+}
+
+export async function launch(buildDir = 'build', overrides = {}) {
   const child = spawn(process.execPath, ['server.mjs'], {
-    env: {...process.env, PORT: '0', DOCS_BUILD_DIR: buildDir}, stdio: ['ignore', 'pipe', 'pipe'],
+    // Loopback is an explicit test-only authority mode. Production never learns
+    // trusted hosts from proxy headers or the socket peer.
+    env: {...process.env, PORT: '0', DOCS_BUILD_DIR: buildDir, DOCS_LOCAL_TEST_MODE: 'true', DOCS_MCP_RATE: '1000', DOCS_MCP_BURST: '1000', DOCS_PEER_MCP_RATE: '1000', DOCS_PEER_MCP_BURST: '1000', DOCS_STATIC_RATE: '1000', DOCS_STATIC_BURST: '1000', DOCS_PEER_STATIC_RATE: '1000', DOCS_PEER_STATIC_BURST: '1000', ...overrides}, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
   child.stderr.on('data', data => {logs += data;});
@@ -48,6 +59,11 @@ export async function acceptance(origin) {
   assert.equal(status.docCount, manifest.documents.length);
   assert.equal(status.skillCount, 0);
   assert.equal(status.searchProvider, 'local');
+  assert.equal((await rawRequest(origin, '/readyz', {Host: 'untrusted.example'})).statusCode, 421);
+  assert.equal((await fetch(`${origin}/readyz`, {headers: {Origin: 'https://untrusted.example'}})).status, 403);
+  const cors = await fetch(`${origin}/mcp`, {headers: {Origin: 'http://127.0.0.1', 'X-Forwarded-Host': 'untrusted.example', 'X-Forwarded-For': '198.51.100.7'}});
+  assert.equal(cors.status, 200);
+  assert.equal(cors.headers.get('access-control-allow-origin'), 'http://127.0.0.1');
   for (const route of ['/healthz', '/readyz', '/docs/getting-started', '/favicon.ico', '/favicon-16x16.png', '/favicon-32x32.png', '/favicon-48x48.png', '/apple-touch-icon.png', '/site.webmanifest', '/android-chrome-192x192.png', '/android-chrome-512x512.png']) {
     const get = await fetch(origin + route), head = await fetch(origin + route, {method: 'HEAD'});
     assert.equal(get.status, 200, route); assert.equal(head.status, 200, route);
@@ -208,14 +224,38 @@ export async function acceptance(origin) {
   assert.equal(malformed.status, 400);
   const oversized = await fetch(`${origin}/mcp`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: 'x'.repeat(1024 * 1024 + 1)});
   assert.equal(oversized.status, 413);
-  await Promise.all(Array.from({length: 16}, async (_, i) => {
-    if (i % 2) assert.equal((await fetch(`${origin}/docs/getting-started`)).status, 200);
-    else assert((await call('docs_search', {query: 'imaging'})).result);
+  const saturated = await Promise.all(Array.from({length: 16}, async (_, i) => {
+    if (i % 2) return (await fetch(`${origin}/docs/getting-started`)).status;
+    return (await fetch(`${origin}/mcp`, {method: 'POST', headers: {'Content-Type': 'application/json', Accept: 'application/json, text/event-stream'}, body: JSON.stringify({jsonrpc: '2.0', id: i, method: 'tools/call', params: {name: 'docs_search', arguments: {query: 'imaging'}}})})).status;
   }));
+  assert(saturated.filter(status => status === 503).length > 0, 'MCP capacity rejects excess work');
+  assert.equal(saturated.filter((status, index) => index % 2 && status === 200).length, 8, 'Static pages remain available during MCP saturation');
+  assert((await call('docs_search', {query: 'imaging'})).result, 'MCP recovers after saturation');
   console.log('Website, Markdown, MCP search/fetch, invalid input, boundaries, and concurrency passed.');
+}
+
+async function hardening() {
+  const invalid = spawn(process.execPath, ['server.mjs'], {env: {...process.env, DOCS_MAX_MCP_REQUEST_BYTES: '0'}, stdio: ['ignore', 'ignore', 'pipe']});
+  let invalidError = ''; invalid.stderr.on('data', data => {invalidError += data;});
+  const [invalidCode] = await once(invalid, 'exit');
+  assert.equal(invalidCode, 1); assert.match(invalidError, /"event":"startup_failed","category":"configuration_or_artifact"/);
+  const disabled = await launch('build', {DOCS_MCP_ENABLED: 'false'});
+  try {
+    assert.equal((await fetch(`${disabled.origin}/readyz`)).status, 200);
+    assert.equal((await fetch(`${disabled.origin}/mcp`)).status, 503);
+    assert.equal((await fetch(`${disabled.origin}/docs/getting-started`)).status, 200);
+  } finally { await disabled.stop(); }
+  const limited = await launch('build', {DOCS_MCP_ENABLED: 'false', DOCS_STATIC_RATE: '1', DOCS_STATIC_BURST: '1', DOCS_PEER_STATIC_RATE: '1', DOCS_PEER_STATIC_BURST: '1'});
+  try {
+    assert.equal((await fetch(`${limited.origin}/docs/getting-started`)).status, 200);
+    const exhausted = await fetch(`${limited.origin}/docs/getting-started`);
+    assert.equal(exhausted.status, 429); assert.match(exhausted.headers.get('retry-after'), /^[1-9]/);
+    assert.equal((await fetch(`${limited.origin}/healthz`)).status, 200, 'health probes retain capacity');
+  } finally { await limited.stop(); }
+  console.log('Host/origin, disablement, forwarding-header, rate-limit, and health-reserve checks passed.');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const server = process.argv[2] ? null : await launch();
-  try {await acceptance(process.argv[2] || server.origin);} finally {await server?.stop();}
+  try {await acceptance(process.argv[2] || server.origin); if (!process.argv[2]) await hardening();} finally {await server?.stop();}
 }

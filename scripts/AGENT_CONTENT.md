@@ -44,14 +44,28 @@ publication manifest, and explicitly approved example files read-only. It does
 not deploy anything.
 
 For interactive local use, build first, then run `node server.mjs`. The default
-port is 8080; `PORT` and `DOCS_BUILD_DIR` override local settings. `/readyz` is
-available only after the actual MCP handler has initialized its local index.
-The bundle files under `/mcp/` are private to the process and return HTTP 404.
+port is 8080; `PORT` and `DOCS_BUILD_DIR` override local settings. In production
+the server accepts only `DOCS_PUBLIC_HOST` (default
+`omnisat.dphispace.com`) and the exact HTTPS `DOCS_PUBLIC_ORIGIN`; it never
+trusts forwarded-address headers. A missing Origin is valid for CLI clients.
+`DOCS_LOCAL_TEST_MODE=true` is solely for loopback tests and must not be used in
+the deployment profile.
 
-The server is an initial local implementation. Production release still requires
-Host and supplied-Origin validation, abuse controls, bounded concurrency, and an
-independent MCP disable switch. Agent onboarding and supervised imaging
-acceptance are separate follow-up work.
+`/readyz` is available only after the actual MCP handler has initialized its
+local index. Set `DOCS_MCP_ENABLED=false` through deployment configuration to
+make `/mcp` return 503 while static documentation and readiness remain
+available. The bundle files under `/mcp/` are private to the process and return
+HTTP 404.
+
+The server validates all limits at startup. Defaults are 16 KiB headers, 1 MiB
+MCP requests and responses, 8 MiB static responses, a five-second header
+timeout, ten-second body/MCP/write timeouts, 64 connections, four concurrent
+MCP requests, 32 concurrent static responses, and bounded aggregate and
+socket-peer token buckets. The documented `DOCS_*` environment names in
+`docs-server-config.mjs` are the deployment interface; zero, malformed, and
+inconsistent values fail startup. The upstream MCP handler is isolated in one
+worker and can restart no more than once per ten seconds. Its output is drained
+without exposing arbitrary upstream text in application logs.
 
 The HTTP acceptance suite covers protocol revisions `2025-03-26`, `2025-06-18`
 and `2025-11-25`, including search, page fetch and section fetch for each.
