@@ -3,6 +3,9 @@
   "description": "The only customer documentation and example source files exported to agent content.",
   "documents": [
     "getting-started",
+    "documentation-status",
+    "guides/agent-onboarding",
+    "impact-notes",
     "concepts/platform",
     "concepts/space-environment",
     "concepts/capabilities",

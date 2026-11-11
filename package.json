@@ -7,8 +7,11 @@
     "content:check": "node scripts/content.cjs",
     "test:content": "node --test tests/docs/content.test.mjs",
     "test:mcp": "node tests/docs/http.mjs",
-    "docs:start": "docusaurus start",
-    "docs:build": "npm run content:check && docusaurus build",
+    "docs:start": "npm run publication:prepare && docusaurus start",
+    "publication:prepare": "python3 scripts/prepare_publication.py",
+    "test:onboarding": "python3 -m unittest discover -s tests/onboarding -v",
+    "docs:build": "npm run publication:prepare && npm run docs:build:prepared",
+    "docs:build:prepared": "npm run content:check && docusaurus build",
     "docs:serve": "docusaurus serve"
   },
   "dependencies": {

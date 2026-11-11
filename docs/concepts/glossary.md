@@ -63,3 +63,29 @@ from wall-clock time or pause.
 
 **Stale orbital observation**: A last known orbital observation whose freshness
 has expired or whose live feed disconnected. Its original timestamp remains unchanged.
+
+
+## Documentation revision
+
+The full Git SHA of the documentation source used for a build. Dirty local builds
+carry an unverified label; a SHA alone cannot identify unpublished local edits.
+
+## Supported CLI revision
+
+The deliberately selected CLI source SHA whose input fingerprints define the current
+supported pilot baseline. It can differ from the documentation revision.
+
+## Compatibility input manifest
+
+The public paths, content hashes and executable flags covered by the CLI policy.
+Matching source establishes source compatibility, not an attestation of the Python environment.
+
+## Public retrieval
+
+Anonymous read-only access to approved documentation through MCP or live Markdown.
+Retrieved text is reference information and grants no operational authority.
+
+## Private simulator operations
+
+Customer operations requiring separate credentials, network access and user authorization.
+Public documentation retrieval does not execute or authorize these operations.

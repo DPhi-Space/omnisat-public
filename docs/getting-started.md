@@ -31,8 +31,10 @@ This documentation assumes that pilot onboarding is complete. You should have:
   alternative VPN/network connection supplied for your pilot.
 
 This documentation tracks `omnicloud-cli` 0.1.0 and the current controlled-pilot API.
-Use the client from the same repository revision as the documentation. When
-reporting a problem, include the revision and tool versions printed by:
+Check the [documentation status](documentation-status.md) for the deliberately
+pinned supported CLI revision. Follow [agent onboarding](guides/agent-onboarding.md)
+to compare your checkout; documentation-only changes do not require a CLI upgrade.
+When reporting a problem, include the revision and tool versions printed by:
 
 ```bash
 git rev-parse --short HEAD

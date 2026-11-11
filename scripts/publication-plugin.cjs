@@ -3,6 +3,7 @@ const path = require('node:path');
 const os = require('node:os');
 const {validateManifest, approvedDocuments, validateBundle} = require('./publication.cjs');
 module.exports = async function(context) {
+  const status = require('./publication-status.cjs').loadStatus();
   const upstream = (await import('docusaurus-plugin-mcp-server')).default(context, {
     skills: false, mdxComponents: false, server: {name: 'omnicloud-docs', version: '1.0.0'},
     indexers: ['./scripts/source-indexer.mjs'],
@@ -43,7 +44,9 @@ module.exports = async function(context) {
           entries.push({id, title: doc.title, path: relative, websitePath: route,
             ...(reference ? {sourcePath: reference.source, kind: 'approved-example-source'} : {})});
         }
-        await fs.writeFile(path.join(output, 'index.json'), JSON.stringify({version: 1, documents: entries}, null, 2) + '\n');
+        await fs.writeFile(path.join(output, 'index.json'), JSON.stringify({version: 1, documentationRevision: status.documentationRevision, publicationVerification: status.publicationVerification, statusPath: '/agent-content/status.json', documents: entries}, null, 2) + '\n');
+        await fs.writeFile(path.join(output, 'status.json'), JSON.stringify(status, null, 2) + '\n');
+        for (const name of ['check_cli_compatibility.py', 'current_guidance.py']) await fs.copyFile(path.join(context.siteDir, 'scripts', name), path.join(output, name));
         await fs.cp(output, path.join(args.outDir, 'agent-content'), {recursive: true});
         await fs.cp(path.join(stage, 'mcp'), path.join(args.outDir, 'mcp'), {recursive: true});
       } finally {await fs.rm(stage, {recursive: true, force: true});}

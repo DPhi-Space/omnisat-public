@@ -103,6 +103,24 @@ export async function acceptance(origin) {
   assert.deepEqual(tools.result.tools.map(t => t.name).sort(), ['docs_fetch', 'docs_search']);
   const call = async (name, args) => rpc(origin, 'tools/call', {name, arguments: args});
   const index = await (await fetch(`${origin}/agent-content/index.json`)).json();
+  const publication = await (await fetch(`${origin}/agent-content/status.json`)).json();
+  assert.equal(index.documentationRevision, publication.documentationRevision);
+  assert.equal(index.publicationVerification, publication.publicationVerification);
+  const statusMarkdown = await (await fetch(`${origin}/agent-content/pages/documentation-status.md`)).text();
+  const statusMcp = await call('docs_fetch', {url: '/docs/documentation-status'});
+  const statusHtml = await (await fetch(`${origin}/docs/documentation-status`)).text();
+  const decodeHtml = text => text.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+  const recordFrom = text => {
+    const start = text.indexOf('{');
+    const end = text.lastIndexOf('}');
+    return JSON.parse(text.slice(start, end + 1));
+  };
+  assert.deepEqual(recordFrom(statusMarkdown), publication);
+  assert.deepEqual(recordFrom(statusMcp.result.content.map(c => c.text || '').join('\n')), publication);
+  const statusCode = statusHtml.match(/<pre[^>]*>[\s\S]*?<\/pre>/)[0];
+  assert.deepEqual(recordFrom(decodeHtml(statusCode)), publication);
+  for (const name of ['check_cli_compatibility.py', 'current_guidance.py']) assert.equal((await fetch(`${origin}/agent-content/${name}`)).status, 200);
+
   assert.deepEqual(new Set(index.documents.map(d => d.id)), new Set(manifest.documents));
   for (const entry of index.documents) {
     assert.equal((await fetch(origin + entry.websitePath)).status, 200, entry.websitePath);

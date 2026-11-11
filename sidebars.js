@@ -3,6 +3,9 @@ const sidebars = {
   // Reorder these items to change the documentation sidebar and previous/next links.
   documentation: [
     "getting-started",
+    "documentation-status",
+    "guides/agent-onboarding",
+    "impact-notes",
     {
       type: "category",
       label: "Understand OmniCloud",

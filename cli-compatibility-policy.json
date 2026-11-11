@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "pythonRoots": [
+    "src/omnicloud_cli"
+  ],
+  "trees": [
+    "config"
+  ],
+  "files": [
+    "pyproject.toml",
+    "uv.lock",
+    "scripts/setup-client.sh",
+    "scripts/setup_client.py",
+    "scripts/setup-banner.txt",
+    "certs/omnicloud-platform-root-ca.crt",
+    "certs/omnicloud-platform-root-ca.sha256"
+  ]
+}

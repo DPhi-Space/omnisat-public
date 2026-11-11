@@ -13,7 +13,12 @@
 !docs/
 !docs/**
 !src/
-!src/**
+!src/css/
+!src/css/**
+!src/pages/
+!src/pages/**
+!src/components/
+!src/components/**
 !static/
 !static/**
 !scripts/publication.cjs
@@ -24,3 +29,11 @@
 !runtime/
 !runtime/package.json
 !runtime/package-lock.json
+
+!.publication/
+!.publication/status.json
+!.publication/inputs.json
+!cli-compatibility-policy.json
+!scripts/publication-status.cjs
+!scripts/check_cli_compatibility.py
+!scripts/current_guidance.py

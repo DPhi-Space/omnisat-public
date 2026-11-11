@@ -14,12 +14,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run docs:build
+      - run: python3 scripts/prepare_publication.py --require-clean
+      - name: Check impact notes
+        if: github.event_name == 'pull_request'
+        env:
+          IMPACT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/check_impact_notes.py --base "$IMPACT_BASE"
+      - run: npm run test:onboarding
+      - run: npm run docs:build:prepared
       - run: npm run test:content
       - run: npm run test:mcp
       - run: docker build -t omnisat-docs:test .

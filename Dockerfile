@@ -5,16 +5,21 @@ RUN npm ci
 COPY docusaurus.config.js sidebars.js ./
 COPY publication-manifest.json ./
 COPY docs ./docs
-COPY src ./src
+COPY src/css ./src/css
+COPY src/pages ./src/pages
+COPY src/components ./src/components
+COPY .publication ./.publication
+COPY cli-compatibility-policy.json ./
 COPY static ./static
 COPY scripts/content.cjs ./scripts/content.cjs
 COPY scripts/publication-plugin.cjs ./scripts/publication-plugin.cjs
 COPY scripts/publication.cjs ./scripts/publication.cjs
 COPY scripts/source-indexer.mjs ./scripts/source-indexer.mjs
-RUN npm run docs:build
+COPY scripts/publication-status.cjs scripts/check_cli_compatibility.py scripts/current_guidance.py ./scripts/
 COPY tests/docs ./tests/docs
+COPY runtime/package.json runtime/package-lock.json ./runtime/
 COPY server.mjs ./server.mjs
-COPY runtime/package.json ./runtime/package.json
+RUN npm run docs:build:prepared
 RUN npm run test:content && npm run test:mcp
 
 FROM node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS runtime-dependencies
