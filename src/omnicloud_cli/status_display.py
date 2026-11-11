@@ -33,7 +33,9 @@ STATUS_LEGEND = (
     "Status: bright cyan DEV · direct; bright magenta REALISTIC; "
     "green ● connected; red ○ disconnected; amber ◌ unknown/status unavailable; "
     "≡ pending count; ▶ active command (— idle); ⏸ pause reason. "
-    "DEV uses direct access independently of the observed IDRS state."
+    "DEV uses direct access independently of the observed IDRS state. "
+    "S/X-band visibility forecasts use simulation UTC; visibility does not guarantee "
+    "usable contact or transfer completion."
 )
 
 

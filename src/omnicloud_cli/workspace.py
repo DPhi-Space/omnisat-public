@@ -300,7 +300,12 @@ class Workspace:
                 height=1,
             )
         )
-        footer = Window(FormattedTextControl(self.queue.formatted_label), height=1)
+        footer = Window(
+            FormattedTextControl(self.queue.formatted_label),
+            height=lambda: (
+                2 if self.queue.predictions.fragments(self.queue.footer_width()) else 1
+            ),
+        )
         if columns < 60 or rows < 12:
             return self.with_help(
                 HSplit(

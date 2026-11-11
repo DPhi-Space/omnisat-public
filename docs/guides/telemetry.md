@@ -115,3 +115,20 @@ rotation or node loss. Store important reports in `/data` and retrieve them.
 The snapshot endpoint is a lossy legacy reconstruction with a short lookback.
 It can omit stale values and cannot reconstruct arbitrary strings. Prefer
 purpose-built service status endpoints for current operation state.
+
+## Predicted ground visibility
+
+When enabled for your environment, the interactive CLI shows a second status line
+with the next S-band and X-band visibility windows in **simulation time (UTC)**.
+Predictions refresh automatically after sign-in when the command queue is idle.
+In REALISTIC mode, fetching a new forecast requires an IDRS connection and your
+existing pass-prediction permission. Cached forecasts remain readable outside contact.
+If a forecast is missing, expired, or unavailable to your account, the line shows
+“estimate unavailable”. Narrow terminals shorten the details.
+
+A predicted window means the spacecraft is geometrically visible from a ground
+station. It does not guarantee that the radio is powered, correctly pointed, or
+available for your request. Both bands can share the same visibility window.
+Observed usable contact determines when data can move; earlier requests in the
+FIFO queue may use that capacity, and a large file may require multiple passes.
+The displayed window is therefore **not a transfer-completion estimate**.

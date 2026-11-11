@@ -119,6 +119,9 @@ class CommandQueue:
         self.render = None
         self.progress_timer = None
         self.command_task = None
+        from omnicloud_cli.pass_predictions import PassPredictions
+
+        self.predictions = PassPredictions(self)
         if self.transport is not None:
             self.transport.invalidate = self.notify
 
@@ -127,11 +130,20 @@ class CommandQueue:
         return [record for record in self.records if record.state == "pending"]
 
     def notify(self):
+        self.predictions.changed()
         self.changed.set()
         self.invalidate()
 
     def label(self):
         return fragment_list_to_text(self.formatted_label())
+
+    def footer_width(self):
+        from prompt_toolkit.application.current import get_app_or_none
+
+        app = get_app_or_none()
+        return (
+            app.output.get_size().columns if app else shutil.get_terminal_size().columns
+        )
 
     def formatted_label(self):
         fragments = queue_fragments(
@@ -177,6 +189,7 @@ class CommandQueue:
                     ]
                 )
                 fragments.extend(right)
+        fragments.extend(self.predictions.fragments(self.footer_width()))
         return fragments
 
     def transfer_update(self, snapshot: TransferProgress) -> None:
@@ -262,6 +275,7 @@ class CommandQueue:
         self.notify()
 
     async def run(self):
+        predictions_task = asyncio.create_task(self.predictions.run())
         try:
             while True:
                 self.changed.clear()
@@ -300,6 +314,8 @@ class CommandQueue:
                     self.active = None
                     self.notify()
         finally:
+            predictions_task.cancel()
+            await asyncio.gather(predictions_task, return_exceptions=True)
             await self.sessions.aclose()
             self.password = None
 

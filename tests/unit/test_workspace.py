@@ -36,6 +36,51 @@ class Terminal(DummyOutput):
         self.text.append(data)
 
 
+async def test_predicted_visibility_second_line_typing_and_resize(make_workspace):
+    import time
+
+    terminal = Terminal()
+    window = {
+        "station": "Lausanne",
+        "start": "2026-11-11T14:32:00Z",
+        "end": "2026-11-11T14:39:00Z",
+    }
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, terminal)
+        view.queue.clients = (object(), object())
+        view.queue.authentication = "authenticated"
+        view.queue.predictions.value = {
+            "status": "current",
+            "simulation_time": "2026-11-11T14:00:00Z",
+            "horizon_end": "2026-11-12T14:00:00Z",
+            "bands": {"sband": window, "xband": window},
+        }
+        view.queue.predictions.received = time.monotonic()
+        task = asyncio.create_task(view.run())
+        try:
+            await eventually(lambda: view.app and view.app.is_running)
+            await eventually(lambda: "Lausanne" in "".join(terminal.text))
+            pipe.send_text("unfinished command")
+            await eventually(
+                lambda: view.app.current_buffer.text == "unfinished command"
+            )
+            terminal.columns = 80
+            view.invalidate()
+            await eventually(lambda: "S-band: 14:32" in "".join(terminal.text))
+            assert view.app.current_buffer.text == "unfinished command"
+            assert "IDRS" in "".join(terminal.text)
+            terminal.columns = 30
+            view.invalidate()
+            await asyncio.sleep(0.1)
+            assert view.queue.predictions.fragments(30) == []
+            assert view.app.current_buffer.text == "unfinished command"
+        finally:
+            view.done = True
+            if view.app and view.app.is_running:
+                view.app.exit()
+            await asyncio.wait_for(task, 3)
+
+
 @pytest.fixture
 def make_workspace(monkeypatch):
     monkeypatch.setenv("KEYCLOAK_PASSWORD", "startup-secret")

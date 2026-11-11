@@ -135,6 +135,11 @@ def _overview(parser):
         "muted",
     )
     row("↑UL / ↓DL", "Uplink / downlink; confirming waits for service success.")
+    row(
+        "S/X-band visibility",
+        "Predicted geometric windows in simulation UTC; contact and completion are not guaranteed.",
+        "muted",
+    )
     return HelpDocument(lines)
 
 

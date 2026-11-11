@@ -31,6 +31,7 @@ class GSMStatus:
 
     def __init__(self, url, mode, verify):
         self.url, self.mode = url, mode
+        self.verify = verify
         self.connection = "GSM unreachable"
         self.client = httpx.AsyncClient(verify=verify, timeout=5, trust_env=False)
         self.invalidate = lambda: None

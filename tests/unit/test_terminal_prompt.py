@@ -139,6 +139,45 @@ class Terminal:
         os.close(self.signal_reader)
 
 
+def test_prediction_line_preserves_prompt_and_transfer_progress(tmp_path, monkeypatch):
+    import termios
+
+    predictions = """
+import time
+from omnicloud_cli.pass_predictions import PassPredictions
+async def forecasts(self):
+    while True:
+        window = dict(station="Lausanne", start="2026-11-11T14:32:00Z", end="2026-11-11T14:39:00Z")
+        self.value = dict(status="current", simulation_time="2026-11-11T14:00:00Z",
+            horizon_end="2026-11-12T14:00:00Z", bands=dict(sband=window, xband=window))
+        self.received = time.monotonic()
+        self.queue.invalidate()
+        await asyncio.sleep(.1)
+PassPredictions.run = forecasts
+"""
+    child = CHILD.replace(
+        "cli._session = session", predictions + "\ncli._session = session"
+    )
+    terminal = Terminal("right", monkeypatch, child=child)
+    try:
+        terminal.until(lambda: b"R" in terminal.signals)
+        terminal.send(f"storage downlink pvc 40001 {tmp_path / 'out'}\r")
+        terminal.until(lambda: b"A" in terminal.signals)
+        terminal.send("partial")
+        terminal.until(lambda: "S-band: 14:32" in "\n".join(terminal.screen.display))
+        terminal.until(lambda: b"C" in terminal.signals)
+        terminal.until(
+            lambda: "dphi> partial" in terminal.screen.display[terminal.screen.cursor.y]
+        )
+        termios.tcsetwinsize(terminal.master, (24, 160))
+        terminal.screen.resize(lines=24, columns=160)
+        terminal.until(lambda: "Lausanne" in "\n".join(terminal.screen.display))
+        assert "dphi> partial" in terminal.screen.display[terminal.screen.cursor.y]
+        assert (tmp_path / "out").stat().st_size == 40001
+    finally:
+        terminal.close()
+
+
 @pytest.mark.parametrize("layout", ["right"])
 def test_active_prompt_survives_downloads_and_background_output(
     tmp_path, monkeypatch, layout
