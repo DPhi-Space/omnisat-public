@@ -57,7 +57,7 @@ async def test_receipt_heartbeat_during_onboard_refresh_and_streamed_send(tmp_pa
         )
         gate = UploadGate(http, "https://ground", client)
         gate.before_send = lambda: sent.append(True)
-        client._upload_gate = gate
+        client._transfer_gate = gate
         result = await client.uplink_file(
             "pvc", source, "file", transfer_progress=events.append
         )
@@ -86,7 +86,7 @@ async def test_final_upload_is_never_replayed(tmp_path, failure):
         client = CustomerControllerClient(
             http, access_token="old", downlink_base_url="https://ground/downlink"
         )
-        client._upload_gate = UploadGate(http, "https://ground", client)
+        client._transfer_gate = UploadGate(http, "https://ground", client)
         with pytest.raises(
             RuntimeError,
             match="Upload rejected" if failure == 403 else "Outcome unknown",
@@ -158,7 +158,7 @@ async def test_expired_submission_token_refreshes_before_acceptance(tmp_path):
             refresh_access_token=refresh,
             downlink_base_url="https://ground/downlink",
         )
-        client._upload_gate = UploadGate(http, "https://ground", client)
+        client._transfer_gate = UploadGate(http, "https://ground", client)
         await client.uplink_file("pvc", source, "file")
     assert len(accepted) == 1
     assert len(refreshes) == 2  # Before acceptance and before the final PUT.
@@ -177,7 +177,7 @@ async def test_older_endpoint_does_not_fall_back_to_raw_upload(tmp_path):
         client = CustomerControllerClient(
             http, access_token="old", downlink_base_url="https://ground/downlink"
         )
-        client._upload_gate = UploadGate(http, "https://ground", client)
+        client._transfer_gate = UploadGate(http, "https://ground", client)
         with pytest.raises(RuntimeError, match="upgrade"):
             await client.uplink_file("pvc", source, "file")
     assert methods == ["POST"]

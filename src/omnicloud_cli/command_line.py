@@ -1239,10 +1239,10 @@ async def _session(
             if gsm_url:
                 from omnicloud_cli.transfer_gate import TransferGate
 
-                controller._upload_gate = TransferGate(
+                controller._transfer_gate = TransferGate(
                     transfer_http, gsm_url, controller
                 )
-                controller._upload_gate.enabled = lambda: (
+                controller._transfer_gate.enabled = lambda: (
                     (command_transport.mode if command_transport is not None else mode)
                     == "realistic"
                 )
@@ -1255,7 +1255,7 @@ async def _session(
                         command_transport.dispatched += 1
                         command_transport.invalidate()
 
-                    controller._upload_gate.before_send = transfer_started
+                    controller._transfer_gate.before_send = transfer_started
             billing = BillingManagerClient(
                 billing_http,
                 access_token=tokens.access_token,

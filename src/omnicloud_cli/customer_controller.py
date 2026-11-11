@@ -23,7 +23,7 @@ class CustomerControllerClient:
         ai_base_url: str | None = None,
         downlink_base_url: str | None = None,
     ):
-        self._upload_gate = None
+        self._transfer_gate = None
         self._http_client = http_client
         self._access_token = access_token
         self._refresh_access_token = refresh_access_token
@@ -130,8 +130,8 @@ class CustomerControllerClient:
             report(transfer_progress, "uplink", count, total, "confirming")
 
         report(transfer_progress, "uplink", total=total)
-        if self._upload_gate is not None and self._upload_gate.enabled():
-            await self._upload_gate.upload(
+        if self._transfer_gate is not None and self._transfer_gate.enabled():
+            await self._transfer_gate.upload(
                 pvc_name, remote_path, total, content, transfer_progress
             )
         else:
@@ -170,8 +170,8 @@ class CustomerControllerClient:
             ) as temporary:
                 temporary_path = Path(temporary.name)
                 url = self._file_url(pvc_name, remote_path)
-                if self._upload_gate is not None and self._upload_gate.enabled():
-                    byte_count = await self._upload_gate.download(
+                if self._transfer_gate is not None and self._transfer_gate.enabled():
+                    byte_count = await self._transfer_gate.download(
                         pvc_name, remote_path, temporary, transfer_progress
                     )
                 else:

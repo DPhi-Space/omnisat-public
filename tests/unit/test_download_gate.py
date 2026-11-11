@@ -43,7 +43,7 @@ def controller(http, refresh=None):
         refresh_access_token=refresh,
         downlink_base_url="https://ground/downlink",
     )
-    client._upload_gate = TransferGate(http, "https://ground", client)
+    client._transfer_gate = TransferGate(http, "https://ground", client)
     return client
 
 
