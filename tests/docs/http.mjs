@@ -63,7 +63,7 @@ export async function acceptance(origin) {
     const response = await fetch(origin + route, {redirect: 'manual'});
     assert.equal(response.status, 302); assert.equal(response.headers.get('location'), target);
   }
-  for (const route of ['/mcp/bundle.json', '/mcp/docs.json', '/mcp/search-index.json', '/mcp%2fbundle.json', '//mcp/bundle.json', '/does-not-exist', '/assets/missing.js']) {
+  for (const route of ['/mcp/bundle.json', '/mcp/docs.json', '/mcp/search-index.json', '/mcp%2fbundle.json', '//mcp/bundle.json', '/does-not-exist', '/assets/missing.js', '/credentials.json', '/certificate.pem', '/archive.zip', '/operator-input.json', '/unrelated.py', '/mobile_sam.pt']) {
     const response = await fetch(origin + route);
     assert([400, 404].includes(response.status), `Private or missing route ${route}: ${response.status}`);
   }
@@ -124,11 +124,38 @@ export async function acceptance(origin) {
       assert(approvedRoutes.has(url.pathname.replace(/\/$/, '')), `Unapproved search result: ${url}`);
     }
   }
+  const discovered = await call('docs_search', {query: 'imaging capture', limit: 3});
+  const searchText = discovered.result.content.map(c => c.text || '').join('\n');
+  const workflowUrl = [...searchText.matchAll(/^\s+URL: (\S+)/gm)].map(m => m[1]).find(url => new URL(url).pathname === '/docs/examples/conops-imaging');
+  assert(workflowUrl, 'CONOPS discovered through search');
+  const workflow = await call('docs_fetch', {url: workflowUrl});
+  const workflowText = workflow.result.content.map(c => c.text || '').join('\n');
+  const linked = [...workflowText.matchAll(/\]\(([^)]+)\)/g)].map(m => new URL(m[1], workflowUrl));
+  for (const target of linked) {
+    if (target.origin !== 'https://omnisat.dphispace.com') continue;
+    const response = await fetch(origin + target.pathname, {headers: {Accept: 'text/markdown'}});
+    assert.equal(response.status, 200, target.href);
+    assert.match(response.headers.get('content-type'), /text\/html/);
+    if (target.hash) assert((await response.text()).includes(`id="${target.hash.slice(1)}"`), target.href);
+  }
+  for (const ref of manifest.generatedReferences) {
+    const route = index.documents.find(d => d.id === ref.document).websitePath;
+    assert(linked.some(url => url.pathname === route), `Source not discoverable: ${route}`);
+  }
+  for (const phrase of ['f706ad9c4eb7f219c00d9050e46328518ffb65d2', '6dbb90523a35330fedd7f1d3dfc66f995213d81b29a5ca8108dbcdd4e37d6c2f', 'do not guarantee capture', 'does not establish physical image acquisition', 'storage downlink', 'cancels the capture request']) assert(workflowText.includes(phrase), phrase);
   for (const ref of manifest.generatedReferences) {
     const entry = index.documents.find(d => d.id === ref.document);
     assert.equal(entry.sourcePath, ref.source);
-    const result = await call('docs_fetch', {url: `https://omnisat.dphispace.com${entry.websitePath}`});
+    const result = await call('docs_fetch', {url: linked.find(url => url.pathname === entry.websitePath).href});
     assert(!result.error && !result.result.isError, ref.document);
+    const exported = await (await fetch(`${origin}/agent-content/${entry.path}`)).text();
+    for (const match of exported.matchAll(/\]\(([^)]+)\)/g)) {
+      const target = new URL(match[1], `https://omnisat.dphispace.com${entry.websitePath}`);
+      if (target.origin !== 'https://omnisat.dphispace.com') continue;
+      const response = await fetch(origin + target.pathname);
+      assert.equal(response.status, 200, target.href);
+      if (target.hash) assert((await response.text()).includes(`id="${target.hash.slice(1)}"`), target.href);
+    }
     const source = await readFile(ref.source, 'utf8');
     const text = result.result.content.filter(item => item.type === 'text').map(item => item.text).join('\n');
     const blocks = [...text.matchAll(/^(`{3,})[^\n]*\n([\s\S]*?)^\1\s*$/gm)];

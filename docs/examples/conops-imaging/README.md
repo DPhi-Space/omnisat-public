@@ -16,11 +16,26 @@ Everything you need is in `docs/examples/conops-imaging/`:
 
 | File | Purpose |
 | --- | --- |
-| `conops_imaging.py` | Runs the workflow. |
-| `Dockerfile` | Builds the application on the OmniCloud PyTorch base image. |
-| `image-build.yaml` | Describes how to build the container image. |
-| `workload.yaml` | Describes the GPU job. Replace `tenant-a` before submitting it. |
+| [`conops_imaging.py`](reference/application.md) | Runs the workflow. |
+| [`Dockerfile`](reference/dockerfile.md) | Builds the application on the OmniCloud PyTorch base image. |
+| [`image-build.yaml`](reference/image-build.md) | Describes how to build the container image. |
+| [`workload.yaml`](reference/workload.md) | Describes the GPU job. Replace `tenant-a` before submitting it. |
 | `mobile_sam.pt` | MobileSAM model weights, downloaded separately before the build. |
+
+The linked reference pages contain the complete approved sources. Agents can
+search for this workflow through MCP and follow those links with `docs_fetch`.
+The same content is available as Markdown: use
+the discovery index at `/agent-content/index.json` to find each page's `path`
+under `/agent-content/`. Markdown and website pages have distinct URLs.
+Model weights are not part of that publication.
+
+Before running, confirm [imaging access](../../guides/imaging.md),
+[GPU and AI availability](../../guides/ai-gpu.md), and
+[storage access](../../concepts/storage.md) for your tenant. Consult the
+[capability matrix](../../reference/capability-matrix.md) for requirements.
+Orbit prediction access (`orbit.passes.read`) is optional; without it the
+catalog-order fallback below applies. Camera-service admission and scheduling
+remain authoritative: orbit predictions do not guarantee capture.
 
 Run the commands from the `omnisat-public` repository root so the
 `docs/examples/conops-imaging/...` paths below resolve.
@@ -226,3 +241,8 @@ the flatsat's simulated MultiScape200. If the simulated camera returns a blank
 frame, MobileSAM finds nothing to segment and the job stops in phase 4 with a
 clear error. Ask the platform operator to confirm the camera produces scene
 content before running this example.
+
+A blank simulated frame can still be a valid delivered product with a correct
+size and checksum. This example's segmentation stage needs scene content; its
+failure to find masks does not establish that product delivery failed. A valid
+simulated product does not establish physical image acquisition.

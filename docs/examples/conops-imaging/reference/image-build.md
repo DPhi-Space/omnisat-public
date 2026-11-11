@@ -2,6 +2,8 @@
 
 Generated from `docs/examples/conops-imaging/image-build.yaml`. Do not edit directly.
 
+[Full-pipeline imaging CONOPS](../README.md)
+
 ```yaml
 # Image Build for the CONOPS imaging example. See README.md beside this file.
 # Download the MobileSAM weights, then uplink the three sources:

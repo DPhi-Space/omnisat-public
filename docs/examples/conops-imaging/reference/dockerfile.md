@@ -2,6 +2,8 @@
 
 Generated from `docs/examples/conops-imaging/Dockerfile`. Do not edit directly.
 
+[Full-pipeline imaging CONOPS](../README.md)
+
 ```dockerfile
 FROM registry.dphi.space/base/pytorch:25.08-py3
 

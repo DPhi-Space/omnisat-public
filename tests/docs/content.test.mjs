@@ -86,6 +86,7 @@ test('fresh extraction reflects corrections and removes withdrawn pages; sentine
       await writeFile(target, html);
     }
     await writeFile(path.join(outDir, 'sentinel.html'), '<html><body><main>SECRET_SENTINEL_SHOULD_NEVER_BE_PUBLISHED</main></body></html>');
+    for (const name of ['credentials.json', 'certificate.pem', 'archive.zip', 'operator-input.json', 'unrelated.py', 'mobile_sam.pt']) await writeFile(path.join(outDir, name), 'EXCLUDED_INPUT_CANARY');
     const plugin = await pluginFactory({siteDir: root, siteConfig: require('../../docusaurus.config.js')});
     // Simulate approval withdrawal in the fixture without editing real source files.
     const original = [...manifest.documents];
@@ -124,6 +125,11 @@ test('fresh extraction reflects corrections and removes withdrawn pages; sentine
     assert.equal(Object.keys(artifacts.docs).length, manifest.documents.length - 1);
     assert.equal((await readdir(path.join(outDir, 'agent-content/pages'))).includes('getting-started.md'), false);
     assert(!JSON.stringify(artifacts).includes('SECRET_SENTINEL_SHOULD_NEVER_BE_PUBLISHED'));
+    assert(!JSON.stringify(artifacts).includes('EXCLUDED_INPUT_CANARY'));
+    for (const name of ['credentials.json', 'certificate.pem', 'archive.zip', 'operator-input.json', 'unrelated.py', 'mobile_sam.pt']) {
+      const denied = await call('docs_fetch', {url: '/' + name});
+      assert(denied.error || denied.result?.isError || denied.result?.content?.[0]?.text?.startsWith('Page not found:'));
+    }
   } finally {await rm(outDir, {recursive: true, force: true});}
 });
 
@@ -209,4 +215,25 @@ test('retrieval rejects local file and network canaries without exposing their c
     await new Promise(resolve => listener.close(resolve));
     await rm(dir, {recursive: true, force: true});
   }
+});
+
+
+test('all eight diagram descriptions survive human HTML, Markdown and MCP artifacts', async () => {
+  let count = 0;
+  for (const entry of index.documents) {
+    const source = await readFile(`docs/${entry.id}.md`, 'utf8');
+    const descriptions = [...source.matchAll(/\*\*Diagram in words:\*\*([\s\S]*?)(?:\n\n|$)/g)];
+    if (!descriptions.length) continue;
+    count++;
+    const html = await readFile(`build${entry.websitePath.replace(/\/$/, '')}.html`, 'utf8');
+    const human = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const markdown = await readFile(`build/agent-content/${entry.path}`, 'utf8');
+    const doc = docs.find(d => d.route === entry.websitePath.replace(/\/$/, ''));
+    for (const description of descriptions) {
+      const words = description[1].trim().replace(/\s+/g, ' ');
+      const readable = text => text.replace(/`/g, '').replace(/\s+/g, ' ').replace(/\s+([.,;:])/g, '$1');
+      for (const text of [human, markdown, doc.markdown]) assert(readable(text).includes(readable(words)), entry.id);
+    }
+  }
+  assert.equal(count, 8);
 });

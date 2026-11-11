@@ -47,7 +47,7 @@ function validateManifest(root, manifest, sidebars) {
 function referenceMarkdown(root, ref) {
   const source = fs.readFileSync(inside(root, ref.source), 'utf8').replace(/\r\n/g, '\n');
   const fence = '`'.repeat(Math.max(3, ...Array.from(source.matchAll(/`+/g), m => m[0].length + 1)));
-  return `# ${ref.title}\n\nGenerated from \`${ref.source}\`. Do not edit directly.\n\n${fence}${ref.language}\n${source.replace(/\n$/, '')}\n${fence}\n`;
+  return `# ${ref.title}\n\nGenerated from \`${ref.source}\`. Do not edit directly.\n\n[Full-pipeline imaging CONOPS](../README.md)\n\n${fence}${ref.language}\n${source.replace(/\n$/, '')}\n${fence}\n`;
 }
 function normalizeRoute(route) {
   assert(typeof route === 'string' && route.startsWith('/docs/'), `Invalid doc route: ${route}`);

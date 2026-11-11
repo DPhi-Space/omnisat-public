@@ -2,6 +2,8 @@
 
 Generated from `docs/examples/conops-imaging/workload.yaml`. Do not edit directly.
 
+[Full-pipeline imaging CONOPS](../README.md)
+
 ```yaml
 # Full-pipeline imaging job. Follow README.md in this directory before submitting it.
 # Replace tenant-a in the image with your Tenant ID.

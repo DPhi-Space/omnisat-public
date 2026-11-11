@@ -2,6 +2,8 @@
 
 Generated from `docs/examples/conops-imaging/conops_imaging.py`. Do not edit directly.
 
+[Full-pipeline imaging CONOPS](../README.md)
+
 ```python
 """CONOPS imaging: plan a pass, image the target, segment it, analyse it, save the results.
 
