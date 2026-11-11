@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {request as httpRequest} from 'node:http';
+import {createServer, request as httpRequest} from 'node:http';
 import {createRequire} from 'node:module';
 import {createWebRequestHandler} from 'docusaurus-plugin-mcp-server/adapters';
 import {launch} from './http.mjs';
@@ -103,7 +103,7 @@ test('fresh extraction reflects corrections and removes withdrawn pages; sentine
     const exported = JSON.parse(await readFile(path.join(outDir, 'agent-content/index.json')));
     assert((await readFile(path.join(outDir, documentMetadata[0].permalink.slice(1) + '.html'), 'utf8')).includes('corrected-fixture-marker'));
     assert((await readFile(path.join(outDir, 'agent-content', exported.documents[0].path), 'utf8')).includes('corrected-fixture-marker'));
-    const handler = createWebRequestHandler({artifacts});
+    let handler = createWebRequestHandler({artifacts});
     async function call(name, args) {
       const response = await handler(new Request('http://localhost/mcp', {method: 'POST', headers: {'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-03-26'}, body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name, arguments: args}})}));
       return response.json();
@@ -113,6 +113,14 @@ test('fresh extraction reflects corrections and removes withdrawn pages; sentine
     const denied = await call('docs_fetch', {url: '/sentinel'});
     assert(!JSON.stringify(denied).includes('SECRET_SENTINEL_SHOULD_NEVER_BE_PUBLISHED'));
     artifacts = await rebuild('FINAL_FIXTURE', documentMetadata.slice(1));
+    handler = createWebRequestHandler({artifacts});
+    for (const url of [documentMetadata[0].permalink, documentMetadata[0].permalink + '#section', '/sentinel', '/sentinel#section']) {
+      const result = await call('docs_fetch', {url});
+      assert(result.error || result.result?.isError || result.result?.content?.[0]?.text?.startsWith('Page not found:'), url);
+    }
+    const finalIndex = JSON.parse(await readFile(path.join(outDir, 'agent-content/index.json')));
+    assert(!finalIndex.documents.some(doc => doc.id === documentMetadata[0].id || doc.id === 'sentinel'));
+
     assert.equal(Object.keys(artifacts.docs).length, manifest.documents.length - 1);
     assert.equal((await readdir(path.join(outDir, 'agent-content/pages'))).includes('getting-started.md'), false);
     assert(!JSON.stringify(artifacts).includes('SECRET_SENTINEL_SHOULD_NEVER_BE_PUBLISHED'));
@@ -160,4 +168,45 @@ test('HTTP static serving denies symlinks and raw or encoded traversal', async (
       assert.equal(status, 400, route);
     }
   } finally {await server?.stop(); await rm(dir, {recursive: true, force: true});}
+});
+
+
+test('extraction preserves representative instructions, warnings and heading order', async () => {
+  const storage = docs.find(doc => doc.route === '/docs/concepts/storage');
+  const plain = storage.markdown.replace(/[*_]/g, '').replace(/\s+/g, ' ');
+  for (const phrase of ['Deletion is permanent. There are no platform backups or recovery.', 'volatile test environment', 'Keep independent copies', 'asynchronously']) assert(plain.includes(phrase), phrase);
+  for (const id of ['concepts/storage', 'reference/cli-output']) {
+    const source = await readFile(`docs/${id}.md`, 'utf8');
+    const markdown = docs.find(doc => doc.route === `/docs/${id}`).markdown;
+    let previous = -1;
+    for (const match of source.matchAll(/^## (.+)$/gm)) {
+      const position = markdown.indexOf(`## ${match[1]}`);
+      assert(position > previous, `Missing/reordered heading ${id}: ${match[1]}`);
+      previous = position;
+    }
+  }
+});
+
+
+test('retrieval rejects local file and network canaries without exposing their contents', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'docs-retrieval-canary-'));
+  let contacts = 0;
+  const listener = createServer((req, res) => {contacts++; res.end('NETWORK_CANARY');});
+  await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
+  try {
+    const file = path.join(dir, 'canary.txt');
+    await writeFile(file, 'FILESYSTEM_CANARY');
+    const handler = createWebRequestHandler({artifacts: bundle});
+    for (const url of [`file://${file}`, file, `http://127.0.0.1:${listener.address().port}/canary`, '../canary.txt']) {
+      const response = await handler(new Request('http://localhost/mcp', {method: 'POST', headers: {'Content-Type': 'application/json', Accept: 'application/json, text/event-stream'}, body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'docs_fetch', arguments: {url}}})}));
+      const result = await response.json();
+      assert(result.error || result.result?.isError || result.result?.content?.[0]?.text?.startsWith('Page not found:'), url);
+      assert(!JSON.stringify(result).includes('FILESYSTEM_CANARY'));
+      assert(!JSON.stringify(result).includes('NETWORK_CANARY'));
+    }
+    assert.equal(contacts, 0);
+  } finally {
+    await new Promise(resolve => listener.close(resolve));
+    await rm(dir, {recursive: true, force: true});
+  }
 });

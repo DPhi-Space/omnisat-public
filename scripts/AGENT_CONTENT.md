@@ -52,3 +52,9 @@ The server is an initial local implementation. Production release still requires
 Host and supplied-Origin validation, abuse controls, bounded concurrency, and an
 independent MCP disable switch. Agent onboarding and supervised imaging
 acceptance are separate follow-up work.
+
+The HTTP acceptance suite covers protocol revisions `2025-03-26`, `2025-06-18`
+and `2025-11-25`, including search, page fetch and section fetch for each.
+Its six fixed search cases require expected pages in the first three results.
+These replace the unavailable original feasibility queries; the suite prints
+observed ranks so local and container runs can be compared.

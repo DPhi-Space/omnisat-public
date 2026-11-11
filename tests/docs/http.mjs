@@ -4,10 +4,10 @@ import {once} from 'node:events';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 
-export async function rpc(origin, method, params = {}) {
+export async function rpc(origin, method, params = {}, protocolVersion = '2025-03-26') {
   const response = await fetch(`${origin}/mcp`, {
     method: 'POST', signal: AbortSignal.timeout(15000),
-    headers: {'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-03-26'},
+    headers: {'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': protocolVersion},
     body: JSON.stringify({jsonrpc: '2.0', id: 1, method, params}),
   });
   assert.equal(response.status, 200, `${method}: ${await response.clone().text()}`);
@@ -71,6 +71,32 @@ export async function acceptance(origin) {
   assert.equal((await fetch(`${origin}/readyz`, {method: 'POST'})).status, 405);
   assert.equal((await fetch(`${origin}/mcp`, {method: 'PUT'})).status, 405);
   assert.equal((await fetch(`${origin}/mcp`, {method: 'OPTIONS'})).status, 204);
+  for (const version of ['2025-03-26', '2025-06-18', '2025-11-25']) {
+    const initialized = await rpc(origin, 'initialize', {protocolVersion: version, capabilities: {}, clientInfo: {name: 'acceptance', version: '1'}}, version);
+    assert.equal(initialized.result.protocolVersion, version);
+    const listed = await rpc(origin, 'tools/list', {}, version);
+    assert.deepEqual(listed.result.tools.map(t => t.name).sort(), ['docs_fetch', 'docs_search']);
+    for (const tool of listed.result.tools) assert.equal(tool.annotations.readOnlyHint, true);
+    for (const [name, args] of [['docs_search', {query: 'storage'}], ['docs_fetch', {url: '/docs/concepts/storage'}], ['docs_fetch', {url: '/docs/concepts/storage#safe-deletion'}]]) {
+      const result = await rpc(origin, 'tools/call', {name, arguments: args}, version);
+      assert(result.result && !result.result.isError && !result.error);
+    }
+  }
+  // Replacement baseline: the original feasibility query list was unavailable.
+  for (const [query, expected] of [
+    ['install CLI connect', '/docs/getting-started'],
+    ['CLI commands reference', '/docs/reference/omnicloud-cli'],
+    ['camera capability imaging', '/docs/guides/imaging'],
+    ['imaging capture', '/docs/examples/conops-imaging'],
+    ['storage volume', '/docs/concepts/storage'],
+    ['image build', '/docs/guides/image-builds-storage'],
+  ]) {
+    const result = await rpc(origin, 'tools/call', {name: 'docs_search', arguments: {query, limit: 3}});
+    const text = result.result.content.filter(c => c.type === 'text').map(c => c.text).join('\n');
+    const routes = [...text.matchAll(/^\s+URL: (\S+)/gm)].map(m => new URL(m[1]).pathname);
+    assert(routes.includes(expected), `${query}: ${routes}`);
+    console.log(`Search baseline: ${query}: rank ${routes.indexOf(expected) + 1}`);
+  }
   const init = await rpc(origin, 'initialize', {protocolVersion: '2025-03-26', capabilities: {}, clientInfo: {name: 'local-acceptance', version: '1'}});
   assert(init.result?.capabilities?.tools);
   const tools = await rpc(origin, 'tools/list');
@@ -116,11 +142,12 @@ export async function acceptance(origin) {
   const section = await call('docs_fetch', {url: '/docs/concepts/storage#safe-deletion'});
   assert(JSON.stringify(section).includes('Deletion is permanent'));
   assert(JSON.stringify(section).length < JSON.stringify(whole).length);
-  for (const url of ['/docs/adr/ground-orbital-telemetry', '/docs/examples/workloads/storage', '/docs/sentinel', '/scripts/setup_client.py', '/docs/unknown', '/docs/concepts/storage#missing-section', 'https://example.com/docs/concepts/storage', '../publication-manifest.json']) {
+  for (const url of ['/docs/adr/ground-orbital-telemetry', '/docs/examples/workloads/storage', '/docs/sentinel', '/scripts/setup_client.py', '/docs/unknown', '/docs/concepts/storage#missing-section', 'https://example.com/docs/concepts/storage', '../publication-manifest.json', 'file:///etc/passwd', '/%2e%2e/package.json']) {
     const result = await call('docs_fetch', {url});
-    assert(result.error || result.result.isError || /not found|not available|unknown|invalid|could not|no section/i.test(JSON.stringify(result)), `Fetch boundary: ${url}`);
+    const message = result.result?.content?.[0]?.text || '';
+    assert(result.error || result.result?.isError || message.startsWith('Page not found:') || (url.endsWith('#missing-section') && message.startsWith('> No section #missing-section on this page; showing the whole page.')), `Fetch boundary: ${url}`);
   }
-  for (const args of [{query: ''}, {query: 'x'.repeat(501)}, {query: 'GPU', limit: 21}, {query: 1}]) {
+  for (const args of [{query: ''}, {query: 'GPU', limit: 0}, {query: 'GPU', limit: -1}, {query: 'GPU', limit: 1.5}, {query: 'x'.repeat(501)}, {query: 'GPU', limit: 21}, {query: 1}]) {
     const result = await call('docs_search', args);
     assert(result.error || result.result.isError, 'Invalid search arguments');
   }
@@ -128,6 +155,10 @@ export async function acceptance(origin) {
     const result = await call('docs_fetch', args);
     assert(result.error || result.result.isError, 'Invalid fetch arguments');
   }
+  const whitespace = await call('docs_search', {query: '   '});
+  assert.match(JSON.stringify(whitespace.result), /No matching documents found/);
+  const unknown = await call('unknown_tool', {});
+  assert(unknown.error || unknown.result?.isError);
   const malformed = await fetch(`${origin}/mcp`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{'});
   assert.equal(malformed.status, 400);
   const oversized = await fetch(`${origin}/mcp`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: 'x'.repeat(1024 * 1024 + 1)});

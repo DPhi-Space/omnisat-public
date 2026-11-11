@@ -4,7 +4,7 @@ const os = require('node:os');
 const {validateManifest, approvedDocuments, validateBundle} = require('./publication.cjs');
 module.exports = async function(context) {
   const upstream = (await import('docusaurus-plugin-mcp-server')).default(context, {
-    skills: false, server: {name: 'omnicloud-docs', version: '1.0.0'},
+    skills: false, mdxComponents: false, server: {name: 'omnicloud-docs', version: '1.0.0'},
     indexers: ['./scripts/source-indexer.mjs'],
   });
   const manifest = require('../publication-manifest.json');
