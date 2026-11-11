@@ -136,8 +136,8 @@ def _overview(parser):
     )
     row("↑UL / ↓DL", "Uplink / downlink; confirming waits for service success.")
     row(
-        "↑UL sim / queue",
-        "REALISTIC upload capacity / shared FIFO position; sim 100% is not delivered.",
+        "↑UL / ↓DL sim / queue",
+        "REALISTIC S-/X-band capacity / FIFO position; sim 100% is not delivered.",
     )
     row(
         "S/X-band visibility",

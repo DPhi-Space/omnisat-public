@@ -1237,23 +1237,25 @@ async def _session(
                 ),
             )
             if gsm_url:
-                from omnicloud_cli.upload_gate import UploadGate
+                from omnicloud_cli.transfer_gate import TransferGate
 
-                controller._upload_gate = UploadGate(transfer_http, gsm_url, controller)
+                controller._upload_gate = TransferGate(
+                    transfer_http, gsm_url, controller
+                )
                 controller._upload_gate.enabled = lambda: (
                     (command_transport.mode if command_transport is not None else mode)
                     == "realistic"
                 )
                 if command_transport is not None:
 
-                    def upload_started():
+                    def transfer_started():
                         if command_transport.command_canceled:
                             raise asyncio.CancelledError
                         command_transport.service_started = True
                         command_transport.dispatched += 1
                         command_transport.invalidate()
 
-                    controller._upload_gate.before_send = upload_started
+                    controller._upload_gate.before_send = transfer_started
             billing = BillingManagerClient(
                 billing_http,
                 access_token=tokens.access_token,

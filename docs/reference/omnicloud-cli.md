@@ -621,3 +621,40 @@ waits. Once ready, actual HTTP upload does not consume the simulated FIFO.
 A failed final upload requires an explicit retry with a new simulated wait.
 If the outcome is uncertain, the file may already have been written: inspect the
 destination before retrying. Cancellation is refused once final upload starts.
+
+### REALISTIC downloads
+
+`storage downlink PVC PATH LOCAL-PATH` first fetches the file into a temporary,
+private ground cache, then waits in the shared X-band FIFO before receiving it.
+Directories use Downlink Service's existing tar archive behavior. The total
+limit is **1,000,000,000 bytes**, including a generated archive. No listing is
+needed to start a download. DEV keeps its existing direct behavior.
+
+The footer shows fetching, FIFO position, waiting for X-band, simulated progress,
+actual receiving, saving, and completion. Fetching earns no radio capacity; a
+fetching request at the front blocks later downloads. S-band uploads continue
+independently. A file can retain simulated progress across several passes.
+Simulated 100% means ready for delivery. Completion appears only after the full
+file has been saved and the destination replaced atomically.
+
+Staging fixes the downloaded copy: later onboard changes do not affect it.
+Changes during fetching remain your responsibility. Ground does not lock the
+source or check its version. Fetches time out after five minutes by default.
+Ground reserves the full 1 GB limit before accepting each request, with a 4 GB
+global budget and 2 GB per tenant; busy caches reject admission until space is
+released. Completed fetches retain only their actual size against those budgets.
+
+Keep the CLI open. It sends heartbeats every five seconds while fetching,
+waiting, authenticating, and receiving; the default lease is sixty seconds.
+Normal exit attempts cancellation. Ground restart loses tickets and removes
+orphaned cache files; simulation reset fails outstanding transfers. Cancellation,
+expiry, and failure remove the cached copy. Cancellation is available until
+delivery begins. Delivery is a single attempt, with no range or resume support.
+An interrupted delivery requires an explicit new request, fetch, and simulated
+wait; it leaves an existing local destination intact and removes local partials.
+
+A receipt permits status, keep-alive, and cancellation only. Receiving bytes
+also requires a valid customer token matching the original tenant and subject.
+A valid token can retrieve a ready cached copy without IDRS contact. Login and
+refresh still use the normal REALISTIC IDRS path. Cached delivery makes no
+further onboard request and does not occupy the simulated radio FIFO.

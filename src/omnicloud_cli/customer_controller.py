@@ -169,9 +169,15 @@ class CustomerControllerClient:
                 dir=local_path.parent, prefix=f".{local_path.name}.", delete=False
             ) as temporary:
                 temporary_path = Path(temporary.name)
-                byte_count = await self._download_to(
-                    self._file_url(pvc_name, remote_path), temporary, transfer_progress
-                )
+                url = self._file_url(pvc_name, remote_path)
+                if self._upload_gate is not None and self._upload_gate.enabled():
+                    byte_count = await self._upload_gate.download(
+                        pvc_name, remote_path, temporary, transfer_progress
+                    )
+                else:
+                    byte_count = await self._download_to(
+                        url, temporary, transfer_progress
+                    )
             temporary_path.replace(local_path)
             report(transfer_progress, "downlink", byte_count, byte_count, "complete")
         except OSError as error:
@@ -289,6 +295,8 @@ class CustomerControllerClient:
                     report(
                         transfer_progress, "downlink", byte_count, total, "receiving"
                     )
+                if total is not None and byte_count != total:
+                    raise RuntimeError("Download incomplete; explicitly retry.")
                 report(transfer_progress, "downlink", byte_count, total, "saving")
                 return byte_count
         raise RuntimeError("Downlink authentication retry failed")

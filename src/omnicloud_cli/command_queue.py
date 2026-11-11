@@ -439,23 +439,24 @@ class CommandQueue:
 
     async def close(self, worker):
         if self.active is not None and self.active.state != "canceled":
-            waiting_upload = (
+            waiting_transfer = (
                 self.active.transfer is not None
-                and self.active.transfer.direction == "uplink"
                 and self.active.transfer.phase
                 in {
                     "submitting",
                     "queued",
+                    "fetching",
+                    "fetch_queued",
                     "waiting_channel",
                     "simulating",
                     "authenticating",
                 }
                 and not self.transport.service_started
             )
-            self.active.state = "canceled" if waiting_upload else "unknown"
+            self.active.state = "canceled" if waiting_transfer else "unknown"
             self.output(
-                f"#{self.active.id} upload stopped; its waiting ticket will be canceled or expire."
-                if waiting_upload
+                f"#{self.active.id} transfer stopped; its waiting ticket will be canceled or expire."
+                if waiting_transfer
                 else f"#{self.active.id} interrupted during shutdown; remote work may have taken effect."
             )
         for record in self.pending:

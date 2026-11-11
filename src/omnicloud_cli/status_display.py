@@ -134,8 +134,12 @@ def transfer_fragments(progress, width, *, tick=0):
         detail = f"sim {percent}%"
     elif progress.phase == "queued":
         detail = f"queue #{progress.queue_position}"
+    elif progress.phase == "fetch_queued":
+        detail = f"fetch queue #{progress.queue_position}"
     elif progress.phase == "waiting_channel":
-        detail = "waiting S-band"
+        detail = (
+            "waiting S-band" if progress.direction == "uplink" else "waiting X-band"
+        )
     base = f"{label} {detail}"
 
     def size(value):
