@@ -26,6 +26,9 @@ flowchart LR
     V <-->|/data| W[Workload]
 ```
 
+**Diagram in words:** your workstation transfers files to and from a flatsat volume.
+The image builder reads a build context there, and mounted workloads access it at `/data`.
+
 Use these interactive commands:
 
 ```text

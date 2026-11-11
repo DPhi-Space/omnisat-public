@@ -3,11 +3,19 @@
   "private": true,
   "scripts": {
     "api:generate": "python scripts/generate_openapi.py",
+    "content:generate": "node scripts/content.cjs --generate",
+    "content:check": "node scripts/content.cjs",
+    "test:content": "node --test tests/docs/content.test.mjs",
+    "test:mcp": "node tests/docs/http.mjs",
     "docs:start": "docusaurus start",
-    "docs:build": "docusaurus build",
+    "docs:build": "npm run content:check && docusaurus build",
     "docs:serve": "docusaurus serve"
   },
   "dependencies": {
+    "docusaurus-plugin-mcp-server": "2.7.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
     "@docusaurus/core": "3.10.2",
     "@docusaurus/preset-classic": "3.10.2",
     "@docusaurus/theme-mermaid": "3.10.2",

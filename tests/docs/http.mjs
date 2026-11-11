@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+
+export async function rpc(origin, method, params = {}) {
+  const response = await fetch(`${origin}/mcp`, {
+    method: 'POST', signal: AbortSignal.timeout(15000),
+    headers: {'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-03-26'},
+    body: JSON.stringify({jsonrpc: '2.0', id: 1, method, params}),
+  });
+  assert.equal(response.status, 200, `${method}: ${await response.clone().text()}`);
+  return response.json();
+}
+
+export async function launch(buildDir = 'build') {
+  const child = spawn(process.execPath, ['server.mjs'], {
+    env: {...process.env, PORT: '0', DOCS_BUILD_DIR: buildDir}, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let logs = '';
+  child.stderr.on('data', data => {logs += data;});
+  const origin = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {child.kill(); reject(Error(`Startup timeout: ${logs}`));}, 20000);
+    child.once('exit', code => {clearTimeout(timer); reject(Error(`Startup exited ${code}: ${logs}`));});
+    let output = '';
+    child.stdout.on('data', data => {
+      output += data;
+      for (const line of output.split('\n')) {
+        try {
+          const event = JSON.parse(line);
+          if (event.event === 'ready') {clearTimeout(timer); resolve(`http://127.0.0.1:${event.port}`);}
+        } catch {}
+      }
+    });
+  });
+  return {origin, async stop() {
+    const exit = once(child, 'exit'); child.kill('SIGTERM');
+    const timer = setTimeout(() => child.kill('SIGKILL'), 11000);
+    const [code] = await exit; clearTimeout(timer); assert.equal(code, 0, 'Graceful shutdown');
+  }};
+}
+
+export async function acceptance(origin) {
+  const manifest = JSON.parse(await readFile('publication-manifest.json'));
+  const status = await (await fetch(`${origin}/mcp`)).json();
+  assert.equal(status.initialized, true);
+  assert.equal(status.docCount, manifest.documents.length);
+  assert.equal(status.skillCount, 0);
+  assert.equal(status.searchProvider, 'local');
+  for (const route of ['/healthz', '/readyz', '/docs/getting-started', '/favicon.ico', '/favicon-16x16.png', '/favicon-32x32.png', '/favicon-48x48.png', '/apple-touch-icon.png', '/site.webmanifest', '/android-chrome-192x192.png', '/android-chrome-512x512.png']) {
+    const get = await fetch(origin + route), head = await fetch(origin + route, {method: 'HEAD'});
+    assert.equal(get.status, 200, route); assert.equal(head.status, 200, route);
+    assert.equal(await head.text(), '');
+  }
+  assert.match((await fetch(`${origin}/site.webmanifest`)).headers.get('content-type'), /application\/manifest\+json/);
+  const html = await (await fetch(`${origin}/docs/getting-started`)).text();
+  assert(html.includes('rel="canonical" href="https://omnisat.dphispace.com/docs/getting-started"'));
+  const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"?]+\.(?:js|css))"/g)].map(match => match[1]);
+  assert(assets.some(asset => asset.endsWith('.js')) && assets.some(asset => asset.endsWith('.css')));
+  for (const asset of new Set(assets)) assert.equal((await fetch(origin + asset)).status, 200, asset);
+  for (const [route, target] of [['/', '/docs'], ['/docs', '/docs/getting-started'], ['/docs/', '/docs/getting-started']]) {
+    const response = await fetch(origin + route, {redirect: 'manual'});
+    assert.equal(response.status, 302); assert.equal(response.headers.get('location'), target);
+  }
+  for (const route of ['/mcp/bundle.json', '/mcp/docs.json', '/mcp/search-index.json', '/mcp%2fbundle.json', '//mcp/bundle.json', '/does-not-exist', '/assets/missing.js']) {
+    const response = await fetch(origin + route);
+    assert([400, 404].includes(response.status), `Private or missing route ${route}: ${response.status}`);
+  }
+  assert.match(await (await fetch(`${origin}/does-not-exist`)).text(), /Page Not Found/);
+  assert.equal((await fetch(`${origin}/readyz`, {method: 'POST'})).status, 405);
+  assert.equal((await fetch(`${origin}/mcp`, {method: 'PUT'})).status, 405);
+  assert.equal((await fetch(`${origin}/mcp`, {method: 'OPTIONS'})).status, 204);
+  const init = await rpc(origin, 'initialize', {protocolVersion: '2025-03-26', capabilities: {}, clientInfo: {name: 'local-acceptance', version: '1'}});
+  assert(init.result?.capabilities?.tools);
+  const tools = await rpc(origin, 'tools/list');
+  assert.deepEqual(tools.result.tools.map(t => t.name).sort(), ['docs_fetch', 'docs_search']);
+  const call = async (name, args) => rpc(origin, 'tools/call', {name, arguments: args});
+  const index = await (await fetch(`${origin}/agent-content/index.json`)).json();
+  assert.deepEqual(new Set(index.documents.map(d => d.id)), new Set(manifest.documents));
+  for (const entry of index.documents) {
+    assert.equal((await fetch(origin + entry.websitePath)).status, 200, entry.websitePath);
+    const markdown = await fetch(`${origin}/agent-content/${entry.path}`);
+    assert.equal(markdown.status, 200); assert.match(markdown.headers.get('content-type'), /text\/markdown/);
+  }
+  for (const [query, expected] of [['imaging capture', '/docs/examples/conops-imaging'], ['GPU', '/docs/guides/ai-gpu'], ['storage volume', '/docs/concepts/storage'], ['image build', '/docs/reference/build-manifest']]) {
+    const result = await call('docs_search', {query, limit: 5});
+    assert(!result.error && !result.result.isError);
+    assert(JSON.stringify(result.result).includes(expected), `Search relevance: ${query}`);
+  }
+  const approvedRoutes = new Set(index.documents.map(entry => entry.websitePath.replace(/\/$/, '')));
+  for (const query of ['simulator truth GSM independent SoftSat', 'named mounts', 'sentinel', 'camera']) {
+    const result = await call('docs_search', {query, limit: 20});
+    const text = result.result.content.filter(item => item.type === 'text').map(item => item.text).join('\n');
+    for (const match of text.matchAll(/^\s+URL: (\S+)/gm)) {
+      const url = new URL(match[1]);
+      assert.equal(url.origin, 'https://omnisat.dphispace.com');
+      assert(approvedRoutes.has(url.pathname.replace(/\/$/, '')), `Unapproved search result: ${url}`);
+    }
+  }
+  for (const ref of manifest.generatedReferences) {
+    const entry = index.documents.find(d => d.id === ref.document);
+    assert.equal(entry.sourcePath, ref.source);
+    const result = await call('docs_fetch', {url: `https://omnisat.dphispace.com${entry.websitePath}`});
+    assert(!result.error && !result.result.isError, ref.document);
+    const source = await readFile(ref.source, 'utf8');
+    const text = result.result.content.filter(item => item.type === 'text').map(item => item.text).join('\n');
+    const blocks = [...text.matchAll(/^(`{3,})[^\n]*\n([\s\S]*?)^\1\s*$/gm)];
+    const expected = source.replace(/\r\n/g, '\n');
+    assert(blocks.some(match => match[2] === expected || match[2] === expected + '\n'), `Complete fetched source differs: ${ref.source}`);
+  }
+  const whole = await call('docs_fetch', {url: '/docs/concepts/storage'});
+  for (const url of ['/docs/concepts/storage/', '/docs/concepts/storage.md', 'https://omnisat.dphispace.com/docs/concepts/storage']) {
+    assert.deepEqual((await call('docs_fetch', {url})).result, whole.result, `Fetch alias: ${url}`);
+  }
+  const section = await call('docs_fetch', {url: '/docs/concepts/storage#safe-deletion'});
+  assert(JSON.stringify(section).includes('Deletion is permanent'));
+  assert(JSON.stringify(section).length < JSON.stringify(whole).length);
+  for (const url of ['/docs/adr/ground-orbital-telemetry', '/docs/examples/workloads/storage', '/docs/sentinel', '/scripts/setup_client.py', '/docs/unknown', '/docs/concepts/storage#missing-section', 'https://example.com/docs/concepts/storage', '../publication-manifest.json']) {
+    const result = await call('docs_fetch', {url});
+    assert(result.error || result.result.isError || /not found|not available|unknown|invalid|could not|no section/i.test(JSON.stringify(result)), `Fetch boundary: ${url}`);
+  }
+  for (const args of [{query: ''}, {query: 'x'.repeat(501)}, {query: 'GPU', limit: 21}, {query: 1}]) {
+    const result = await call('docs_search', args);
+    assert(result.error || result.result.isError, 'Invalid search arguments');
+  }
+  for (const args of [{url: ''}, {url: 1}]) {
+    const result = await call('docs_fetch', args);
+    assert(result.error || result.result.isError, 'Invalid fetch arguments');
+  }
+  const malformed = await fetch(`${origin}/mcp`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{'});
+  assert.equal(malformed.status, 400);
+  const oversized = await fetch(`${origin}/mcp`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: 'x'.repeat(1024 * 1024 + 1)});
+  assert.equal(oversized.status, 413);
+  await Promise.all(Array.from({length: 16}, async (_, i) => {
+    if (i % 2) assert.equal((await fetch(`${origin}/docs/getting-started`)).status, 200);
+    else assert((await call('docs_search', {query: 'imaging'})).result);
+  }));
+  console.log('Website, Markdown, MCP search/fetch, invalid input, boundaries, and concurrency passed.');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const server = process.argv[2] ? null : await launch();
+  try {await acceptance(process.argv[2] || server.origin);} finally {await server?.stop();}
+}

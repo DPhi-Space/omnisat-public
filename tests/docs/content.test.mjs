@@ -1,0 +1,163 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile, readdir, mkdtemp, mkdir, writeFile, rm, symlink} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {request as httpRequest} from 'node:http';
+import {createRequire} from 'node:module';
+import {createWebRequestHandler} from 'docusaurus-plugin-mcp-server/adapters';
+import {launch} from './http.mjs';
+const require = createRequire(import.meta.url);
+const {inside, validateManifest, approvedDocuments, validateBundle} = require('../../scripts/publication.cjs');
+const manifest = require('../../publication-manifest.json');
+assert.deepEqual(require('../../runtime/package.json').dependencies, require('../../package.json').dependencies, 'Build/runtime dependency pins differ');
+const bundle = JSON.parse(await readFile('build/mcp/bundle.json'));
+const index = JSON.parse(await readFile('build/agent-content/index.json'));
+const docs = Object.values(bundle.docs);
+const normalize = text => text.replace(/\r\n/g, '\n');
+function blocks(markdown) {
+  return Array.from(normalize(markdown).matchAll(/^(`{3,}|~{3,})[^\n]*\n([\s\S]*?)^\1\s*$/gm), match => match[2]);
+}
+
+test('all 55 imported CLI blocks and all four complete sources survive extraction', async () => {
+  const corpus = docs.flatMap(doc => blocks(doc.markdown));
+  const partials = (await readdir('docs/_partials/cli-output')).filter(file => file.endsWith('.md'));
+  assert.equal(partials.length, 55);
+  for (const partial of partials) {
+    for (const code of blocks(await readFile(`docs/_partials/cli-output/${partial}`, 'utf8'))) {
+      assert(corpus.includes(code), `CLI code was altered or omitted: ${partial}`);
+    }
+  }
+  for (const reference of manifest.generatedReferences) {
+    const entry = index.documents.find(entry => entry.id === reference.document);
+    const markdown = await readFile(`build/agent-content/${entry.path}`, 'utf8');
+    const source = normalize(await readFile(reference.source, 'utf8'));
+    assert(blocks(markdown).some(code => code === source || code === source + '\n'), `Source differs: ${reference.source}`);
+    assert.equal(entry.sourcePath, reference.source);
+  }
+});
+
+test('index metadata, Markdown, diagrams and route set match the approved corpus', async () => {
+  assert.equal(index.version, manifest.version);
+  assert.deepEqual(index.documents.map(entry => entry.id), manifest.documents);
+  assert.equal(new Set(index.documents.map(entry => entry.path)).size, manifest.documents.length);
+  for (const entry of index.documents) {
+    assert.equal(entry.path, `pages/${entry.id}.md`);
+    const doc = docs.find(doc => doc.route === entry.websitePath.replace(/\/$/, ''));
+    assert(doc, entry.websitePath); assert.equal(doc.title, entry.title);
+    assert.equal(await readFile(`build/agent-content/${entry.path}`, 'utf8'), doc.markdown);
+    const source = await readFile(`docs/${entry.id}.md`, 'utf8');
+    for (const match of source.matchAll(/\*\*Diagram in words:\*\*([\s\S]*?)(?:\n\n|$)/g)) {
+      assert(doc.markdown.replace(/\s+/g, ' ').includes(match[1].trim().replace(/\s+/g, ' ')), `Missing readable diagram: ${entry.id}`);
+    }
+  }
+});
+
+test('publication validation rejects duplicate, unlisted, draft, missing, and escaping inputs', async () => {
+  const root = process.cwd();
+  const sidebars = require('../../sidebars.js');
+  assert.throws(() => validateManifest(root, {...manifest, documents: [...manifest.documents, manifest.documents[0]]}, sidebars));
+  assert.throws(() => validateManifest(root, {...manifest, documents: ['../package']}, sidebars));
+  assert.throws(() => validateManifest(root, {...manifest, documents: ['adr/0001-ground-orbital-telemetry']}, sidebars));
+  for (const change of [{draft: true}, {unlisted: true}, {sidebar: undefined}]) {
+    assert.throws(() => approvedDocuments({documents: ['a']}, [{id: 'a', permalink: '/docs/a', sidebar: 'documentation', ...change}]));
+  }
+  assert.throws(() => approvedDocuments({documents: ['a']}, []));
+  assert.throws(() => validateBundle({docs: {wrong: {route: '/docs/wrong', title: 'Wrong', markdown: 'text'}}}, [{normalized: '/docs/a'}]));
+  const dir = await mkdtemp(path.join(tmpdir(), 'docs-paths-'));
+  try {await symlink(path.join(root, 'package.json'), path.join(dir, 'escape')); assert.throws(() => inside(dir, 'escape'));}
+  finally {await rm(dir, {recursive: true, force: true});}
+});
+
+test('fresh extraction reflects corrections and removes withdrawn pages; sentinel never enters MCP', async () => {
+  const root = process.cwd();
+  const outDir = await mkdtemp(path.join(tmpdir(), 'docs-extraction-fixture-'));
+  const pluginFactory = require('../../scripts/publication-plugin.cjs');
+  const documentMetadata = manifest.documents.map(id => ({id, permalink: `/docs/${id.replace(/\/README$/, '')}`, sidebar: 'documentation'}));
+  async function rebuild(marker, remaining = documentMetadata) {
+    for (const doc of documentMetadata) {
+      const target = path.join(outDir, doc.permalink.slice(1) + '.html');
+      await mkdir(path.dirname(target), {recursive: true});
+      const html = manifest.generatedReferences.some(ref => ref.document === doc.id)
+        ? await readFile(path.join('build', doc.permalink.slice(1) + '.html'), 'utf8')
+        : `<html><head><title>Approved fixture</title></head><body><main><article><h1>Approved fixture</h1><p>${marker} approved customer documentation with sufficient text for extraction.</p></article></main></body></html>`;
+      await writeFile(target, html);
+    }
+    await writeFile(path.join(outDir, 'sentinel.html'), '<html><body><main>SECRET_SENTINEL_SHOULD_NEVER_BE_PUBLISHED</main></body></html>');
+    const plugin = await pluginFactory({siteDir: root, siteConfig: require('../../docusaurus.config.js')});
+    // Simulate approval withdrawal in the fixture without editing real source files.
+    const original = [...manifest.documents];
+    try {
+      manifest.documents.splice(0, manifest.documents.length, ...remaining.map(doc => doc.id));
+      await plugin.allContentLoaded({allContent: {'docusaurus-plugin-content-docs': {default: {loadedVersions: [{docs: remaining}]}}}});
+      await plugin.postBuild({outDir});
+    } finally {manifest.documents.splice(0, manifest.documents.length, ...original);}
+    return JSON.parse(await readFile(path.join(outDir, 'mcp/bundle.json')));
+  }
+  try {
+    let artifacts = await rebuild('ORIGINAL_FIXTURE');
+    artifacts = await rebuild('corrected-fixture-marker');
+    assert(!JSON.stringify(artifacts).includes('ORIGINAL'));
+    const exported = JSON.parse(await readFile(path.join(outDir, 'agent-content/index.json')));
+    assert((await readFile(path.join(outDir, documentMetadata[0].permalink.slice(1) + '.html'), 'utf8')).includes('corrected-fixture-marker'));
+    assert((await readFile(path.join(outDir, 'agent-content', exported.documents[0].path), 'utf8')).includes('corrected-fixture-marker'));
+    const handler = createWebRequestHandler({artifacts});
+    async function call(name, args) {
+      const response = await handler(new Request('http://localhost/mcp', {method: 'POST', headers: {'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-03-26'}, body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name, arguments: args}})}));
+      return response.json();
+    }
+    assert(JSON.stringify(await call('docs_fetch', {url: documentMetadata[0].permalink})).includes('corrected-fixture-marker'));
+    assert(!JSON.stringify(await call('docs_search', {query: 'SECRET_SENTINEL_SHOULD_NEVER_BE_PUBLISHED'})).includes('sentinel.html'));
+    const denied = await call('docs_fetch', {url: '/sentinel'});
+    assert(!JSON.stringify(denied).includes('SECRET_SENTINEL_SHOULD_NEVER_BE_PUBLISHED'));
+    artifacts = await rebuild('FINAL_FIXTURE', documentMetadata.slice(1));
+    assert.equal(Object.keys(artifacts.docs).length, manifest.documents.length - 1);
+    assert.equal((await readdir(path.join(outDir, 'agent-content/pages'))).includes('getting-started.md'), false);
+    assert(!JSON.stringify(artifacts).includes('SECRET_SENTINEL_SHOULD_NEVER_BE_PUBLISHED'));
+  } finally {await rm(outDir, {recursive: true, force: true});}
+});
+
+test('missing or corrupt artifacts fail startup without listening', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'docs-bad-bundle-'));
+  try {
+    for (const scenario of ['missing', 'invalid-json', 'invalid-search-index']) {
+      if (scenario !== 'missing') {
+        await mkdir(path.join(dir, 'mcp'), {recursive: true});
+        await writeFile(path.join(dir, 'mcp/bundle.json'), scenario === 'invalid-json' ? '{invalid' : JSON.stringify({...bundle, searchIndex: {invalid: true}}));
+      }
+      const child = spawn(process.execPath, ['server.mjs'], {env: {...process.env, PORT: '0', DOCS_BUILD_DIR: dir}, stdio: ['ignore', 'pipe', 'pipe']});
+      let output = '', errors = '';
+      child.stdout.on('data', data => {output += data;});
+      child.stderr.on('data', data => {errors += data;});
+      const timer = setTimeout(() => child.kill('SIGKILL'), 20000);
+      const [code] = await once(child, 'exit'); clearTimeout(timer);
+      assert.equal(code, 1); assert(!output.includes('"event":"ready"'));
+      assert.match(errors, /Documentation startup failed:/);
+    }
+  } finally {await rm(dir, {recursive: true, force: true});}
+});
+
+test('HTTP static serving denies symlinks and raw or encoded traversal', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'docs-static-boundaries-'));
+  let server;
+  try {
+    await mkdir(path.join(dir, 'mcp'));
+    await writeFile(path.join(dir, 'mcp/bundle.json'), JSON.stringify(bundle));
+    await writeFile(path.join(dir, '404.html'), 'Page Not Found');
+    await symlink(path.resolve('package.json'), path.join(dir, 'outside'));
+    await symlink(path.join(dir, 'mcp/bundle.json'), path.join(dir, 'private-alias'));
+    server = await launch(dir);
+    for (const route of ['/outside', '/private-alias', '/mcp%2fbundle.json', '/%6dcp/bundle.json']) {
+      assert.equal((await fetch(server.origin + route)).status, 404, route);
+    }
+    for (const route of ['/../package.json', '/%2e%2e%2fpackage.json', '/mcp/../mcp/bundle.json', '/%ZZ', '/%00', '/%5c..%5cpackage.json']) {
+      const status = await new Promise((resolve, reject) => {
+        const request = httpRequest(new URL(server.origin), {path: route}, response => {response.resume(); resolve(response.statusCode);});
+        request.on('error', reject); request.end();
+      });
+      assert.equal(status, 400, route);
+    }
+  } finally {await server?.stop(); await rm(dir, {recursive: true, force: true});}
+});

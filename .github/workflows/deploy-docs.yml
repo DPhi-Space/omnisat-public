@@ -20,5 +20,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run docs:build
+      - run: npm run test:content
+      - run: npm run test:mcp
       - run: docker build -t omnisat-docs:test .
       - run: bash scripts/test-docs-container.sh omnisat-docs:test

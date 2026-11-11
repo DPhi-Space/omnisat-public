@@ -18,6 +18,9 @@ flowchart LR
     D --> E[Retrieve results]
 ```
 
+**Diagram in words:** prepare an image, describe the workload, submit it, observe it,
+then retrieve the results. A Run ID is created at submission and is used while observing it.
+
 An **image** packages your program and its dependencies. A **workload** says
 which image to start and what resources it needs. A **run** is one execution of
 that workload. Runs are asynchronous: submitting one creates an observable Run

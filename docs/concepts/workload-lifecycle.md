@@ -80,6 +80,9 @@ flowchart LR
     C1 --> C[Canceled]
 ```
 
+**Diagram in words:** accepted runs begin Pending, normally progress through Running
+and Completing to Succeeded, and can instead fail or be cancelled while active.
+
 `Unknown` can temporarily replace an active phase when OmniCloud cannot safely
 determine the current state. It is not terminal; continue observing the run.
 

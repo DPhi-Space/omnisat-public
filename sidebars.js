@@ -58,7 +58,17 @@ const sidebars = {
         "examples/build-storage/README",
         "examples/telemetry/README",
         "examples/imaging/README",
-        "examples/conops-imaging/README",
+        {
+          type: "category",
+          label: "Full-pipeline imaging CONOPS",
+          items: [
+            "examples/conops-imaging/README",
+            "examples/conops-imaging/reference/application",
+            "examples/conops-imaging/reference/dockerfile",
+            "examples/conops-imaging/reference/image-build",
+            "examples/conops-imaging/reference/workload",
+          ],
+        },
         "examples/ai/README",
         "examples/gpu/README",
         "examples/image-builds/README",

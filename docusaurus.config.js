@@ -39,6 +39,7 @@ const config = {
   trailingSlash: false,
   onBrokenLinks: "throw",
   themes: ["@docusaurus/theme-mermaid"],
+  plugins: [require.resolve('./scripts/publication-plugin.cjs')],
   markdown: {
     mermaid: true,
     hooks: {

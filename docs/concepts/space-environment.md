@@ -42,6 +42,9 @@ flowchart TB
     P --> S[Scheduling outcome\nA request may wait]
 ```
 
+**Diagram in words:** communication and imaging both need the same spacecraft
+pointing resource. Their requests therefore enter shared scheduling, where either can wait.
+
 *This diagram explains the shared-pointing constraint. It is not a guaranteed
 scheduling algorithm.*
 

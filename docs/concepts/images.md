@@ -26,6 +26,9 @@ flowchart LR
     R --> W[Workload component]
 ```
 
+**Diagram in words:** source files in tenant storage are built into an image in the
+tenant registry; workload components then start from that published image.
+
 Builds are asynchronous and have their own Build ID, status, and logs. A
 successful build returns an immutable **digest**, such as `sha256:...`, which
 identifies exact image content. Prefer the confirmed digest when reproducibility

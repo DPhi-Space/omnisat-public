@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "description": "The only customer documentation and example source files exported to agent content.",
+  "documents": [
+    "getting-started",
+    "concepts/platform",
+    "concepts/space-environment",
+    "concepts/capabilities",
+    "concepts/workload-lifecycle",
+    "concepts/images",
+    "concepts/storage",
+    "concepts/observability",
+    "concepts/glossary",
+    "billing/usage",
+    "guides/workloads",
+    "guides/image-builds-storage",
+    "guides/workload-api",
+    "guides/ai-gpu",
+    "guides/imaging",
+    "guides/telemetry",
+    "guides/troubleshooting",
+    "reference/omnicloud-cli",
+    "reference/cli-output",
+    "reference/workload-manifest",
+    "reference/build-manifest",
+    "reference/lifecycles",
+    "reference/capability-matrix",
+    "reference/http-api",
+    "examples/README",
+    "examples/build-storage/README",
+    "examples/telemetry/README",
+    "examples/imaging/README",
+    "examples/conops-imaging/README",
+    "examples/conops-imaging/reference/application",
+    "examples/conops-imaging/reference/dockerfile",
+    "examples/conops-imaging/reference/image-build",
+    "examples/conops-imaging/reference/workload",
+    "examples/ai/README",
+    "examples/gpu/README",
+    "examples/image-builds/README",
+    "examples/workloads/README",
+    "faq"
+  ],
+  "generatedReferences": [
+    {
+      "document": "examples/conops-imaging/reference/application",
+      "source": "docs/examples/conops-imaging/conops_imaging.py",
+      "title": "CONOPS imaging application source",
+      "language": "python"
+    },
+    {
+      "document": "examples/conops-imaging/reference/dockerfile",
+      "source": "docs/examples/conops-imaging/Dockerfile",
+      "title": "CONOPS imaging Dockerfile",
+      "language": "dockerfile"
+    },
+    {
+      "document": "examples/conops-imaging/reference/image-build",
+      "source": "docs/examples/conops-imaging/image-build.yaml",
+      "title": "CONOPS imaging build manifest",
+      "language": "yaml"
+    },
+    {
+      "document": "examples/conops-imaging/reference/workload",
+      "source": "docs/examples/conops-imaging/workload.yaml",
+      "title": "CONOPS imaging workload manifest",
+      "language": "yaml"
+    }
+  ]
+}

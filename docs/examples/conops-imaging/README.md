@@ -118,6 +118,9 @@ flowchart TD
     job -->|"save results"| storage
 ```
 
+**Diagram in words:** the GPU job calls the OmniCloud gateway for orbit predictions,
+capture requests and product retrieval, and AI inference; it writes its results to tenant storage.
+
 ```text
 dphi> run create docs/examples/conops-imaging/workload.yaml --idempotency-key conops-imaging-run-v1
 dphi> run logs YOUR_RUN_ID --component-name conops-driver

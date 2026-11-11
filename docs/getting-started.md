@@ -281,6 +281,9 @@ flowchart LR
     B <-->|"Communication link"| C["Onboard system<br/>Sign-in and workloads"]
 ```
 
+**Diagram in words:** the CLI on your computer reaches the ground endpoint over
+VPN or HTTPS; the ground endpoint communicates with the onboard system for sign-in and workloads.
+
 By default, the CLI waits for a satellite communication link before signing in
 or sending commands. The footer calls this **REALISTIC** mode. **DEV** mode skips
 that wait for development; use it only when your onboarding instructions tell

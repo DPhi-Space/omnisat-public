@@ -39,6 +39,9 @@ flowchart LR
     C1 --> C[Canceled]
 ```
 
+**Diagram in words:** an image build is Pending before it runs; it can succeed,
+fail, or be cancelled, with cancellation possible before or during execution.
+
 | Phase | Terminal | Meaning |
 | --- | --- | --- |
 | `Pending` | No | Accepted and waiting for the builder. |
