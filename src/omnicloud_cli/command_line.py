@@ -11,7 +11,7 @@ import ssl
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
@@ -1197,6 +1197,16 @@ async def _session(
                 timeout=timeout,
                 transport=transport,
             ) as keycloak_http,
+            (
+                httpx.AsyncClient(
+                    verify=tls_context,
+                    timeout=15,
+                    trust_env=False,
+                    follow_redirects=False,
+                )
+                if gsm_url
+                else nullcontext(None)
+            ) as transfer_http,
         ):
             authenticator = KeycloakAuthenticator(
                 keycloak_http, token_url=token_url, tenant_id=tenant
@@ -1226,6 +1236,24 @@ async def _session(
                     else os.environ.get("DOWNLINK_SERVICE_URL", _DEFAULT_DOWNLINK_URL)
                 ),
             )
+            if gsm_url:
+                from omnicloud_cli.upload_gate import UploadGate
+
+                controller._upload_gate = UploadGate(transfer_http, gsm_url, controller)
+                controller._upload_gate.enabled = lambda: (
+                    (command_transport.mode if command_transport is not None else mode)
+                    == "realistic"
+                )
+                if command_transport is not None:
+
+                    def upload_started():
+                        if command_transport.command_canceled:
+                            raise asyncio.CancelledError
+                        command_transport.service_started = True
+                        command_transport.dispatched += 1
+                        command_transport.invalidate()
+
+                    controller._upload_gate.before_send = upload_started
             billing = BillingManagerClient(
                 billing_http,
                 access_token=tokens.access_token,

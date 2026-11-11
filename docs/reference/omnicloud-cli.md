@@ -528,7 +528,7 @@ refusal after earlier requests completed leaves an unknown outcome; inspect
 that outcome before retrying. Stable Thor development endpoints always allow
 DEV; normal sign-in and tenant permissions still apply.
 
-YAML workload/build inputs and regular uplink files are captured in memory at
+YAML workload/build inputs are captured in memory at
 submission. Editing or deleting the source later cannot change queued work. Streams,
 devices, directories as uplink sources, and interactive `run exec` are rejected.
 Downlink destinations are checked locally at submission and again at execution.
@@ -550,7 +550,7 @@ if no response has arrived or the service permits a retry. Canceled work is neve
 Ctrl-C clears prompt input without canceling background execution; use queue
 controls to manage work. Quit/EOF discards pending commands and closes
 clients and tasks. Interrupted active work is reported as potentially having taken
-effect remotely. Records and input snapshots exist only for this CLI session and
+effect remotely. Records and configuration snapshots exist only for this CLI session and
 are discarded on exit. Results and errors include their command IDs.
 
 Connection waiting is unlimited by default. Set JSON `connection_timeout` to
@@ -591,3 +591,33 @@ for the session. Reading older output stops following new output; returning to
 the bottom resumes following. Appending output formats only new entries, and
 scrolling or status updates do not reformat results. Resizing reformats for the
 new width and preserves the viewed response block where possible.
+
+### REALISTIC uploads
+
+`storage uplink` waits in a shared S-band FIFO before sending the file. The initial
+total file limit is **500 MB (500,000,000 bytes)**; your environment may configure
+a different limit. It is a total-file limit, not a per-pass limit: a file can
+retain progress across several passes. Rates follow the simulated radio state.
+Only the request at the front of the queue earns usable capacity.
+
+The footer distinguishes queue position, waiting for S-band, **simulated** bytes
+and percentage, authentication, actual HTTP sending, and confirmation. Simulated
+100% means the upload is eligible to send; it does not mean the destination has
+received the file. Predicted visibility is informational, not a completion ETA.
+
+Keep the source file present and unchanged from queue submission through completion.
+Uploads are streamed from the source rather than copied into a local snapshot.
+This also applies to queued DEV uploads; DEV keeps its direct upload behavior.
+No automatic source-version check is performed.
+
+Progress belongs to this CLI session. Keep it open; normal exit attempts to cancel
+waiting uploads. An interrupted connection expires after 60 seconds without a
+keep-alive by default. Service restart loses tickets; simulation restart fails
+waiting uploads. Explicitly resubmit to restart simulated progress.
+
+Onboard authentication and refresh still wait for IDRS in REALISTIC mode. A
+previously accepted upload may keep earning capacity while that authentication
+waits. Once ready, actual HTTP upload does not consume the simulated FIFO.
+A failed final upload requires an explicit retry with a new simulated wait.
+If the outcome is uncertain, the file may already have been written: inspect the
+destination before retrying. Cancellation is refused once final upload starts.

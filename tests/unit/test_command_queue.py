@@ -279,7 +279,7 @@ async def test_dev_refusal_after_prior_dispatch_does_not_replay(
 
 
 @pytest.mark.asyncio
-async def test_snapshots_survive_deletion_and_validate_at_submission(
+async def test_config_snapshots_survive_deletion_but_uploads_require_source(
     setup_queue, monkeypatch, tmp_path
 ):
     queue, _, _ = setup_queue
@@ -293,7 +293,8 @@ async def test_snapshots_survive_deletion_and_validate_at_submission(
     spec.unlink()
     upload.unlink()
     assert first.args.input_spec == {"components": ["original"]}
-    assert second.args.input_bytes == b"original"
+    assert second.args.input_size == len(b"original")
+    assert not hasattr(second.args, "input_bytes")
     with pytest.raises(OSError):
         submit(queue, f"run create {spec}")
     with pytest.raises(ValueError, match="regular file"):
@@ -311,8 +312,9 @@ async def test_snapshots_survive_deletion_and_validate_at_submission(
         client = cli.CustomerControllerClient(
             http, access_token="token", downlink_base_url="http://downlink"
         )
-        await cli._execute(client, second.args)
-    assert sent == [b"original"]
+        with pytest.raises(ValueError, match="not a file"):
+            await cli._execute(client, second.args)
+    assert sent == []
 
 
 @pytest.mark.asyncio

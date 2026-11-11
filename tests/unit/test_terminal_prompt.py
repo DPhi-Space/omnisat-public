@@ -178,6 +178,45 @@ PassPredictions.run = forecasts
         terminal.close()
 
 
+def test_simulated_upload_progress_typing_resize_and_confirmation(
+    tmp_path, monkeypatch
+):
+    import termios
+
+    upload = """
+from omnicloud_cli.transfer_progress import TransferProgress
+async def simulate_upload(client, args, **kwargs):
+    progress = kwargs["transfer_progress"]
+    for phase, earned in [("queued", 0), ("waiting_channel", 0), ("simulating", 50),
+                          ("simulating", 100), ("sending", 25), ("confirming", 100)]:
+        progress(TransferProgress("uplink", earned, 100, phase, 2))
+        await asyncio.sleep(.4)
+    progress(TransferProgress("uplink", 100, 100, "complete"))
+    return {"bytes":100}
+cli._execute = simulate_upload
+"""
+    child = CHILD.replace("cli._session = session", upload + "\ncli._session = session")
+    source = tmp_path / "source"
+    source.write_bytes(b"x" * 100)
+    terminal = Terminal("right", monkeypatch, child=child)
+    try:
+        terminal.until(lambda: b"R" in terminal.signals)
+        terminal.send(f"storage uplink pvc {source} file\r")
+        terminal.until(lambda: "queue #2" in "\n".join(terminal.screen.display))
+        terminal.send("partial")
+        terminal.until(lambda: "sim 50%" in "\n".join(terminal.screen.display))
+        termios.tcsetwinsize(terminal.master, (24, 65))
+        terminal.screen.resize(lines=24, columns=65)
+        terminal.until(lambda: b"C" in terminal.signals)
+        terminal.until(
+            lambda: "dphi> partial" in terminal.screen.display[terminal.screen.cursor.y]
+        )
+        assert "sim 100%" in terminal.raw.decode(errors="replace")
+        assert "confirming" in terminal.raw.decode(errors="replace")
+    finally:
+        terminal.close()
+
+
 @pytest.mark.parametrize("layout", ["right"])
 def test_active_prompt_survives_downloads_and_background_output(
     tmp_path, monkeypatch, layout

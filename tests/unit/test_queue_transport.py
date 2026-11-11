@@ -37,12 +37,35 @@ async def peer():
             method, path, _ = lines[0].split()
             headers = dict(line.lower().split(": ", 1) for line in lines[1:] if line)
             body = await reader.readexactly(int(headers.get("content-length", "0")))
+            if headers.get("transfer-encoding") == "chunked":
+                chunks = []
+                while True:
+                    size = int((await reader.readline()).strip(), 16)
+                    if not size:
+                        await reader.readline()
+                        break
+                    chunks.append(await reader.readexactly(size))
+                    await reader.readexactly(2)
+                body = b"".join(chunks)
             request = SimpleNamespace(
                 method=method, path=path, headers=headers, body=body
             )
             requests.append(request)
             if path == "/gsm/status":
                 status, payload, extra = 200, {"connection": state.connection}, {}
+            elif path == "/gsm/transfers/uplink":
+                status, payload, extra = (
+                    200,
+                    {
+                        "id": "ticket",
+                        "receipt": "test-receipt",
+                        "phase": "ready",
+                        "earned_bytes": 7,
+                        "total_bytes": 7,
+                        "queue_position": None,
+                    },
+                    {},
+                )
             elif "/keycloak/" in path:
                 status, payload, extra = (
                     200,
@@ -135,6 +158,10 @@ async def test_captured_mode_across_real_http_work(
         is_token = "/keycloak/" in request.path
         refresh = is_token and b"grant_type=refresh_token" in request.body
         service = not is_token
+        if stage == "transfer" and request.path.endswith("/content"):
+            assert queue.transport.service_started
+            assert not queue.transport.cancel_before_dispatch()
+            assert request.body == b"payload"
         pause = (
             (stage == "login" and is_token)
             or (stage == "refresh" and refresh)
@@ -184,6 +211,22 @@ async def test_captured_mode_across_real_http_work(
         assert len(requests) == 4
     if stage == "multi":
         assert sum("/billing-manager/" in r.path for r in requests) >= 2
+
+
+async def test_dev_session_switches_to_realistic_ticket_upload(
+    peer, queue_factory, tmp_path
+):
+    queue, _ = queue_factory(mode="dev")
+    initial = submit(queue)
+    await eventually(lambda: initial.state == "completed")
+    queue.toggle_mode()
+    source = tmp_path / "source"
+    source.write_bytes(b"payload")
+    upload = submit(queue, f"storage uplink pvc {source} remote")
+    await eventually(lambda: upload.state == "completed")
+    final = [r for r in peer.requests if r.path.endswith("/content")]
+    assert len(final) == 1 and final[0].body == b"payload"
+    assert final[0].headers["x-gsm-mode"] == "realistic"
 
 
 @pytest.mark.parametrize("pause", [False, True])

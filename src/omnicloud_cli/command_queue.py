@@ -43,7 +43,7 @@ class QueuedCommand:
 
 
 def capture_inputs(args):
-    """Validate local inputs now and retain only memory snapshots for dispatch."""
+    """Validate local files; snapshot configuration documents, stream uploads later."""
     from omnicloud_cli import command_line as cli
 
     if args.command == "exec":
@@ -85,7 +85,7 @@ def capture_inputs(args):
                 raise ValueError(
                     "Queued uplink requires a regular file (no streams or devices)."
                 )
-            args.input_bytes = args.local_path.read_bytes()
+            args.input_size = args.local_path.stat().st_size
         if action == "downlink":
             if args.local_path.is_dir():
                 raise ValueError("Downlink destination is a directory.")
@@ -439,9 +439,24 @@ class CommandQueue:
 
     async def close(self, worker):
         if self.active is not None and self.active.state != "canceled":
-            self.active.state = "unknown"
+            waiting_upload = (
+                self.active.transfer is not None
+                and self.active.transfer.direction == "uplink"
+                and self.active.transfer.phase
+                in {
+                    "submitting",
+                    "queued",
+                    "waiting_channel",
+                    "simulating",
+                    "authenticating",
+                }
+                and not self.transport.service_started
+            )
+            self.active.state = "canceled" if waiting_upload else "unknown"
             self.output(
-                f"#{self.active.id} interrupted during shutdown; remote work may have taken effect."
+                f"#{self.active.id} upload stopped; its waiting ticket will be canceled or expire."
+                if waiting_upload
+                else f"#{self.active.id} interrupted during shutdown; remote work may have taken effect."
             )
         for record in self.pending:
             record.state = "canceled"

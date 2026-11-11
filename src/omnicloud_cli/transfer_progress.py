@@ -11,6 +11,7 @@ class TransferProgress:
     transferred: int = 0
     total: int | None = None
     phase: str = "waiting"
+    queue_position: int | None = None
 
 
 TransferCallback = Callable[[TransferProgress], None]
@@ -22,6 +23,8 @@ def report(
     transferred: int = 0,
     total: int | None = None,
     phase: str = "waiting",
+    *,
+    queue_position: int | None = None,
 ) -> None:
     if callback is not None:
-        callback(TransferProgress(direction, transferred, total, phase))
+        callback(TransferProgress(direction, transferred, total, phase, queue_position))

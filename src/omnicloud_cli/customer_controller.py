@@ -23,6 +23,7 @@ class CustomerControllerClient:
         ai_base_url: str | None = None,
         downlink_base_url: str | None = None,
     ):
+        self._upload_gate = None
         self._http_client = http_client
         self._access_token = access_token
         self._refresh_access_token = refresh_access_token
@@ -129,16 +130,19 @@ class CustomerControllerClient:
             report(transfer_progress, "uplink", count, total, "confirming")
 
         report(transfer_progress, "uplink", total=total)
-        await self._file_request("PUT", url, content=content)
+        if self._upload_gate is not None and self._upload_gate.enabled():
+            await self._upload_gate.upload(
+                pvc_name, remote_path, total, content, transfer_progress
+            )
+        else:
+            await self._file_request("PUT", url, content=content)
         report(transfer_progress, "uplink", total, total, "complete")
         return {
             "operation": "uplink",
             "pvc": pvc_name,
             "remotePath": remote_path,
             "localPath": str(local_path),
-            "bytes": len(snapshot)
-            if snapshot is not None
-            else local_path.stat().st_size,
+            "bytes": total,
         }
 
     async def downlink_file(

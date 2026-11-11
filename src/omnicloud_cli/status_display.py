@@ -120,6 +120,7 @@ def transfer_fragments(progress, width, *, tick=0):
         "sending",
         "receiving",
         "complete",
+        "simulating",
     }
     percent = (
         min(100, int(100 * progress.transferred / progress.total))
@@ -129,6 +130,12 @@ def transfer_fragments(progress, width, *, tick=0):
     if progress.phase == "complete":
         percent = 100
     detail = f"{percent}%" if known else progress.phase
+    if progress.phase == "simulating":
+        detail = f"sim {percent}%"
+    elif progress.phase == "queued":
+        detail = f"queue #{progress.queue_position}"
+    elif progress.phase == "waiting_channel":
+        detail = "waiting S-band"
     base = f"{label} {detail}"
 
     def size(value):
@@ -155,4 +162,6 @@ def transfer_fragments(progress, width, *, tick=0):
             for i in range(bar_width)
         )
         base = f"{label} [{bar}] {detail}{suffix}"
+    if len(base) > width:
+        base = label if len(label) <= width else ""
     return [("" if "NO_COLOR" in os.environ else color, base)]
