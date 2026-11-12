@@ -6,6 +6,8 @@ from datetime import datetime
 
 import httpx
 
+from omnicloud_cli.keycloak_auth import AuthenticationError, refresh_after_response
+
 
 class PassPredictions:
     def __init__(self, queue):
@@ -16,6 +18,7 @@ class PassPredictions:
         self.identity = None
         self.unsupported = False
         self.received = None
+        self.unavailable_reason = "forecast unavailable"
 
     def clear(self):
         self.value = None
@@ -73,6 +76,17 @@ class PassPredictions:
                 response = await http.post(base + "/refresh", headers=headers)
             else:
                 response = await http.get(base, headers=headers)
+            if response.status_code == 401:
+                callback = getattr(q.clients[0], "_refresh_access_token", None)
+                if callable(callback):
+                    token = await refresh_after_response(callback, response)
+                    headers["Authorization"] = "Bearer " + token
+                    response = await http.request(
+                        "POST" if refresh else "GET",
+                        base + "/refresh" if refresh else base,
+                        headers=headers,
+                    )
+                    self.identity = (token, q.status.mode)
             if response.status_code in (404, 405):
                 self.unsupported = True
             response.raise_for_status()
@@ -104,13 +118,30 @@ class PassPredictions:
                             raise ValueError("invalid window")
                         if not isinstance(window["station"], str):
                             raise ValueError("invalid station")
+            self.unavailable_reason = {
+                "inputs_unavailable": "orbit data unavailable",
+                "refresh_pending": "forecast updating",
+                "run_changed": "forecast updating",
+            }.get(value.get("reason"), "forecast unavailable")
             self.value = value
             self.received = time.monotonic()
+        except httpx.HTTPStatusError as exc:
+            self.value = None
+            self.unavailable_reason = {
+                401: "sign-in expired",
+                403: "forecast access denied",
+                404: "forecasts unsupported",
+                405: "forecasts unsupported",
+            }.get(exc.response.status_code, "forecast service unavailable")
+        except AuthenticationError:
+            self.value = None
+            self.unavailable_reason = "sign-in expired"
         except (httpx.HTTPError, ValueError, TypeError, KeyError):
             self.value = None
+            self.unavailable_reason = "forecast unavailable"
         q.invalidate()
 
-    def fragments(self, width, indent=0):
+    def band_fragments(self, band, width, indent=0):
         value = self.value
         if (
             self.unsupported
@@ -119,34 +150,37 @@ class PassPredictions:
             or time.monotonic() - self.received > 5
         ):
             value = None
+        label = {"sband": "SBand", "xband": "XBand"}[band]
+        indicator, color = "◌", "ansiyellow"
+        text = self.unavailable_reason
+        station = ""
+        if value and value["status"] == "current":
+            indicator, color = "○", "ansired"
+            text = "none in forecast"
+            window = value["bands"][band]
+            if window:
+                start = datetime.fromisoformat(window["start"])
+                end = datetime.fromisoformat(window["end"])
+                current = datetime.fromisoformat(value["simulation_time"])
+                if start <= current < end:
+                    indicator, color = "●", "ansigreen"
+                days = (end.date() - start.date()).days
+                rollover = f" (+{days}d)" if days else ""
+                text = f"{start:%m-%d %H:%M} -> {end:%H:%M}{rollover} UTC"
+                station = "".join(c for c in window["station"] if c.isprintable())
+        prefix = " " * indent + f"{label} "
+        detail = " " + text if text else ""
+        if station and len(prefix) + 1 + len(detail) + 3 + len(station) <= width:
+            detail += " · " + station
+        return [
+            ("", prefix),
+            (color, indicator),
+            ("", detail[: max(0, width - len(prefix) - 1)]),
+        ]
+
+    def fragments(self, width, indent=0):
         fragments = []
-        for band, label in (("sband", "SBand"), ("xband", "XBand")):
-            indicator, color = "◌", "ansiyellow"
-            text = ""
-            station = ""
-            if value and value["status"] == "current":
-                indicator, color = "○", "ansired"
-                text = "none in forecast"
-                window = value["bands"][band]
-                if window:
-                    start = datetime.fromisoformat(window["start"])
-                    end = datetime.fromisoformat(window["end"])
-                    current = datetime.fromisoformat(value["simulation_time"])
-                    if start <= current < end:
-                        indicator, color = "●", "ansigreen"
-                    days = (end.date() - start.date()).days
-                    rollover = f" (+{days}d)" if days else ""
-                    text = f"{start:%m-%d %H:%M} -> {end:%H:%M}{rollover} UTC"
-                    station = "".join(c for c in window["station"] if c.isprintable())
-            prefix = " " * indent + f"{label} "
-            detail = " " + text if text else ""
-            if station and len(prefix) + 1 + len(detail) + 3 + len(station) <= width:
-                detail += " · " + station
-            fragments.extend(
-                [
-                    ("", "\n" + prefix),
-                    (color, indicator),
-                    ("", detail[: max(0, width - len(prefix) - 1)]),
-                ]
-            )
+        for band in ("sband", "xband"):
+            fragments.append(("", "\n"))
+            fragments.extend(self.band_fragments(band, width, indent))
         return fragments

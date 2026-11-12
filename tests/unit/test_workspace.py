@@ -67,7 +67,10 @@ async def test_predicted_visibility_second_line_typing_and_resize(make_workspace
             terminal.columns = 80
             view.invalidate()
             await eventually(
-                lambda: "SBand ○ 11-11 14:32 -> 14:39" in "".join(terminal.text)
+                lambda: (
+                    "SBand ○" in "".join(terminal.text)
+                    and "11-11 14:32 -> 14:39" in "".join(terminal.text)
+                )
             )
             assert view.app.current_buffer.text == "unfinished command"
             assert "IDRS" in "".join(terminal.text)

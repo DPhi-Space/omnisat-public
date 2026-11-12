@@ -67,7 +67,7 @@ def test_queue_idle_active_and_pause_display():
     queue.pause_reason = "unknown outcome"
     assert (
         queue.label().splitlines()[0].split("SIM")[0].rstrip()
-        == "DEV  | IDRS  ○ | ≡ 1 | ▶ #6 | ⏸ unknown outcome commands"
+        == "DEV  | IDRS  ○ | ≡ 1 | ▶ #6 commands | ⏸ unknown outcome"
     )
     assert "auth" not in queue.label().splitlines()[0].split("SIM")[0].rstrip()
     assert "pending:" not in queue.label().splitlines()[0].split("SIM")[0].rstrip()

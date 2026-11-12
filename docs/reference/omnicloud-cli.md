@@ -520,7 +520,10 @@ immediately to the prompt. One command, one uplink, and one downlink can execute
 concurrently. Waiting for connectivity or completion blocks only that queue.
 Each operation uses its submission-time mode; DEV bypasses the connectivity wait.
 Three compact rows show active IDs, modes, progress or waits, pending counts, and
-pause reasons. Connectivity, predictions, and the simulation clock remain shared.
+pause reasons. Commands appear on the IDRS row, uplinks on the SBand row, and
+downlinks on the XBand row alongside their predicted windows. Band indicators
+describe predicted visibility, not guaranteed radio capacity. The simulation clock
+remains shared.
 Use `queue cancel ID` for dispatch-safety checks and refusal explanations.
 
 | Local control | Effect |

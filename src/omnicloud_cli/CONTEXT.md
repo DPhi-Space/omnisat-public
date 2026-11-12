@@ -4,17 +4,23 @@ The customer command shell submits service commands and reports their outcomes.
 
 ## Language
 
-**Queued command**:
-An accepted service command identified within one CLI session, with its captured inputs and execution record.
+**Operation**:
+A submitted service action with a globally unique session ID, captured mode, and isolated execution state.
 
-**Pending command**:
-A queued command whose service execution has not started and which can still be removed.
+**Command queue**:
+The FIFO for queued service operations other than storage transfers. One operation may be active.
 
-**Active command**:
-The single queued command currently authenticating or executing service requests.
+**Uplink queue**:
+The independent FIFO for storage uploads. In REALISTIC mode it waits for usable S-band capacity.
+
+**Downlink queue**:
+The independent FIFO for storage downloads. In REALISTIC mode it waits for usable X-band capacity.
+
+**Active operation**:
+The operation authenticating, waiting, or executing in one queue. Up to three operations may be active, one per queue.
 
 **Paused queue**:
-A command queue that cannot start another command until the operator explicitly resumes it. An authentication pause also requires corrected credentials.
+A queue that cannot dispatch another operation until explicitly resumed. Pausing does not stop an active operation.
 
 **Unknown outcome**:
 A command outcome where remote work may have taken effect but completion cannot be established. It requires inspection and is never automatically replayed.

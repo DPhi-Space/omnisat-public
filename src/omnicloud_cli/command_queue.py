@@ -24,6 +24,7 @@ from omnicloud_cli.keycloak_auth import AuthenticationError
 from omnicloud_cli.presentation import render_record
 from omnicloud_cli.status_display import (
     TERMINAL_STYLE,
+    mode_fragments,
     prompt_fragments,
     queue_fragments,
     transfer_fragments,
@@ -184,10 +185,17 @@ class CommandQueue:
 
     def formatted_label(self):
         fragments = []
+        width = self.footer_width()
         for name, state in self.queues.items():
             if fragments:
                 fragments.append(("", "\n"))
             active = state.active
+            band = {"uplink": "sband", "downlink": "xband"}.get(name)
+            link = None
+            if band:
+                link = [*mode_fragments(self.status.mode), ("", " | ")]
+                link.extend(self.predictions.band_fragments(band, width)[:2])
+            row_start = len(fragments)
             fragments.extend(
                 queue_fragments(
                     self.status.mode,
@@ -199,9 +207,10 @@ class CommandQueue:
                     active.id if active else None,
                     state.pause_reason,
                     active_mode=active.mode if active else None,
+                    link_fragments=link,
+                    queue_name=name,
                 )
             )
-            fragments.append(("", " " + name))
             if active and active.context and active.context.waiting:
                 fragments.append(("", " waiting connectivity"))
             if active and active.transfer:
@@ -213,8 +222,17 @@ class CommandQueue:
                         tick=int(time.monotonic() * 4),
                     )
                 )
-        fragments.append(("", "\n" + self.clock.label().rjust(self.footer_width())))
-        fragments.extend(self.predictions.fragments(self.footer_width(), indent=0))
+            if band:
+                used = len(fragment_list_to_text(fragments[row_start:]))
+                # Queue state and progress take priority over forecast detail.
+                detail_width = max(0, width - used - 3)
+                if detail_width >= 16:
+                    forecast = self.predictions.band_fragments(band, detail_width + 7)[
+                        2:
+                    ]
+                    if fragment_list_to_text(forecast).strip():
+                        fragments.extend([("", " |"), *forecast])
+        fragments.append(("", "\n" + self.clock.label().rjust(width)))
         return fragments
 
     def transfer_update(self, snapshot: TransferProgress, record=None) -> None:

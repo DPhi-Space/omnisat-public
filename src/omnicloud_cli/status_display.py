@@ -32,9 +32,9 @@ TERMINAL_STYLE = Style.from_dict(
 STATUS_LEGEND = (
     "Status: bright cyan DEV; bright magenta REAL; "
     "green ● connected; red ○ disconnected; amber ◌ unknown/status unavailable; "
-    "≡ pending count; ▶ active command (— idle); ⏸ pause reason. "
+    "≡ pending count; ▶ active operation (— idle); ⏸ pause reason. "
     "DEV uses direct access independently of the observed IDRS state. "
-    "S/X-band forecasts use simulation UTC: ● inside window, ○ outside/no pass, ◌ unavailable. Predicted visibility does not guarantee "
+    "Commands share the IDRS row; uplinks share SBand and downlinks share XBand. S/X-band forecasts use simulation UTC: ● inside window, ○ outside/no pass, ◌ unavailable. Predicted visibility does not guarantee "
     "usable contact or transfer completion. "
     "SIM is simulation UTC sampled once per minute, without local ticking; — means unavailable."
 )
@@ -76,15 +76,20 @@ def queue_fragments(
     pause_reason=None,
     active_mode=None,
     authentication=None,
+    *,
+    link_fragments=None,
+    queue_name=None,
 ):
-    """Render the one compact footer for idle, waiting, and running commands.
+    """Render queue state beside IDRS or a supplied band-visibility prefix.
 
-    Connectivity and cancellation state are deliberately not execution-specific:
-    the indicator always describes IDRS and cancellation remains available through
+    Indicators describe IDRS connectivity or predicted band visibility, rather
+    than transfer completion. Cancellation remains available through
     ``queue cancel`` and its response messages.  An active captured mode is only
     useful when it differs from the selected mode.
     """
-    fragments = list(status_fragments(mode, connection))
+    fragments = list(
+        status_fragments(mode, connection) if link_fragments is None else link_fragments
+    )
     if active_mode and active_mode != mode:
         # Keep ``next`` attached to the selected mode rather than the IDRS
         # observation it precedes.
@@ -105,6 +110,8 @@ def queue_fragments(
                 ),
             ]
         )
+    if queue_name:
+        fragments.append(("", " " + queue_name))
     if authentication == "authenticating":
         fragments.extend([("", " | "), ("ansiyellow", "authenticating")])
     if pause_reason:

@@ -120,7 +120,9 @@ purpose-built service status endpoints for current operation state.
 
 When enabled for your environment, the interactive CLI shows a second status line
 with the next S-band and X-band visibility windows in **simulation time (UTC)**.
-Predictions refresh automatically after sign-in when the command queue is idle.
+Predictions refresh automatically after sign-in, including while operations wait for
+connectivity or transfer capacity. Forecast requests reuse the session token-refresh
+handler. Unavailable forecasts show a reason beside the band queue.
 In REALISTIC mode, fetching a new forecast requires an IDRS connection and your
 existing pass-prediction permission. Cached forecasts remain readable outside contact.
 If a forecast is missing, expired, or unavailable to your account, the line shows

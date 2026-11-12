@@ -159,5 +159,42 @@ def test_rows_visible_before_login_and_with_unsupported_forecasts():
     for unsupported in (False, True):
         p.unsupported = unsupported
         text = fragment_list_to_text(p.fragments(80, indent=12))
-        assert text.splitlines()[1] == "            SBand ◌"
-        assert text.splitlines()[2] == "            XBand ◌"
+        assert text.splitlines()[1] == "            SBand ◌ forecast unavailable"
+        assert text.splitlines()[2] == "            XBand ◌ forecast unavailable"
+
+
+async def test_expired_forecast_token_uses_existing_refresh_and_retries_once():
+    q = queue()
+    calls = []
+    refreshed = []
+
+    async def refresh():
+        refreshed.append(True)
+        q.clients[0].access_token = "fresh-token"
+        return "fresh-token"
+
+    q.clients[0]._refresh_access_token = refresh
+    p = PassPredictions(q)
+
+    def upstream(request):
+        calls.append(request.headers["authorization"])
+        return (
+            httpx.Response(200, json=forecast())
+            if calls[-1] == "Bearer fresh-token"
+            else httpx.Response(401)
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as http:
+        await p.poll(http)
+    assert p.value == forecast()
+    assert calls == ["Bearer onboard-token", "Bearer fresh-token"]
+    assert len(refreshed) == 1
+
+
+async def test_forecast_auth_failure_explains_missing_pass():
+    p = PassPredictions(queue())
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(401))
+    ) as http:
+        await p.poll(http)
+    assert "sign-in expired" in fragment_list_to_text(p.band_fragments("sband", 100))
