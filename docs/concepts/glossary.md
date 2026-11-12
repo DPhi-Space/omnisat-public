@@ -1,5 +1,17 @@
 # Glossary
 
+**Operation**: One CLI submission, with a unique session-local ID and a mode
+captured at submission.
+
+**Command queue**: FIFO for eligible operations other than storage transfers.
+
+**Uplink queue**: Independent FIFO for storage uploads.
+
+**Downlink queue**: Independent FIFO for storage downloads.
+
+**Active operation**: The operation executing or waiting in one queue. Each
+queue permits one active operation; all three queues can progress concurrently.
+
 **API**: An interface that software uses to communicate with another service.
 OmniCloud APIs use HTTPS and JSON.
 

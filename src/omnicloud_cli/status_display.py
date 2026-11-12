@@ -30,17 +30,18 @@ TERMINAL_STYLE = Style.from_dict(
     }
 )
 STATUS_LEGEND = (
-    "Status: bright cyan DEV · direct; bright magenta REALISTIC; "
+    "Status: bright cyan DEV; bright magenta REAL; "
     "green ● connected; red ○ disconnected; amber ◌ unknown/status unavailable; "
     "≡ pending count; ▶ active command (— idle); ⏸ pause reason. "
     "DEV uses direct access independently of the observed IDRS state. "
-    "S/X-band visibility forecasts use simulation UTC; visibility does not guarantee "
-    "usable contact or transfer completion."
+    "S/X-band forecasts use simulation UTC: ● inside window, ○ outside/no pass, ◌ unavailable. Predicted visibility does not guarantee "
+    "usable contact or transfer completion. "
+    "SIM is simulation UTC sampled once per minute, without local ticking; — means unavailable."
 )
 
 
 def mode_text(mode):
-    return "DEV · direct" if mode == "dev" else "REALISTIC"
+    return "DEV " if mode == "dev" else "REAL"
 
 
 def mode_fragments(mode):
@@ -61,7 +62,7 @@ def status_fragments(mode, connection):
     return FormattedText(
         [
             *mode_fragments(mode),
-            ("", " | IDRS "),
+            ("", " | IDRS  "),
             (color, indicator),
         ]
     )
@@ -87,7 +88,7 @@ def queue_fragments(
     if active_mode and active_mode != mode:
         # Keep ``next`` attached to the selected mode rather than the IDRS
         # observation it precedes.
-        fragments.insert(1, ("", " · next"))
+        fragments.append(("", " · next"))
     fragments.extend(
         [
             ("", f" | ≡ {pending} | ▶ "),
@@ -98,7 +99,10 @@ def queue_fragments(
         fragments.extend(
             [
                 ("", " "),
-                (f"ansi{MODE_COLORS[active_mode]} bold", active_mode.upper()),
+                (
+                    f"ansi{MODE_COLORS[active_mode]} bold",
+                    mode_text(active_mode).strip(),
+                ),
             ]
         )
     if authentication == "authenticating":

@@ -33,6 +33,12 @@ class Stream(httpx.AsyncByteStream):
 
 @pytest.fixture
 def download_client(monkeypatch):
+    from omnicloud_cli.pass_predictions import PassPredictions
+    from omnicloud_cli.simulation_clock import SimulationClock
+    async def idle(self):
+        await asyncio.Event().wait()
+    monkeypatch.setattr(PassPredictions, "run", idle)
+    monkeypatch.setattr(SimulationClock, "run", idle)
     streams = []
     requests = []
 
@@ -72,7 +78,7 @@ async def test_streamed_404_keeps_queue_alive(download_client, tmp_path, policy)
     queue = CommandQueue(
         SimpleNamespace(username="test", tenant="test", error_policy=policy),
         SimpleNamespace(mode="dev", connection="connected"),
-        Mock(),
+        None,
         {},
         output.append,
         password="test",
@@ -225,7 +231,7 @@ async def test_workspace_reports_download_error_and_accepts_input(
             SimpleNamespace(
                 mode="dev", connection="connected", invalidate=lambda: None
             ),
-            Mock(),
+            None,
             {},
             input=pipe,
             output=DummyOutput(),
@@ -242,7 +248,7 @@ async def test_workspace_reports_download_error_and_accepts_input(
             assert "File not found" in view.queue.records[0].error
             pipe.send_text("queue list\n")
             await eventually(
-                lambda: any("#1 failed: storage" in line for line in view.command_lines)
+                lambda: any("#1 failed" in line and "downlink" in line for line in view.command_lines)
             )
             pipe.send_text("queue resume\n")
             await eventually(lambda: view.queue.pause_reason is None)

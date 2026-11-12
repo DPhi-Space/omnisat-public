@@ -8,6 +8,15 @@ from typing import Any
 import httpx
 
 
+async def refresh_after_response(callback, response):
+    """Coordinate a rejected generation while retaining legacy callbacks."""
+    refresh = getattr(callback, "for_token", None)
+    if refresh is None:
+        return await callback()
+    authorization = response.request.headers.get("Authorization", "")
+    return await refresh(authorization.removeprefix("Bearer "))
+
+
 @dataclass(frozen=True)
 class KeycloakTokens:
     """The tokens returned by Keycloak for an authenticated customer."""

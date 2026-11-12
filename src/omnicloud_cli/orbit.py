@@ -64,7 +64,15 @@ class OrbitClient:
             )
             self.check_support(response)
             if response.status_code == 401 and attempt == 0:
-                await self.auth.refresh(client_id=self.client_id)
+                coordinated = getattr(self.auth, "_coordinated_refresh", None)
+                if coordinated is not None:
+                    await coordinated(
+                        response.request.headers["Authorization"].removeprefix(
+                            "Bearer "
+                        )
+                    )
+                else:
+                    await self.auth.refresh(client_id=self.client_id)
                 continue
             response.raise_for_status()
             try:

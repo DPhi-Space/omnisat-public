@@ -1,9 +1,55 @@
+import asyncio
 import ssl
 
 import httpx
 import pytest
 
-from omnicloud_cli.gsm_connection import DevModeForbiddenError, GSMTransport
+from omnicloud_cli.gsm_connection import (
+    DevModeForbiddenError,
+    GSMTransport,
+    OperationContext,
+)
+
+
+async def test_concurrent_operation_contexts_keep_routes_and_cancellation_isolated():
+    result = await transport(state="connected")
+    entered, release = asyncio.Event(), asyncio.Event()
+    routes = []
+
+    async def respond(request):
+        routes.append(request.headers["X-GSM-Mode"])
+        entered.set()
+        await release.wait()
+        return httpx.Response(200, content=b"ok")
+
+    result.transport = httpx.MockTransport(respond)
+    first = OperationContext("dev", 10)
+    second = OperationContext("realistic", 20)
+
+    async def send():
+        with result.operation(first):
+            response = await result.handle_async_request(
+                httpx.Request("GET", "http://gsm/api")
+            )
+            await response.aclose()
+
+    task = asyncio.create_task(send())
+    try:
+        await entered.wait()
+        with result.operation(second):
+            assert result.cancel_before_dispatch()
+            assert result.remaining == 20
+        assert first.service_started and not first.command_canceled
+        assert second.command_canceled and not second.service_started
+        release.set()
+        await task
+        assert routes == ["dev"]
+        assert first.dispatched == 1 and second.dispatched == 0
+        assert result.mode == "realistic"
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        await result.aclose()
 
 
 async def transport(mode="realistic", timeout=0.01, state="unknown"):
@@ -15,6 +61,37 @@ async def transport(mode="realistic", timeout=0.01, state="unknown"):
         )
     )
     return result
+
+
+async def test_concurrent_wait_budgets_do_not_block_dev_operation():
+    result = await transport()
+    calls = []
+
+    def respond(request):
+        calls.append(request.headers["X-GSM-Mode"])
+        return httpx.Response(200, content=b"ok")
+
+    result.transport = httpx.MockTransport(respond)
+    waiting = OperationContext("realistic", 0.01)
+    ready = OperationContext("dev", 20)
+
+    async def send(context):
+        with result.operation(context):
+            response = await result.handle_async_request(
+                httpx.Request("GET", "http://gsm/api")
+            )
+            await response.aclose()
+
+    try:
+        outcomes = await asyncio.gather(
+            send(waiting), send(ready), return_exceptions=True
+        )
+        assert isinstance(outcomes[0], RuntimeError)
+        assert outcomes[1] is None
+        assert waiting.remaining <= 0 and ready.remaining == 20
+        assert calls == ["dev"]
+    finally:
+        await result.aclose()
 
 
 @pytest.mark.asyncio

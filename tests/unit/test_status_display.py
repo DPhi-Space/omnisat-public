@@ -21,9 +21,7 @@ from omnicloud_cli.status_display import (
 )
 
 
-@pytest.mark.parametrize(
-    "mode,badge", [("dev", "DEV · direct"), ("realistic", "REALISTIC")]
-)
+@pytest.mark.parametrize("mode,badge", [("dev", "DEV "), ("realistic", "REAL")])
 @pytest.mark.parametrize(
     "state,indicator,color",
     [
@@ -35,7 +33,7 @@ from omnicloud_cli.status_display import (
 )
 def test_mode_and_connection_are_independent(mode, badge, state, indicator, color):
     fragments = status_fragments(mode, state)
-    assert fragment_list_to_text(fragments) == f"{badge} | IDRS {indicator}"
+    assert fragment_list_to_text(fragments) == f"{badge} | IDRS  {indicator}"
     assert (color, indicator) in fragments
     assert (f"ansi{MODE_COLORS[mode]} bold", badge) in fragments
     assert "GSM" not in fragment_list_to_text(fragments)
@@ -58,24 +56,30 @@ def test_queue_idle_active_and_pause_display():
         lambda message: None,
     )
     queue.authentication = "authenticated"
-    assert queue.label() == "DEV · direct | IDRS ○ | ≡ 0 | ▶ —"
+    assert (
+        queue.label().splitlines()[0].split("SIM")[0].rstrip()
+        == "DEV  | IDRS  ○ | ≡ 0 | ▶ — commands"
+    )
     pending = QueuedCommand(7, SimpleNamespace(command="storage"))
     active = QueuedCommand(6, SimpleNamespace(command="storage"), state="active")
     queue.records.extend([active, pending])
-    queue.active = active
+    queue.queues["commands"].active = active
     queue.pause_reason = "unknown outcome"
-    assert queue.label() == "DEV · direct | IDRS ○ | ≡ 1 | ▶ #6 | ⏸ unknown outcome"
-    assert "auth" not in queue.label()
-    assert "pending:" not in queue.label()
-    assert "GSM" not in queue.label()
+    assert (
+        queue.label().splitlines()[0].split("SIM")[0].rstrip()
+        == "DEV  | IDRS  ○ | ≡ 1 | ▶ #6 | ⏸ unknown outcome commands"
+    )
+    assert "auth" not in queue.label().splitlines()[0].split("SIM")[0].rstrip()
+    assert "pending:" not in queue.label().splitlines()[0].split("SIM")[0].rstrip()
+    assert "GSM" not in queue.label().splitlines()[0].split("SIM")[0].rstrip()
     queue.pause_reason = None
-    assert "⏸" not in queue.label()
+    assert "⏸" not in queue.label().splitlines()[0].split("SIM")[0].rstrip()
 
 
 def test_waiting_uses_the_same_compact_footer_as_execution():
     assert (
         fragment_list_to_text(queue_fragments("realistic", "disconnected", 0, active=2))
-        == "REALISTIC | IDRS ○ | ≡ 0 | ▶ #2"
+        == "REAL | IDRS  ○ | ≡ 0 | ▶ #2"
     )
 
 
@@ -84,7 +88,7 @@ def test_active_captured_mode_is_only_shown_after_a_mode_switch():
         fragment_list_to_text(
             queue_fragments("dev", "disconnected", 0, active=2, active_mode="realistic")
         )
-        == "DEV · direct · next | IDRS ○ | ≡ 0 | ▶ #2 REALISTIC"
+        == "DEV  | IDRS  ○ · next | ≡ 0 | ▶ #2 REAL"
     )
     assert (
         fragment_list_to_text(
@@ -92,7 +96,7 @@ def test_active_captured_mode_is_only_shown_after_a_mode_switch():
                 "realistic", "connected", 0, active=2, active_mode="realistic"
             )
         )
-        == "REALISTIC | IDRS ● | ≡ 0 | ▶ #2"
+        == "REAL | IDRS  ● | ≡ 0 | ▶ #2"
     )
 
 
@@ -107,7 +111,7 @@ def test_authentication_text_is_preserved_without_wait_or_cancellation_labels():
             authentication="authenticating",
         )
     )
-    assert footer == "REALISTIC | IDRS ◌ | ≡ 0 | ▶ #2 | authenticating"
+    assert footer == "REAL | IDRS  ◌ | ≡ 0 | ▶ #2 | authenticating"
     assert "waiting for IDRS" not in footer
     assert "cancel" not in footer
 
@@ -137,7 +141,7 @@ def test_plain_output_and_legend_remain_readable_without_color(monkeypatch):
         queue_fragments("dev", "unknown", 3, active=9, pause_reason="user"),
         output=output,
     )
-    assert stream.getvalue().strip() == "DEV · direct | IDRS ◌ | ≡ 3 | ▶ #9 | ⏸ user"
+    assert stream.getvalue().strip() == "DEV  | IDRS  ◌ | ≡ 3 | ▶ #9 | ⏸ user"
     assert "\x1b" not in stream.getvalue()
     for symbol in ("●", "○", "◌", "≡", "▶", "⏸"):
         assert symbol in STATUS_LEGEND

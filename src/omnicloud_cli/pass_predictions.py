@@ -27,8 +27,6 @@ class PassPredictions:
         q = self.queue
         if q.clients is None or (self.identity and self.identity[1] != q.status.mode):
             self.clear()
-        elif (q.active or q.pending) and self.task:
-            self.task.cancel()
 
     async def run(self):
         q = self.queue
@@ -68,12 +66,7 @@ class PassPredictions:
             self.identity = identity
         headers = {"Authorization": "Bearer " + token, "X-GSM-Mode": q.status.mode}
         base = q.status.url + "/gsm/predictions/passes"
-        refresh = (
-            not q.active
-            and not q.pending
-            and time.monotonic() - self.last_refresh >= 60
-            and (q.status.mode == "dev" or q.status.connection == "connected")
-        )
+        refresh = time.monotonic() - self.last_refresh >= 60
         try:
             if refresh:
                 self.last_refresh = time.monotonic()
@@ -117,57 +110,43 @@ class PassPredictions:
             self.value = None
         q.invalidate()
 
-    def fragments(self, width):
-        if self.unsupported or self.queue.clients is None or width < 36:
-            return []
+    def fragments(self, width, indent=0):
         value = self.value
-        if self.received is None or time.monotonic() - self.received > 5:
+        if (
+            self.unsupported
+            or self.queue.clients is None
+            or self.received is None
+            or time.monotonic() - self.received > 5
+        ):
             value = None
-        parts = []
-        for band, label in (("sband", "S-band"), ("xband", "X-band")):
-            text = "estimate unavailable"
+        fragments = []
+        for band, label in (("sband", "SBand"), ("xband", "XBand")):
+            indicator, color = "◌", "ansiyellow"
+            text = ""
+            station = ""
             if value and value["status"] == "current":
-                window = value["bands"][band]
+                indicator, color = "○", "ansired"
                 text = "none in forecast"
+                window = value["bands"][band]
                 if window:
                     start = datetime.fromisoformat(window["start"])
                     end = datetime.fromisoformat(window["end"])
                     current = datetime.fromisoformat(value["simulation_time"])
-                    opened = (
-                        "now" if start <= current else start.strftime("%m-%d %H:%M")
-                    )
-                    text = f"{opened}–{end:%m-%d %H:%M} sim UTC"
-                    if width >= 140:
-                        station = "".join(
-                            c for c in window["station"] if c.isprintable()
-                        )
-                        text += " · " + station
-            parts.append(f"{label} visibility: {text}")
-        text = " | ".join(parts)
-        if len(text) > width:
-            compact = []
-            for band, label in (("sband", "S"), ("xband", "X")):
-                detail = "unavailable"
-                if value and value["status"] == "current":
-                    window = value["bands"][band]
-                    detail = "none in forecast"
-                    if window:
-                        start = datetime.fromisoformat(window["start"])
-                        end = datetime.fromisoformat(window["end"])
-                        current = datetime.fromisoformat(value["simulation_time"])
-                        fmt = (
-                            "%H:%M"
-                            if start.date() == end.date() == current.date()
-                            else "%m-%d %H:%M"
-                        )
-                        opened = "now" if start <= current else start.strftime(fmt)
-                        detail = opened + "–" + end.strftime(fmt)
-                compact.append(f"{label}-band: {detail}")
-            text = "Predicted visibility · " + " | ".join(compact) + " sim UTC"
-        if len(text) > width:
-            text = "S/X-band visibility: " + (
-                "estimates available (widen terminal)"
-                if value and value["status"] == "current"
-                else "estimate unavailable"
+                    if start <= current < end:
+                        indicator, color = "●", "ansigreen"
+                    days = (end.date() - start.date()).days
+                    rollover = f" (+{days}d)" if days else ""
+                    text = f"{start:%m-%d %H:%M} -> {end:%H:%M}{rollover} UTC"
+                    station = "".join(c for c in window["station"] if c.isprintable())
+            prefix = " " * indent + f"{label} "
+            detail = " " + text if text else ""
+            if station and len(prefix) + 1 + len(detail) + 3 + len(station) <= width:
+                detail += " · " + station
+            fragments.extend(
+                [
+                    ("", "\n" + prefix),
+                    (color, indicator),
+                    ("", detail[: max(0, width - len(prefix) - 1)]),
+                ]
             )
-        return [("", "\n" + text[:width])]
+        return fragments

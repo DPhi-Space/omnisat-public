@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 
+from omnicloud_cli.keycloak_auth import refresh_after_response
 from omnicloud_cli.transfer_progress import report
 
 
@@ -48,7 +49,9 @@ class TransferGate:
                 and attempt == 0
                 and self.client._refresh_access_token
             ):
-                self.client._access_token = await self.client._refresh_access_token()
+                self.client._access_token = await refresh_after_response(
+                    self.client._refresh_access_token, response
+                )
                 continue
             break
         value = self.check(response, submission=True)
@@ -153,8 +156,8 @@ class TransferGate:
                         and self.client._refresh_access_token
                     ):
                         report(progress, "downlink", total, total, "authenticating")
-                        self.client._access_token = (
-                            await self.client._refresh_access_token()
+                        self.client._access_token = await refresh_after_response(
+                            self.client._refresh_access_token, response
                         )
                         continue
                     if not response.is_success:

@@ -2,6 +2,9 @@
 
 import asyncio
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 
 import httpx
 from prompt_toolkit.formatted_text import fragment_list_to_text
@@ -61,8 +64,28 @@ class GSMStatus:
             await asyncio.sleep(1)
 
 
+@dataclass
+class OperationContext:
+    mode: str
+    remaining: float | None
+    dispatched: int = 0
+    service_started: bool = False
+    command_canceled: bool = False
+    waiting: bool = False
+
+
+def _operation_field(name):
+    def get(self):
+        return getattr(self._operation.get() or self._default_operation, name)
+
+    def set(self, value):
+        setattr(self._operation.get() or self._default_operation, name, value)
+
+    return property(get, set)
+
+
 class GSMTransport(httpx.AsyncBaseTransport):
-    """One sequential command owns routing and wait budgets at a time.
+    """Operation contexts isolate routing, wait budgets, and dispatch evidence.
 
     Cancellation and the send boundary run on the same event loop without an
     intervening await. Once any service send starts, local cancellation stays
@@ -70,6 +93,8 @@ class GSMTransport(httpx.AsyncBaseTransport):
     """
 
     def __init__(self, url, mode, wait_timeout, verify, request_timeout=120.0):
+        self._operation = ContextVar("gsm_operation", default=None)
+        self._default_operation = OperationContext(mode, wait_timeout)
         self.url, self.mode = url, mode
         self.wait_timeout = wait_timeout
         self.remaining = wait_timeout
@@ -83,6 +108,22 @@ class GSMTransport(httpx.AsyncBaseTransport):
         self.command_canceled = False
         self.waiting = False
         self.invalidate = lambda: None
+
+    mode = _operation_field("mode")
+    remaining = _operation_field("remaining")
+    dispatched = _operation_field("dispatched")
+    service_started = _operation_field("service_started")
+    command_canceled = _operation_field("command_canceled")
+    waiting = _operation_field("waiting")
+
+    @contextmanager
+    def operation(self, context):
+        """Bind execution state without changing another operation's routing."""
+        token = self._operation.set(context)
+        try:
+            yield context
+        finally:
+            self._operation.reset(token)
 
     def begin_command(self, mode=None):
         """Start a sequential command, including any authentication refresh."""

@@ -302,9 +302,7 @@ class Workspace:
         )
         footer = Window(
             FormattedTextControl(self.queue.formatted_label),
-            height=lambda: (
-                2 if self.queue.predictions.fragments(self.queue.footer_width()) else 1
-            ),
+            height=lambda: len(self.queue.label().splitlines()),
         )
         if columns < 60 or rows < 12:
             return self.with_help(
@@ -645,6 +643,11 @@ class Workspace:
                         self.queue.options,
                         command,
                         password=self.queue.password,
+                        authenticator=getattr(
+                            self.queue.clients[0], "_ground_auth", None
+                        )
+                        if self.queue.clients
+                        else None,
                         render_snapshot=render,
                     )
                 if command.watch:
@@ -654,6 +657,9 @@ class Workspace:
                     self.queue.options,
                     command,
                     password=self.queue.password,
+                    authenticator=getattr(self.queue.clients[0], "_ground_auth", None)
+                    if self.queue.clients
+                    else None,
                     render_snapshot=render,
                 )
         except (ValueError, RuntimeError, httpx.HTTPError, OSError) as error:
@@ -679,6 +685,7 @@ class Workspace:
             password = await self.login_future
             await queue.sessions.aclose()
             queue.clients = None
+            queue.mode_clients.clear()
             queue.password = password
             queue.needs_credentials = False
             queue.authentication = "not authenticated"
@@ -695,7 +702,7 @@ class Workspace:
     async def run(self):
         from omnicloud_cli import command_line as cli
 
-        if not self.queue.password:
+        if self.queue.clients is None and not self.queue.password:
             self.queue.password = await read_password()
         previous = self.status.invalidate
         self.status.invalidate = self.queue.notify

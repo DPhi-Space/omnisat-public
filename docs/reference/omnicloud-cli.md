@@ -248,6 +248,30 @@ access; Control Status requires the corresponding Usage Control permission. The
 CLI derives Tenant identity from the signed-in token and never accepts a Tenant
 override for these reads.
 
+## Concurrent operation queues
+
+Commands, storage uplinks, and storage downlinks use three independent FIFO
+queues. Each queue runs one operation at a time. Mode is captured at submission;
+changing mode affects subsequent submissions only.
+
+For independent work, submit these without waiting between lines:
+
+```text
+storage downlink results report.csv ./report.csv
+storage uplink inputs ./input.csv input.csv
+storage list
+```
+
+Dependencies are manual: wait for the upload's successful completion before
+submitting work that reads `input.csv`. Link availability still controls actual
+progress. Conflicting file paths are not detected automatically.
+
+Use `queue list|pause|resume|clear [commands|uplink|downlink]`; omitting the target
+selects all queues. Pause stops new dispatch, and clear removes pending work.
+`queue cancel ID` cancels pending or safely undispatched active work. An unknown
+outcome pauses its queue; inspect remote state before resuming. Resume does not
+replay the uncertain operation.
+
 ## Interactive terminal
 
 `run exec` is currently unavailable through the service and therefore unavailable in the
@@ -422,11 +446,11 @@ JSON `layout` default) is supported. Unsuitable terminals retain a line-oriented
 fallback; direct sessions and one-shot/JSON commands keep their existing presentation.
 
 Ctrl-Space switches between REALISTIC and DEV, updating the prompt, borders,
-status and request routing. Typed input and pending commands are preserved;
-pending commands use the newly selected mode. Each command captures its mode when execution starts, including authentication
-and subsequent requests. Switching affects pending commands when they start; the
-footer shows the active command’s captured mode and labels the selected mode as
-`next` while they differ. Switching remains available during credential entry.
+status and the mode for subsequent submissions. Typed input and pending operations
+are preserved. Each operation captures its mode at submission and retains it while
+pending, active, or awaiting a safe retry. The footer shows each queue's active
+operation and captured mode, and labels the selected mode as `next` while they
+differ. Switching remains available during credential entry.
 DEV still requires operator permission. `layout right` retains the fixed split.
 F6 switches between input and responses; Escape returns to input. Page Up/Down,
 Ctrl-Home/End, and the mouse wheel navigate responses. Panes and Help use thin,
@@ -486,30 +510,29 @@ by the actual queue handler using fictional local state.
 One-shot gateway commands capture credentials at startup, wait for communication,
 authenticate, and execute. Dev mode skips the connectivity wait.
 
-Interactive gateway shells open after startup password entry in both modes, even
-while disconnected, without making an authentication request. Initial password
-entry does not pause the queue or require `queue login` or `queue resume`. The
-first queued command authenticates when its mode permits dispatch. Service
-commands are validated and accepted into a session-local FIFO queue. Each
-accepted command receives a numeric ID and returns immediately to the prompt. One command executes at a time; new
-submissions join the queue. Each command starts in the selected mode, then waits
-for IDRS if needed; dev mode can dispatch immediately. The same compact footer is
-shown while idle, waiting, and executing: it shows the selected mode, IDRS icon,
-pending count, active command ID, and any pause reason. The active command's
-captured mode appears only when it differs from the selected mode (which is then
-labelled `next`). Authentication remains visible while it is in progress. The
-footer does not advertise cancellation; use `queue cancel ID` for its safe
-availability checks and any refusal explanation.
+Interactive gateway shells authenticate through Ground before opening the
+workspace, independently of onboard connectivity. Initial authentication does
+not require `queue login` or `queue resume`. Operations are validated and accepted
+into three session-local FIFO queues. Each receives a unique numeric ID and returns
+immediately to the prompt. One command, one uplink, and one downlink can execute
+concurrently. Waiting for connectivity or completion blocks only that queue.
+Each operation uses its submission-time mode; DEV bypasses the connectivity wait.
+Three compact rows show active IDs, modes, progress or waits, pending counts, and
+pause reasons. Connectivity, predictions, and the simulation clock remain shared.
+Use `queue cancel ID` for dispatch-safety checks and refusal explanations.
 
 | Local control | Effect |
 | --- | --- |
-| `queue list` | Inspect pending, active, completed, failed, uncertain, and canceled records. |
-| `queue pause` | Prevent another command from starting; let the active command finish. |
-| `queue resume` | Acknowledge a pause and permit subsequent commands when communication allows. |
+| `queue list [TARGET]` | Inspect operation history in submission order. |
+| `queue pause [TARGET]` | Prevent new dispatch; let active operations finish. |
+| `queue resume [TARGET]` | Acknowledge pauses without replaying uncertain operations. |
 | `queue cancel ID` | Cancel pending work or active work before any service send begins. |
-| `queue clear` | Remove all pending commands; leave the active command alone. |
+| `queue clear [TARGET]` | Cancel pending operations; leave active operations alone. |
 | `queue login` | Enter a corrected password in a masked prompt, then use `queue resume`. |
 | `help`, `clear`, `quit` | Remain available while disconnected or executing. |
+
+`TARGET` is `commands`, `uplink`, or `downlink`; omitting it selects all queues.
+`queue login` is global and requires all active operations to finish first.
 
 Startup obtains credentials automatically from `KEYCLOAK_PASSWORD` or the masked
 password prompt, before communication polling starts. `queue login` is for
@@ -522,8 +545,9 @@ pending because execution has not started. A refresh failure during an active
 service command fails that command; resume does not replay it.
 
 If the service refuses DEV mode, the CLI reports that mode is disabled and
-pauses an undispatched command without discarding credentials. Switch to
-REALISTIC or have the operator enable DEV, then use `queue resume`. A mode
+pauses that queue without discarding credentials. To use REALISTIC, cancel the
+pending DEV operation and submit it again after switching mode. Alternatively,
+have the operator enable DEV and use `queue resume`. A mode
 refusal after earlier requests completed leaves an unknown outcome; inspect
 that outcome before retrying. Stable Thor development endpoints always allow
 DEV; normal sign-in and tenant permissions still apply.
@@ -535,9 +559,9 @@ Downlink destinations are checked locally at submission and again at execution.
 Commands do not substitute values or resolve dependencies from earlier results.
 
 `--error-policy fail|continue` (or JSON `error_policy`) defaults to `continue`.
-`fail` records an ordinary failure and pauses before the next command; `continue`
-records it and proceeds. Unknown outcomes, including partial commands whose later
-requests cannot dispatch, always pause and are never replayed automatically.
+`fail` records an ordinary failure and pauses its queue; `continue` records it and
+proceeds within that queue. Unknown outcomes, including partial operations whose
+later requests cannot dispatch, always pause their queue and are never replayed automatically.
 `queue resume` permits subsequent commands; retrying a failed or uncertain command
 requires a new submission. Only the existing narrow per-request retry after an
 explicit pre-dispatch refusal is allowed.
@@ -658,3 +682,18 @@ also requires a valid customer token matching the original tenant and subject.
 A valid token can retrieve a ready cached copy without IDRS contact. Login and
 refresh still use the normal REALISTIC IDRS path. Cached delivery makes no
 further onboard request and does not occupy the simulated radio FIFO.
+
+### Ground login and forecasts
+
+With a GSM endpoint, the CLI validates credentials and tenant through ground
+login before opening the workspace. A rejected login exits without opening it.
+The in-memory session is reused for commands, refresh and orbital reads.
+REAL service requests still wait for IDRS contact; login and pass forecasts do
+not. Forecast refresh uses the onboard Orbit Service through GSM's direct gateway
+access, while geometric visibility remains distinct from usable radio contact.
+The footer uses fixed-width `REAL` and `DEV` labels.
+
+The right side of the footer shows `SIM MM-DD HH:MM UTC`, sampled at login
+and once per minute from ground orbital telemetry. It does not tick locally.
+`SIM —` means no current sample is available; the clock yields to command status
+and transfer progress when the terminal is too narrow.

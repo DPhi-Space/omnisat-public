@@ -1143,8 +1143,10 @@ async def _session(
     request_timeout: float = 120.0,
     command_transport: GSMTransport | None = None,
     password: str | None = None,
+    shared_clients=None,
 ):
-    password = password or await read_password()
+    if shared_clients is None:
+        password = password or await read_password()
     controller_url = (
         os.environ.get("CUSTOMER_CONTROLLER_URL", _DEFAULT_CONTROLLER_URL).rstrip("/")
         + "/"
@@ -1158,8 +1160,7 @@ async def _session(
     if gsm_url:
         controller_url = gsm_url + "/customer-controller/"
         billing_manager_url = gsm_url + "/billing-manager/"
-        realm = _setting("KEYCLOAK_REALM", "omnisat")
-        token_url = f"{gsm_url}/keycloak/realms/{realm}/protocol/openid-connect/token"
+        token_url = f"{gsm_url}/gsm/auth/token"
         headers = {"X-GSM-Mode": mode}
     timeout = httpx.Timeout(request_timeout if gsm_url else 15.0)
     transport = command_transport or (
@@ -1195,7 +1196,8 @@ async def _session(
                 verify=tls_context,
                 headers=headers,
                 timeout=timeout,
-                transport=transport,
+                trust_env=not bool(gsm_url),
+                follow_redirects=False,
             ) as keycloak_http,
             (
                 httpx.AsyncClient(
@@ -1208,18 +1210,61 @@ async def _session(
                 else nullcontext(None)
             ) as transfer_http,
         ):
-            authenticator = KeycloakAuthenticator(
-                keycloak_http, token_url=token_url, tenant_id=tenant
+            authenticator = (
+                shared_clients[0]._ground_auth
+                if shared_clients
+                else KeycloakAuthenticator(
+                    keycloak_http, token_url=token_url, tenant_id=tenant
+                )
             )
             client_id = _setting("CLIENT_ID", "customer-cli")
-            tokens = await authenticator.password_grant(
-                username=username, password=password, client_id=client_id
+            tokens = (
+                authenticator.tokens
+                if shared_clients
+                else await authenticator.password_grant(
+                    username=username, password=password, client_id=client_id
+                )
             )
 
             password = None
 
+            refresh_lock = asyncio.Lock()
+            peers = []
+            refresh_task = None
+
+            async def refresh_identity(rejected):
+                nonlocal refresh_task
+                async with refresh_lock:
+                    if authenticator.tokens.access_token != rejected:
+                        return authenticator.tokens.access_token
+                    if refresh_task is None or refresh_task.done():
+
+                        async def renew():
+                            refreshed = await authenticator.refresh(client_id=client_id)
+                            for peer in peers:
+                                peer._access_token = refreshed.access_token
+                            return refreshed.access_token
+
+                        refresh_task = asyncio.create_task(renew())
+                    task = refresh_task
+                return await asyncio.shield(task)
+
+            if shared_clients:
+                refresh_identity = shared_clients[0]._refresh_identity
+                peers = shared_clients[0]._identity_peers
+            authenticator._coordinated_refresh = refresh_identity
+
             async def refresh_access_token() -> str:
-                return (await authenticator.refresh(client_id=client_id)).access_token
+                return await refresh_identity(controller.access_token)
+
+            refresh_access_token.for_token = refresh_identity
+
+            if command_transport is not None:
+
+                async def capture_auth_mode(request):
+                    request.headers["X-GSM-Mode"] = command_transport.mode
+
+                keycloak_http.event_hooks["request"].append(capture_auth_mode)
 
             controller = CustomerControllerClient(
                 controller_http,
@@ -1236,6 +1281,9 @@ async def _session(
                     else os.environ.get("DOWNLINK_SERVICE_URL", _DEFAULT_DOWNLINK_URL)
                 ),
             )
+            controller._ground_auth = authenticator
+            controller._refresh_identity = refresh_identity
+            controller._identity_peers = peers
             if gsm_url:
                 from omnicloud_cli.transfer_gate import TransferGate
 
@@ -1261,7 +1309,15 @@ async def _session(
                 access_token=tokens.access_token,
                 refresh_access_token=refresh_access_token,
             )
-            yield controller, billing
+            peers.extend((controller, billing))
+            try:
+                yield controller, billing
+            finally:
+                peers.remove(controller)
+                peers.remove(billing)
+                if shared_clients is None and refresh_task is not None:
+                    refresh_task.cancel()
+                    await asyncio.gather(refresh_task, return_exceptions=True)
 
 
 def _check_controller_dns(controller_url: str) -> None:
@@ -2690,7 +2746,9 @@ async def _run(args: argparse.Namespace) -> int:
         await status.client.aclose()
 
 
-async def _run_orbit(options, command, *, password=None, render_snapshot=None):
+async def _run_orbit(
+    options, command, *, password=None, render_snapshot=None, authenticator=None
+):
     from omnicloud_cli.orbit import OrbitClient, orbital_view
 
     endpoint = getattr(options, "gsm_url", None)
@@ -2698,7 +2756,8 @@ async def _run_orbit(options, command, *, password=None, render_snapshot=None):
         raise ValueError(
             "Orbital telemetry requires a GSM --endpoint (or endpoint configuration)."
         )
-    password = password or await read_password()
+    if authenticator is None:
+        password = password or await read_password()
     stopped = False
     task = asyncio.current_task()
 
@@ -2719,7 +2778,10 @@ async def _run_orbit(options, command, *, password=None, render_snapshot=None):
                 http, endpoint, options.tenant, _setting("CLIENT_ID", "customer-cli")
             )
             with _sigint_handler(stop):
-                await client.login(options.username, password)
+                if authenticator is None:
+                    await client.login(options.username, password)
+                else:
+                    client.auth = authenticator
                 password = None
                 if not command.watch and render_snapshot is not None:
                     render_snapshot(await client.snapshot())
@@ -2790,7 +2852,17 @@ async def _run_session(
         if status is not None and args.command is None:
             from omnicloud_cli.command_queue import queue_prompt
 
-            await queue_prompt(args, status, command_transport, session_options)
+            async with _session(
+                args.username, args.tenant, **session_options
+            ) as clients:
+                password = None
+                session_options.pop("password", None)
+                await queue_prompt(
+                    args,
+                    status,
+                    command_transport,
+                    {**session_options, "authenticated_clients": clients},
+                )
             return 0
         async with _session(args.username, args.tenant, **session_options) as (
             client,

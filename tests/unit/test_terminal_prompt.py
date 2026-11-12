@@ -16,12 +16,19 @@ pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="requires a POSI
 
 CHILD = """
 import asyncio, os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from types import SimpleNamespace as NS
 import httpx
 from omnicloud_cli import command_line as cli
 from omnicloud_cli.customer_controller import CustomerControllerClient
 from omnicloud_cli.workspace import Workspace
+from omnicloud_cli.simulation_clock import SimulationClock
+from omnicloud_cli.pass_predictions import PassPredictions
+
+async def idle(self):
+    await asyncio.Event().wait()
+SimulationClock.run = idle
+PassPredictions.run = idle
 
 class Stream(httpx.AsyncByteStream):
     def __init__(self, data):
@@ -46,7 +53,7 @@ cli._cached_ids = lambda *a: []
 
 async def main():
     view = Workspace(NS(layout=os.environ["TEST_LAYOUT"], username="test", tenant="test", error_policy="fail"),
-        NS(mode="realistic", connection="connected", invalidate=lambda: None), NS(begin_command=lambda **kwargs: None),
+        NS(mode="realistic", connection="connected", invalidate=lambda: None), NS(operation=lambda context: nullcontext()),
         {"password": "test"})
     task = asyncio.create_task(view.run())
     while not (view.app and view.app.is_running and view.app.renderer._last_screen):
@@ -164,7 +171,10 @@ PassPredictions.run = forecasts
         terminal.send(f"storage downlink pvc 40001 {tmp_path / 'out'}\r")
         terminal.until(lambda: b"A" in terminal.signals)
         terminal.send("partial")
-        terminal.until(lambda: "S-band: 14:32" in "\n".join(terminal.screen.display))
+        terminal.until(
+            lambda: "SBand ○ 11-11 14:32 -> 14:39" in "\n".join(terminal.screen.display)
+        )
+        terminal.until(lambda: "XBand ○" in "\n".join(terminal.screen.display))
         terminal.until(lambda: b"C" in terminal.signals)
         terminal.until(
             lambda: "dphi> partial" in terminal.screen.display[terminal.screen.cursor.y]
@@ -205,14 +215,15 @@ cli._execute = simulate_upload
         terminal.until(lambda: "queue #2" in "\n".join(terminal.screen.display))
         terminal.send("partial")
         terminal.until(lambda: "sim 50%" in "\n".join(terminal.screen.display))
+        terminal.until(lambda: "sim 100%" in "\n".join(terminal.screen.display))
         termios.tcsetwinsize(terminal.master, (24, 65))
         terminal.screen.resize(lines=24, columns=65)
+        terminal.until(lambda: "confirming" in "\n".join(terminal.screen.display))
         terminal.until(lambda: b"C" in terminal.signals)
         terminal.until(
             lambda: "dphi> partial" in terminal.screen.display[terminal.screen.cursor.y]
         )
-        assert "sim 100%" in terminal.raw.decode(errors="replace")
-        assert "confirming" in terminal.raw.decode(errors="replace")
+
     finally:
         terminal.close()
 

@@ -96,10 +96,10 @@ def _overview(parser):
 
     heading("Queue")
     for label, description in (
-        ("queue list", "Show queued commands and results."),
-        ("queue pause / resume", "Pause or resume dispatch; active work continues."),
+        ("queue list [TARGET]", "Show operation history and results."),
+        ("queue pause / resume [TARGET]", "Pause or resume dispatch; active work continues."),
         ("queue cancel ID", "Cancel pending or active work before service dispatch."),
-        ("queue clear", "Cancel all pending commands."),
+        ("queue clear [TARGET]", "Cancel pending operations; TARGET is commands, uplink, or downlink; default all."),
         ("queue login", "Correct credentials, then use queue resume."),
     ):
         row(label, description)
@@ -107,7 +107,7 @@ def _overview(parser):
     heading("Layout and shortcuts")
     lines.append([("command", "  layout right")])
     for label, description in (
-        ("Ctrl-Space", "Switch REALISTIC / DEV for subsequent commands."),
+        ("Ctrl-Space", "Switch REAL / DEV for subsequent commands."),
         ("F6", "Switch focus between input and responses."),
         ("PgUp/PgDn, Ctrl-Home/End", "Scroll responses; mouse wheel also works."),
         ("Ctrl-L", "Clear commands; preserve input and responses."),
@@ -121,10 +121,8 @@ def _overview(parser):
         row(label, description, "key")
 
     heading("Status")
-    row(
-        "DEV · direct", "Direct access, independently of IDRS (bright cyan).", "command"
-    )
-    row("REALISTIC", "Wait for IDRS connectivity (bright magenta).", "heading")
+    row("DEV", "Direct access, independently of IDRS (bright cyan).", "command")
+    row("REAL", "Wait for IDRS connectivity (bright magenta).", "heading")
     row("● connected", "IDRS connectivity confirmed.", "good")
     row("○ disconnected", "IDRS is disconnected.", "bad")
     row("◌ unknown", "Telemetry or the status endpoint is unavailable.", "unknown")
@@ -137,11 +135,11 @@ def _overview(parser):
     row("↑UL / ↓DL", "Uplink / downlink; confirming waits for service success.")
     row(
         "↑UL / ↓DL sim / queue",
-        "REALISTIC S-/X-band capacity / FIFO position; sim 100% is not delivered.",
+        "REAL S-/X-band capacity / FIFO position; sim 100% is not delivered.",
     )
     row(
-        "S/X-band visibility",
-        "Predicted geometric windows in simulation UTC; contact and completion are not guaranteed.",
+        "S/X-band ● / ○ / ◌",
+        "Inside / outside or no pass / unavailable forecast, in simulation UTC; not confirmed contact.",
         "muted",
     )
     return HelpDocument(lines)

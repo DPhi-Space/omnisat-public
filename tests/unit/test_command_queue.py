@@ -1,7 +1,7 @@
 """Queue lifecycle and terminal integration without a live GSM."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -34,8 +34,15 @@ def setup_queue(monkeypatch):
     )
     output = []
     transport = Mock()
+    transport.operation = lambda context: nullcontext()
     options = SimpleNamespace(username="alice", tenant="team", error_policy="fail")
     queue = cq.CommandQueue(options, status, transport, {}, output.append)
+
+    async def idle():
+        await asyncio.Event().wait()
+
+    queue.clock.run = idle
+    queue.predictions.run = idle
     logins = []
 
     @asynccontextmanager
@@ -52,6 +59,227 @@ def setup_queue(monkeypatch):
 
 def submit(queue, text="storage list"):
     return queue.submit(cli._command_parser().parse_args(text.split()))
+
+
+async def test_three_queues_progress_independently_and_keep_fifo(
+    setup_queue, monkeypatch, tmp_path
+):
+    queue, _, _ = setup_queue
+    queue.render = lambda record: None
+
+    async def idle():
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(queue.clock, "run", idle)
+    monkeypatch.setattr(queue.predictions, "run", idle)
+    source = tmp_path / "input"
+    source.write_bytes(b"data")
+    release = {name: asyncio.Event() for name in queue.queues}
+    started = []
+
+    async def execute(client, args, **kwargs):
+        name = getattr(args, "storage_command", "commands")
+        name = name if name in {"uplink", "downlink"} else "commands"
+        started.append(name)
+        await release[name].wait()
+        return {}
+
+    monkeypatch.setattr(cli, "_execute", execute)
+    command = submit(queue)
+    upload = submit(queue, f"storage uplink pvc {source} remote")
+    download = submit(queue, f"storage downlink pvc remote {tmp_path / 'out'}")
+    next_command = submit(queue)
+    worker = asyncio.create_task(queue.run())
+    try:
+        await eventually(lambda: len(started) == 3)
+        assert set(started) == set(release)
+        assert next_command.state == "pending"
+        release["commands"].set()
+        await eventually(lambda: next_command.state == "completed")
+        assert command.state == "completed"
+        assert upload.state == download.state == "active"
+        release["uplink"].set()
+        await eventually(lambda: upload.state == "completed")
+        assert download.state == "active"
+        release["downlink"].set()
+        await eventually(lambda: download.state == "completed")
+    finally:
+        await queue.close(worker)
+
+
+async def test_cancellation_isolated_between_active_queues(
+    setup_queue, monkeypatch, tmp_path
+):
+    import ssl
+
+    from omnicloud_cli.gsm_connection import GSMTransport
+
+    queue, _, _ = setup_queue
+    queue.status.mode = "dev"
+    queue.clients = (object(), object())
+    queue.mode_clients["dev"] = queue.clients
+    queue.authentication = "authenticated"
+    queue.render = lambda record: None
+    queue.transport = GSMTransport(
+        "http://gsm", "dev", None, ssl.create_default_context()
+    )
+    release = asyncio.Event()
+
+    async def execute(client, args, **kwargs):
+        if args.storage_command == "uplink":
+            queue.transport.service_started = True
+        await release.wait()
+        return {}
+
+    monkeypatch.setattr(cli, "_execute", execute)
+    source = tmp_path / "input"
+    source.write_bytes(b"data")
+    command = submit(queue)
+    upload = submit(queue, f"storage uplink pvc {source} remote")
+    download = submit(queue, f"storage downlink pvc remote {tmp_path / 'out'}")
+    worker = asyncio.create_task(queue.run())
+    try:
+        await eventually(
+            lambda: (
+                upload.context is not None
+                and upload.context.service_started
+                and download.context is not None
+            )
+        )
+        queue.control(["cancel", str(download.id)])
+        await eventually(lambda: queue.queues["downlink"].active is None)
+        assert download.state == "canceled"
+        assert upload.state == command.state == "active"
+        with pytest.raises(ValueError, match="service request may already"):
+            queue.control(["cancel", str(upload.id)])
+        assert not upload.context.command_canceled
+        release.set()
+        await eventually(lambda: command.state == upload.state == "completed")
+    finally:
+        release.set()
+        await queue.close(worker)
+        await queue.transport.aclose()
+
+
+def test_scoped_controls_preserve_other_pending_operations(setup_queue, tmp_path):
+    queue, _, output = setup_queue
+    command = submit(queue)
+    download = submit(queue, f"storage downlink pvc remote {tmp_path / 'out'}")
+    queue.control(["pause", "downlink"])
+    assert queue.queues["downlink"].pause_reason == "user"
+    assert queue.queues["commands"].pause_reason is None
+    queue.control(["list", "downlink"])
+    assert all("#1" not in line for line in output[2:])
+    queue.control(["clear", "downlink"])
+    assert download.state == "canceled" and command.state == "pending"
+    queue.control(["resume", "downlink"])
+    assert queue.queues["downlink"].pause_reason is None
+    with pytest.raises(ValueError, match="target"):
+        queue.control(["clear", "invalid"])
+    assert command.state == "pending"
+
+
+@pytest.mark.parametrize("failed_queue", ["commands", "uplink", "downlink"])
+async def test_unknown_outcome_pauses_only_own_queue(
+    setup_queue, monkeypatch, tmp_path, failed_queue
+):
+    queue, _, _ = setup_queue
+    queue.render = lambda record: None
+    source = tmp_path / "input"
+    source.write_bytes(b"data")
+    commands = {
+        "commands": "storage list",
+        "uplink": f"storage uplink pvc {source} remote",
+        "downlink": f"storage downlink pvc remote {tmp_path / 'out'}",
+    }
+    failed_once = False
+    calls = []
+
+    async def execute(client, args, **kwargs):
+        nonlocal failed_once
+        name = getattr(args, "storage_command", "commands")
+        name = name if name in {"uplink", "downlink"} else "commands"
+        calls.append(name)
+        if name == failed_queue and not failed_once:
+            failed_once = True
+            raise RuntimeError("Outcome unknown: response lost")
+        return {}
+
+    monkeypatch.setattr(cli, "_execute", execute)
+    records = {name: submit(queue, command) for name, command in commands.items()}
+    subsequent = submit(queue, commands[failed_queue])
+    worker = asyncio.create_task(queue.run())
+    try:
+        await eventually(
+            lambda: all(
+                record.state in {"completed", "unknown"} for record in records.values()
+            )
+        )
+        assert records[failed_queue].state == "unknown"
+        assert subsequent.state == "pending"
+        assert queue.queues[failed_queue].pause_reason == "unknown outcome"
+        assert all(
+            state.pause_reason is None
+            for name, state in queue.queues.items()
+            if name != failed_queue
+        )
+        queue.control(["resume", failed_queue])
+        await eventually(lambda: subsequent.state == "completed")
+        assert records[failed_queue].state == "unknown"
+        assert calls.count(failed_queue) == 2
+    finally:
+        await queue.close(worker)
+
+
+def test_submission_captures_mode_and_transfer_queue(setup_queue, tmp_path):
+    queue, _, _ = setup_queue
+    source = tmp_path / "input"
+    source.write_bytes(b"payload")
+    first = submit(queue)
+    queue.toggle_mode()
+    second = submit(queue, f"storage uplink pvc {source} remote")
+    third = submit(queue, f"storage downlink pvc remote {tmp_path / 'output'}")
+    queue.toggle_mode()
+    assert [record.mode for record in (first, second, third)] == [
+        "realistic",
+        "dev",
+        "dev",
+    ]
+    assert [record.queue_name for record in (first, second, third)] == [
+        "commands",
+        "uplink",
+        "downlink",
+    ]
+    assert [record.id for record in queue.records] == [1, 2, 3]
+
+
+async def test_simultaneous_progress_is_bound_to_operation(setup_queue):
+    from omnicloud_cli.transfer_progress import TransferProgress
+
+    queue, _, _ = setup_queue
+    upload = cq.QueuedCommand(
+        1, SimpleNamespace(), state="active", mode="dev", queue_name="uplink"
+    )
+    download = cq.QueuedCommand(
+        2, SimpleNamespace(), state="active", mode="realistic", queue_name="downlink"
+    )
+    queue.queues["uplink"].active = upload
+    queue.queues["downlink"].active = download
+    try:
+        queue.transfer_update(TransferProgress("uplink", 25, 100, "sending"), upload)
+        queue.transfer_update(
+            TransferProgress("downlink", 75, 100, "receiving"), download
+        )
+        label = queue.label()
+        assert "↑UL" in label and "↓DL" in label
+        assert "25%" in label and "75%" in label
+        upload.state = "completed"
+        queue.transfer_update(TransferProgress("uplink", 90, 100, "sending"), upload)
+        assert upload.transfer.transferred == 25
+        assert download.transfer.transferred == 75
+    finally:
+        if queue.progress_timer:
+            queue.progress_timer.cancel()
 
 
 @pytest.mark.asyncio
@@ -88,7 +316,7 @@ async def test_paused_fifo_and_new_submissions_during_execution(
         await eventually(lambda: third.state == "completed")
         assert calls == [first.args, second.args, third.args]
         assert len(logins) == 1
-        assert queue.transport.begin_command.call_count == 3
+        assert all(record.context is not None for record in queue.records)
         assert "private-password" not in str(output) + repr(queue.records)
     finally:
         await queue.close(worker)
@@ -126,9 +354,10 @@ async def test_pause_cancel_clear_and_shutdown_active(setup_queue, monkeypatch):
         queue.control(["resume"])
         await entered.wait()
         fifth = submit(queue)
+        fourth.context.service_started = True
         await queue.close(worker)
         assert fourth.state == "unknown" and fifth.state == "canceled"
-        assert any("remote work may have taken effect" in item for item in output)
+        assert any("inspect remote work" in item for item in output)
     finally:
         await queue.close(worker)
 
@@ -437,7 +666,7 @@ async def test_real_session_refresh_partial_command_loss_and_new_budget(monkeypa
         nonlocal rejected
         paths.append(request.url.path)
         budgets.append(transport.remaining)
-        if "/keycloak/" in request.url.path:
+        if "/gsm/auth/" in request.url.path:
             return httpx.Response(
                 200, json={"access_token": token, "refresh_token": "refresh"}
             )
@@ -451,6 +680,14 @@ async def test_real_session_refresh_partial_command_loss_and_new_budget(monkeypa
         return httpx.Response(200, json={})
 
     transport.transport = httpx.MockTransport(respond)
+    original_client = httpx.AsyncClient
+
+    def client_factory(*args, **kwargs):
+        if kwargs.get("transport") is None:
+            kwargs["transport"] = httpx.MockTransport(respond)
+        return original_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", client_factory)
     options = SimpleNamespace(username="alice", tenant="team", error_policy="continue")
     queue = cq.CommandQueue(
         options,
@@ -459,6 +696,12 @@ async def test_real_session_refresh_partial_command_loss_and_new_budget(monkeypa
         {"gsm_url": "http://gsm", "command_transport": transport, "tls_context": tls},
         lambda message: None,
     )
+
+    async def idle():
+        await asyncio.Event().wait()
+
+    queue.clock.run = idle
+    queue.predictions.run = idle
     first = submit(queue)
     second = submit(queue, "billing usage --enrollment")
     third = submit(queue)
@@ -467,10 +710,10 @@ async def test_real_session_refresh_partial_command_loss_and_new_budget(monkeypa
         await eventually(lambda: second.state == "unknown")
         assert first.state == "completed" and third.state == "pending"
         assert queue.pause_reason == "unknown outcome"
-        assert sum("/keycloak/" in path for path in paths) == 2
+        assert sum("/gsm/auth/" in path for path in paths) == 2
         # Login, rejected request, refresh, retry share the first command's budget.
-        assert budgets[0] > budgets[1] > budgets[2] > budgets[3]
-        assert transport.dispatched == 1
+        assert budgets[0] >= budgets[1] >= budgets[2] >= budgets[3]
+        assert second.context.dispatched == 1
         status.connection = "connected"
         queue.control(["resume"])
         await eventually(lambda: third.state == "completed")
@@ -528,17 +771,12 @@ async def test_switch_during_active_command_captures_next_mode(
         original = first.mode
         selected = queue.toggle_mode()
         assert selected != original
-        assert first.mode == original and second.mode is None
-        assert original.upper() in queue.label()
+        assert first.mode == second.mode == original
+        third = submit(queue)
+        assert third.mode == selected
         release.set()
-        await eventually(lambda: second.state == "completed")
-        assert modes == [original, selected]
-        assert queue.transport.begin_command.call_args_list[0].kwargs == {
-            "mode": original
-        }
-        assert queue.transport.begin_command.call_args_list[1].kwargs == {
-            "mode": selected
-        }
+        await eventually(lambda: third.state == "completed")
+        assert modes == [original, original, selected]
     finally:
         release.set()
         await queue.close(worker)

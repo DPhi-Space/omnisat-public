@@ -1,5 +1,5 @@
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -66,13 +66,15 @@ async def test_predicted_visibility_second_line_typing_and_resize(make_workspace
             )
             terminal.columns = 80
             view.invalidate()
-            await eventually(lambda: "S-band: 14:32" in "".join(terminal.text))
+            await eventually(
+                lambda: "SBand ○ 11-11 14:32 -> 14:39" in "".join(terminal.text)
+            )
             assert view.app.current_buffer.text == "unfinished command"
             assert "IDRS" in "".join(terminal.text)
             terminal.columns = 30
             view.invalidate()
             await asyncio.sleep(0.1)
-            assert view.queue.predictions.fragments(30) == []
+            assert view.queue.predictions.fragments(30)
             assert view.app.current_buffer.text == "unfinished command"
         finally:
             view.done = True
@@ -95,16 +97,23 @@ def make_workspace(monkeypatch):
     monkeypatch.setattr(cli, "_session", session)
 
     def factory(pipe, output, layout="right", mode="dev"):
-        return Workspace(
+        transport = Mock()
+        transport.operation = lambda context: nullcontext()
+        view = Workspace(
             SimpleNamespace(
                 layout=layout, username="alice", tenant="team", error_policy="fail"
             ),
             SimpleNamespace(mode=mode, connection="connected", invalidate=lambda: None),
-            Mock(),
+            transport,
             {},
             input=pipe,
             output=output,
         )
+        async def idle():
+            await asyncio.Event().wait()
+        view.queue.clock.run = idle
+        view.queue.predictions.run = idle
+        return view
 
     return factory
 
@@ -332,12 +341,13 @@ async def test_shutdown_warning_prints_after_application_exits(
             await eventually(lambda: view.app and view.app.is_running)
             pipe.send_text("storage list\n")
             await entered.wait()
+            view.queue.records[0].context.service_started = True
             view.handle("quit")
             await asyncio.wait_for(task, 2)
             assert not view.app.is_running
             assert view.queue.records[0].state == "unknown"
             assert any(
-                "remote work may have taken effect" in str(message)
+                "inspect remote work" in str(message)
                 for message in messages
             )
         finally:
@@ -677,10 +687,10 @@ async def test_compact_idrs_status_updates_preserve_input(make_workspace, layout
             ):
                 view.status.connection = state
                 view.status.invalidate()
-                expected = f"IDRS {icon} | ≡ 0 | ▶ —"
+                expected = f"IDRS  {icon} | ≡ 0 | ▶ —"
                 await eventually(lambda: expected in screen_text(view))
                 assert view.app.current_buffer.text == "partially typed"
-                assert "IDRS " + icon + " connected" not in screen_text(view)
+                assert "IDRS  " + icon + " connected" not in screen_text(view)
                 assert "disconnected" not in screen_text(view)
                 assert "unknown" not in screen_text(view)
                 assert "status unavailable" not in screen_text(view)
@@ -734,9 +744,9 @@ async def test_transfer_footer_survives_typing_resize_and_layout(
             assert view.queue.active.mode == "dev"
             await eventually(lambda: view.queue.active.transfer.transferred == 49)
             release.set()
+            await eventually(lambda: "↑UL" in screen_text(view))
             await eventually(lambda: view.queue.records[0].state == "completed")
             assert view.queue.records[0].transfer is None
-            assert "↑UL" in "".join(terminal.text)
             assert view.app.current_buffer.text == "partial"
         finally:
             release.set()

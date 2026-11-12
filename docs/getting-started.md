@@ -284,10 +284,10 @@ flowchart LR
 **Diagram in words:** the CLI on your computer reaches the ground endpoint over
 VPN or HTTPS; the ground endpoint communicates with the onboard system for sign-in and workloads.
 
-By default, the CLI waits for a satellite communication link before signing in
-or sending commands. The footer calls this **REALISTIC** mode. **DEV** mode skips
-that wait for development; use it only when your onboarding instructions tell
-you to.
+The CLI signs in through Ground independently of satellite connectivity.
+By default, onboard commands then wait for a satellite communication link.
+The footer calls this **REALISTIC** mode. **DEV** mode skips that wait for
+development; use it only when your onboarding instructions tell you to.
 
 Start the CLI with your username and Tenant ID:
 
@@ -295,11 +295,12 @@ Start the CLI with your username and Tenant ID:
 omnicloud-cli YOUR_USERNAME YOUR_TENANT_ID
 ```
 
-Enter your password at the masked prompt. The `dphi>` workspace opens before
-sign-in completes. When you submit your first command, the CLI waits for a
-connection, signs you in onboard, and sends the command. You can keep entering
-commands while waiting; they stay in your CLI until they can be sent.
-The footer shows the mode, communication-link status, and queue state.
+Enter your password at the masked prompt. After sign-in, the `dphi>` workspace
+opens. Commands, uplinks, and downlinks have independent queues, with one active
+operation each. You can keep entering operations while others wait. Each captures
+the mode selected when submitted; changing mode affects subsequent submissions.
+Wait for successful completion before submitting dependent work. The footer
+shows communication status and all three queue states.
 See [connection and queue behavior](reference/omnicloud-cli.md#connection-settings).
 
 Type `help` at any time. The [storage help example](reference/cli-output.md#command-help)

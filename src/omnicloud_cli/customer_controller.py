@@ -6,6 +6,7 @@ from urllib.parse import quote
 
 import httpx
 
+from omnicloud_cli.keycloak_auth import refresh_after_response
 from omnicloud_cli.transfer_progress import TransferCallback, report
 
 _CONTROLLER_REQUEST_TIMEOUT_SECONDS = 15.0
@@ -245,7 +246,9 @@ class CustomerControllerClient:
             timeout=None,
         )
         if response.status_code == 401 and self._refresh_access_token is not None:
-            self._access_token = await self._refresh_access_token()
+            self._access_token = await refresh_after_response(
+                self._refresh_access_token, response
+            )
             response = await self._http_client.request(
                 method,
                 url,
@@ -272,7 +275,9 @@ class CustomerControllerClient:
                     and attempt == 0
                     and self._refresh_access_token is not None
                 ):
-                    self._access_token = await self._refresh_access_token()
+                    self._access_token = await refresh_after_response(
+                        self._refresh_access_token, response
+                    )
                     continue
                 if not response.is_success:
                     # Error reporting outlives this stream's context manager.
@@ -532,7 +537,9 @@ class CustomerControllerClient:
             timeout=timeout,
         )
         if response.status_code == 401 and self._refresh_access_token is not None:
-            self._access_token = await self._refresh_access_token()
+            self._access_token = await refresh_after_response(
+                self._refresh_access_token, response
+            )
             response = await self._http_client.request(
                 method,
                 path,

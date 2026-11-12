@@ -39,7 +39,7 @@ async def test_status_changes_unavailability_and_recovery():
             "GSM unreachable",
             "connected",
         ]
-        assert status.label() == "DEV · direct | IDRS ●"
+        assert status.label() == "DEV  | IDRS  ●"
     finally:
         await status.client.aclose()
 

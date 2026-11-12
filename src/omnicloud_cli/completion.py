@@ -20,6 +20,13 @@ class CustomerCompleter(Completer):
             candidates = ("right",)
         elif self.queue_controls and completed == ["queue"]:
             candidates = ("list", "pause", "resume", "cancel", "clear", "login")
+        elif (
+            self.queue_controls
+            and len(completed) == 2
+            and completed[0] == "queue"
+            and completed[1] in {"list", "pause", "resume", "clear"}
+        ):
+            candidates = ("commands", "uplink", "downlink")
         else:
             parser = cli._command_parser()
             for token in completed:

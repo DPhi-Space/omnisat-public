@@ -8,7 +8,7 @@ import shlex
 import shutil
 import stat
 import time
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, nullcontext
 from dataclasses import dataclass, field
 
 import httpx
@@ -40,6 +40,17 @@ class QueuedCommand:
     result: object = field(default=None, repr=False)
     error: str | None = None
     transfer: TransferProgress | None = None
+    queue_name: str = "commands"
+    context: object = field(default=None, repr=False)
+
+
+@dataclass
+class QueueState:
+    name: str
+    active: QueuedCommand | None = None
+    pause_reason: str | None = None
+    task: object = field(default=None, repr=False)
+    changed: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
 
 
 def capture_inputs(args):
@@ -102,28 +113,52 @@ class CommandQueue:
         self, options, status, transport, session_options, output, *, password=None
     ):
         self.options, self.status, self.transport = options, status, transport
-        self.session_options, self.output = session_options, output
+        self.session_options, self.output = dict(session_options), output
         self.records = []
-        self.active = None
+        self.queues = {
+            name: QueueState(name) for name in ("commands", "uplink", "downlink")
+        }
+        self._session_lock = asyncio.Lock()
         self.pause_reason = None
         self.authentication = "not authenticated"
         self.password = password or os.environ.get("KEYCLOAK_PASSWORD")
         self.needs_credentials = False
-        self.changed = asyncio.Event()
         self.invalidate = lambda: None
         self.sessions = AsyncExitStack()
-        self.clients = None
+        self.clients = self.session_options.pop("authenticated_clients", None)
+        self.mode_clients = {self.status.mode: self.clients} if self.clients else {}
+        if self.clients is not None:
+            self.authentication = "authenticated"
+            self.password = None
         self.known_run_ids = set()
         self.known_build_ids = set()
         self.acceptance = output
         self.render = None
         self.progress_timer = None
-        self.command_task = None
         from omnicloud_cli.pass_predictions import PassPredictions
 
         self.predictions = PassPredictions(self)
+        from omnicloud_cli.simulation_clock import SimulationClock
+
+        self.clock = SimulationClock(self)
         if self.transport is not None:
             self.transport.invalidate = self.notify
+
+    @property
+    def active(self):
+        """A representative active operation for global idle checks only."""
+        return next((q.active for q in self.queues.values() if q.active), None)
+
+    @property
+    def pause_reason(self):
+        return next(
+            (q.pause_reason for q in self.queues.values() if q.pause_reason), None
+        )
+
+    @pause_reason.setter
+    def pause_reason(self, value):
+        for target in self.queues.values():
+            target.pause_reason = value
 
     @property
     def pending(self):
@@ -131,7 +166,9 @@ class CommandQueue:
 
     def notify(self):
         self.predictions.changed()
-        self.changed.set()
+        self.clock.changed()
+        for state in self.queues.values():
+            state.changed.set()
         self.invalidate()
 
     def label(self):
@@ -146,57 +183,46 @@ class CommandQueue:
         )
 
     def formatted_label(self):
-        fragments = queue_fragments(
-            self.status.mode,
-            self.status.connection,
-            len(self.pending),
-            self.active.id if self.active else None,
-            self.pause_reason,
-            active_mode=self.active.mode if self.active else None,
-            authentication=(
-                self.authentication
-                if not getattr(self.transport, "waiting", False)
-                else None
-            ),
-        )
-        if self.active and self.active.transfer:
-            from prompt_toolkit.application.current import get_app_or_none
-            from prompt_toolkit.formatted_text import fragment_list_width
-
-            app = get_app_or_none()
-            width = (
-                app.output.get_size().columns
-                if app
-                else shutil.get_terminal_size().columns
-            )
-            remaining = width - fragment_list_width(fragments) - 1
-            right = transfer_fragments(
-                self.active.transfer, remaining, tick=int(time.monotonic() * 4)
-            )
-            if right:
-                fragments.extend(
-                    [
-                        (
-                            "",
-                            " "
-                            * max(
-                                1,
-                                width
-                                - fragment_list_width(fragments)
-                                - fragment_list_width(right),
-                            ),
-                        )
-                    ]
+        fragments = []
+        for name, state in self.queues.items():
+            if fragments:
+                fragments.append(("", "\n"))
+            active = state.active
+            fragments.extend(
+                queue_fragments(
+                    self.status.mode,
+                    self.status.connection,
+                    sum(
+                        r.state == "pending" and r.queue_name == name
+                        for r in self.records
+                    ),
+                    active.id if active else None,
+                    state.pause_reason,
+                    active_mode=active.mode if active else None,
                 )
-                fragments.extend(right)
-        fragments.extend(self.predictions.fragments(self.footer_width()))
+            )
+            fragments.append(("", " " + name))
+            if active and active.context and active.context.waiting:
+                fragments.append(("", " waiting connectivity"))
+            if active and active.transfer:
+                fragments.append(("", " "))
+                fragments.extend(
+                    transfer_fragments(
+                        active.transfer,
+                        max(15, self.footer_width() // 3),
+                        tick=int(time.monotonic() * 4),
+                    )
+                )
+        fragments.append(("", "\n" + self.clock.label().rjust(self.footer_width())))
+        fragments.extend(self.predictions.fragments(self.footer_width(), indent=0))
         return fragments
 
-    def transfer_update(self, snapshot: TransferProgress) -> None:
-        if self.active is None:
+    def transfer_update(self, snapshot: TransferProgress, record=None) -> None:
+        record = record or self.active
+        if record is None or record.state != "active":
             return
-        previous = self.active.transfer
-        self.active.transfer = snapshot
+        previous = record.transfer
+        record.transfer = snapshot
         if previous is None or previous.phase != snapshot.phase:
             self.invalidate()
         if self.progress_timer is None:
@@ -206,7 +232,7 @@ class CommandQueue:
 
     def refresh_transfer(self):
         self.progress_timer = None
-        if self.active and self.active.transfer:
+        if any(q.active and q.active.transfer for q in self.queues.values()):
             self.invalidate()
             self.progress_timer = asyncio.get_running_loop().call_later(
                 0.25, self.refresh_transfer
@@ -220,50 +246,79 @@ class CommandQueue:
         return mode
 
     def submit(self, args):
-        record = QueuedCommand(len(self.records) + 1, capture_inputs(args))
+        args = capture_inputs(args)
+        direction = getattr(args, "storage_command", None)
+        queue_name = (
+            direction
+            if args.command == "storage" and direction in {"uplink", "downlink"}
+            else "commands"
+        )
+        record = QueuedCommand(
+            len(self.records) + 1, args, mode=self.status.mode, queue_name=queue_name
+        )
         self.records.append(record)
         self.acceptance(f"#{record.id} {record.args.command} queued")
         self.notify()
         return record
 
     def control(self, words):
-        if words == ["list"]:
-            for record in self.records:
-                self.output(
-                    f"#{record.id} {record.state}: {record.args.command}"
-                    + (f" — {record.error}" if record.error else "")
-                )
-                if record.result is not None:
-                    self.output(
-                        f"#{record.id} result: "
-                        + json.dumps(record.result, default=str)
-                    )
-            if not self.records:
-                self.output("Queue is empty.")
-        elif words == ["pause"]:
-            self.pause_reason = "user"
-        elif words == ["resume"]:
-            if self.needs_credentials:
+        if words and words[0] in {"list", "pause", "resume", "clear"}:
+            if len(words) > 2 or (len(words) == 2 and words[1] not in self.queues):
+                raise ValueError("Queue target must be commands, uplink, or downlink.")
+            targets = (
+                [self.queues[words[1]]]
+                if len(words) == 2
+                else list(self.queues.values())
+            )
+            names = {state.name for state in targets}
+            action = words[0]
+            if action == "resume" and self.needs_credentials:
                 raise ValueError(
                     "Correct credentials with queue login before resuming."
                 )
-            self.pause_reason = None
-        elif words == ["clear"]:
-            for record in self.pending:
-                record.state = "canceled"
-        elif len(words) == 2 and words[0] == "cancel":
+            if action == "list":
+                records = [r for r in self.records if r.queue_name in names]
+                for record in records:
+                    self.output(
+                        f"#{record.id} {record.state} [{record.queue_name} {record.mode}]: {record.args.command}"
+                        + (f" — {record.error}" if record.error else "")
+                    )
+                    if record.result is not None:
+                        self.output(
+                            f"#{record.id} result: "
+                            + json.dumps(record.result, default=str)
+                        )
+                if not records:
+                    self.output("Queue is empty.")
+            elif action == "clear":
+                for record in self.pending:
+                    if record.queue_name in names:
+                        record.state = "canceled"
+            else:
+                for state in targets:
+                    state.pause_reason = "user" if action == "pause" else None
+            self.notify()
+            return
+        if len(words) == 2 and words[0] == "cancel":
             try:
                 record = next(r for r in self.records if r.id == int(words[1]))
             except (ValueError, StopIteration):
                 raise ValueError("Unknown command ID.") from None
-            if record is self.active and record.state == "active":
-                if not self.transport.cancel_before_dispatch():
+            if record.state == "active":
+                context = (
+                    self.transport.operation(record.context)
+                    if record.context
+                    else nullcontext()
+                )
+                with context:
+                    safe = self.transport.cancel_before_dispatch()
+                if not safe:
                     raise ValueError(
                         "Cancellation refused: a service request may already have been dispatched; "
                         "the command must finish or resolve its outcome."
                     )
                 record.state = "canceled"
-                self.command_task.cancel()
+                self.queues[record.queue_name].task.cancel()
             elif record.state == "pending":
                 record.state = "canceled"
             else:
@@ -275,30 +330,66 @@ class CommandQueue:
         self.notify()
 
     async def run(self):
-        predictions_task = asyncio.create_task(self.predictions.run())
+        tasks = [
+            asyncio.create_task(self._run_queue(state))
+            for state in self.queues.values()
+        ]
+        tasks.extend(
+            [
+                asyncio.create_task(self.predictions.run()),
+                asyncio.create_task(self.clock.run()),
+            ]
+        )
+        try:
+            await asyncio.gather(*tasks)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await self.sessions.aclose()
+            self.password = None
+
+    async def _run_queue(self, state):
+        from omnicloud_cli.gsm_connection import OperationContext
+
         try:
             while True:
-                self.changed.clear()
-                if self.pause_reason or not self.pending:
-                    await self.changed.wait()
+                state.changed.clear()
+                dispatchable = [
+                    record for record in self.pending if record.queue_name == state.name
+                ]
+                if state.pause_reason or not dispatchable:
+                    await state.changed.wait()
                     continue
-                if self.clients is None and not self.password:
+                if self.needs_credentials or (
+                    self.clients is None and not self.password
+                ):
                     self.authentication = "credentials required (queue login)"
                     self.needs_credentials = True
-                    self.pause_reason = "credentials required"
+                    state.pause_reason = "credentials required"
                     self.notify()
                     continue
-                record = self.pending[0]
-                self.active = record
+                record = dispatchable[0]
+                state.active = record
                 record.state = "active"
                 record.error = None
-                record.mode = self.status.mode
-                self.transport.begin_command(mode=record.mode)
+                record.context = OperationContext(
+                    record.mode, getattr(self.transport, "wait_timeout", None)
+                )
                 self.notify()
-                # Exactly one command task uses the shared session and transport.
-                self.command_task = asyncio.create_task(self.execute(record))
+
+                async def execute_operation(record=record):
+                    scope = (
+                        self.transport.operation(record.context)
+                        if self.transport
+                        else nullcontext()
+                    )
+                    with scope:
+                        await self.execute(record)
+
+                state.task = asyncio.create_task(execute_operation())
                 try:
-                    await self.command_task
+                    await state.task
                 except asyncio.CancelledError:
                     if (
                         record.state != "canceled"
@@ -310,39 +401,48 @@ class CommandQueue:
                         "Local waiting stopped; any token issuance is not undone."
                     )
                 finally:
-                    self.command_task = None
-                    self.active = None
+                    state.task = None
+                    state.active = None
                     self.notify()
         finally:
-            predictions_task.cancel()
-            await asyncio.gather(predictions_task, return_exceptions=True)
-            await self.sessions.aclose()
-            self.password = None
+            state.active = None
 
     async def execute(self, record):
         from omnicloud_cli import command_line as cli
 
+        state = self.queues[record.queue_name]
         authenticating = self.clients is None
         try:
-            if authenticating:
-                self.authentication = "authenticating"
-                self.notify()
-                self.clients = await self.sessions.enter_async_context(
-                    cli._session(
-                        self.options.username,
-                        self.options.tenant,
-                        password=self.password,
-                        **{**self.session_options, "mode": record.mode},
+            async with self._session_lock:
+                if self.needs_credentials:
+                    raise AuthenticationError(
+                        "Credentials require explicit correction."
                     )
-                )
-                self.authentication = "authenticated"
+                if record.mode not in self.mode_clients:
+                    self.authentication = "authenticating"
+                    self.notify()
+                    extra = {"shared_clients": self.clients} if self.clients else {}
+                    pair = await self.sessions.enter_async_context(
+                        cli._session(
+                            self.options.username,
+                            self.options.tenant,
+                            password=self.password,
+                            **{**self.session_options, "mode": record.mode},
+                            **extra,
+                        )
+                    )
+                    self.mode_clients[record.mode] = pair
+                    self.clients = pair
+                    self.authentication = "authenticated"
             authenticating = False
-            client, billing = self.clients
+            client, billing = self.mode_clients[record.mode]
             result = await cli._execute(
                 client,
                 record.args,
                 billing_client=billing,
-                transfer_progress=self.transfer_update,
+                transfer_progress=lambda snapshot: self.transfer_update(
+                    snapshot, record
+                ),
                 progress=lambda message: self.output(f"#{record.id}: {message}"),
             )
             record.result = result
@@ -370,19 +470,21 @@ class CommandQueue:
         except asyncio.CancelledError:
             if record.state != "canceled":
                 raise
-            if authenticating:
+            if authenticating and self.clients is None:
                 self.authentication = "not authenticated"
             raise
         except DevModeForbiddenError as error:
             if authenticating:
                 self.authentication = "not authenticated"
                 self.clients = None
-                await self.sessions.aclose()
             record.error = str(error)
             if error.retry_safe:
-                record.error += " Then run queue resume."
+                record.error += (
+                    f" #{record.id} retains its captured DEV mode. Cancel it and submit"
+                    " again in REALISTIC, or resume after DEV is enabled."
+                )
             record.state = "pending" if error.retry_safe else "unknown"
-            self.pause_reason = (
+            state.pause_reason = (
                 "DEV unavailable" if error.retry_safe else "unknown outcome"
             )
             self.output(f"#{record.id} {record.state}: {record.error}")
@@ -398,7 +500,10 @@ class CommandQueue:
                 and (
                     error.response.status_code == 401
                     or (
-                        "/keycloak/" in error.request.url.path
+                        (
+                            "/keycloak/" in error.request.url.path
+                            or error.request.url.path == "/gsm/auth/token"
+                        )
                         and error.response.status_code in (400, 403)
                     )
                 )
@@ -423,46 +528,38 @@ class CommandQueue:
                 self.needs_credentials = True
                 self.password = None
                 self.authentication = "correction required"
-                self.pause_reason = "authentication"
+                state.pause_reason = "authentication"
                 self.clients = None
-                await self.sessions.aclose()
+                self.mode_clients.clear()
+                for target in self.queues.values():
+                    target.pause_reason = "authentication"
             elif unknown or getattr(self.options, "error_policy", "continue") == "fail":
-                self.pause_reason = "unknown outcome" if unknown else "command failed"
+                state.pause_reason = "unknown outcome" if unknown else "command failed"
             self.output(f"#{record.id} {record.state}: {record.error}")
         finally:
             record.transfer = None
-            if self.progress_timer is not None:
-                self.progress_timer.cancel()
-                self.progress_timer = None
-            self.active = None
+            state.active = None
             self.notify()
 
     async def close(self, worker):
-        if self.active is not None and self.active.state != "canceled":
-            waiting_transfer = (
-                self.active.transfer is not None
-                and self.active.transfer.phase
-                in {
-                    "submitting",
-                    "queued",
-                    "fetching",
-                    "fetch_queued",
-                    "waiting_channel",
-                    "simulating",
-                    "authenticating",
-                }
-                and not self.transport.service_started
-            )
-            self.active.state = "canceled" if waiting_transfer else "unknown"
-            self.output(
-                f"#{self.active.id} transfer stopped; its waiting ticket will be canceled or expire."
-                if waiting_transfer
-                else f"#{self.active.id} interrupted during shutdown; remote work may have taken effect."
-            )
+        for state in self.queues.values():
+            record = state.active
+            if record and record.state == "active":
+                record.state = (
+                    "unknown"
+                    if record.context and record.context.service_started
+                    else "canceled"
+                )
+                self.output(
+                    f"#{record.id} {record.state} during shutdown; inspect remote work before resubmitting."
+                )
         for record in self.pending:
             record.state = "canceled"
         worker.cancel()
         await asyncio.gather(worker, return_exceptions=True)
+        if self.progress_timer is not None:
+            self.progress_timer.cancel()
+            self.progress_timer = None
 
 
 async def queue_prompt(options, status, transport, session_options):
@@ -557,6 +654,7 @@ async def inline_queue_prompt(options, status, transport, session_options):
                         )
                         await queue.sessions.aclose()
                         queue.clients = None
+                        queue.mode_clients.clear()
                         queue.password = password
                         queue.needs_credentials = False
                         queue.authentication = "not authenticated"
@@ -578,7 +676,14 @@ async def inline_queue_prompt(options, status, transport, session_options):
                         command = parser.parse_args(words)
                         if command.command == "telemetry":
                             await cli._run_orbit(
-                                options, command, password=queue.password
+                                options,
+                                command,
+                                password=queue.password,
+                                authenticator=getattr(
+                                    queue.clients[0], "_ground_auth", None
+                                )
+                                if queue.clients
+                                else None,
                             )
                         else:
                             queue.submit(command)

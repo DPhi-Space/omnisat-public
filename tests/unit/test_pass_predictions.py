@@ -52,15 +52,16 @@ async def test_refresh_idle_cached_read_active_and_mode_identity():
         q.active = object()
         predictions.last_refresh = float("-inf")
         await predictions.poll(http)
-        assert calls[-1].method == "GET"
+        assert calls[-1].method == "POST"
         q.active = None
         q.pending = [object()]
         await predictions.poll(http)
         assert calls[-1].method == "GET"
         q.pending = []
         q.status.connection = "disconnected"
+        predictions.last_refresh = float("-inf")
         await predictions.poll(http)
-        assert calls[-1].method == "GET"
+        assert calls[-1].method == "POST"
         q.status.mode = "dev"
         await predictions.poll(http)
         assert calls[-1].method == "POST"
@@ -93,11 +94,12 @@ async def test_customer_command_cancels_optional_request_and_logout_clears():
     await entered.wait()
     q.active = object()
     p.changed()
-    with pytest.raises(asyncio.CancelledError):
-        await p.task
+    assert not p.task.done()
     assert p.value is not None
     q.clients = None
     p.changed()
+    with pytest.raises(asyncio.CancelledError):
+        await p.task
     assert p.value is None
 
 
@@ -105,12 +107,57 @@ def test_simulation_time_compact_width_and_expiry():
     p = PassPredictions(queue())
     p.value, p.received = forecast(), time.monotonic()
     wide = fragment_list_to_text(p.fragments(160))
-    assert "Lausanne" in wide and "sim UTC" in wide
+    assert "Lausanne" in wide and "UTC" in wide
     compact = fragment_list_to_text(p.fragments(80))
-    assert "S-band: 14:32" in compact and "X-band: 14:32" in compact
-    assert len(compact.strip()) <= 80
-    assert p.fragments(25) == []
+    assert "SBand ○ 11-11 14:32 -> 14:39 UTC" in compact
+    assert "XBand ○" in compact
+    assert all(len(line) <= 80 for line in compact.splitlines())
+    assert "SBand" in fragment_list_to_text(p.fragments(25))
     p.value["simulation_time"] = "2026-11-11T14:34:00Z"
-    assert "now" in fragment_list_to_text(p.fragments(80))
+    assert "SBand ● 11-11 14:32" in fragment_list_to_text(p.fragments(80))
     p.received -= 6
-    assert "unavailable" in fragment_list_to_text(p.fragments(80))
+    assert "estimate unavailable" not in fragment_list_to_text(p.fragments(80))
+    assert p.fragments(80).count(("ansiyellow", "◌")) == 2
+
+
+@pytest.mark.parametrize(
+    "current,indicator,color",
+    [
+        ("14:31", "○", "ansired"),
+        ("14:32", "●", "ansigreen"),
+        ("14:39", "○", "ansired"),
+    ],
+)
+def test_band_window_boundaries_and_independent_states(current, indicator, color):
+    p = PassPredictions(queue())
+    p.value, p.received = forecast(), time.monotonic()
+    p.value["simulation_time"] = f"2026-11-11T{current}:00Z"
+    p.value["bands"]["xband"] = None
+    fragments = p.fragments(100)
+    assert (color, indicator) in fragments
+    assert "XBand ○ none in forecast" in fragment_list_to_text(fragments)
+
+
+def test_midnight_station_sanitization_and_stale_icon():
+    p = PassPredictions(queue())
+    p.value, p.received = forecast(), time.monotonic()
+    window = p.value["bands"]["sband"]
+    window.update(
+        start="2026-11-11T23:58:00Z", end="2026-11-12T00:05:00Z", station="Lisbon\n\r"
+    )
+    text = fragment_list_to_text(p.fragments(100))
+    assert "11-11 23:58 -> 00:05 (+1d) UTC · Lisbon" in text
+    assert len(text.splitlines()) == 3
+    assert "Lisbon" not in fragment_list_to_text(p.fragments(36))
+    p.received -= 6
+    assert p.fragments(100).count(("ansiyellow", "◌")) == 2
+
+
+def test_rows_visible_before_login_and_with_unsupported_forecasts():
+    p = PassPredictions(queue())
+    p.queue.clients = None
+    for unsupported in (False, True):
+        p.unsupported = unsupported
+        text = fragment_list_to_text(p.fragments(80, indent=12))
+        assert text.splitlines()[1] == "            SBand ◌"
+        assert text.splitlines()[2] == "            XBand ◌"

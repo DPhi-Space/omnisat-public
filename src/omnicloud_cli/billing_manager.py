@@ -5,6 +5,8 @@ from urllib.parse import quote
 
 import httpx
 
+from omnicloud_cli.keycloak_auth import refresh_after_response
+
 _REQUEST_TIMEOUT_SECONDS = 15.0
 
 
@@ -77,7 +79,9 @@ class BillingManagerClient:
                 and attempt == 0
                 and self._refresh_access_token is not None
             ):
-                self._access_token = await self._refresh_access_token()
+                self._access_token = await refresh_after_response(
+                    self._refresh_access_token, response
+                )
                 continue
             response.raise_for_status()
             return response.json()

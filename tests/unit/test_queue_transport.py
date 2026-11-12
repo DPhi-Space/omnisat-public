@@ -66,7 +66,7 @@ async def peer():
                     },
                     {},
                 )
-            elif "/keycloak/" in path:
+            elif "/gsm/auth/" in path:
                 status, payload, extra = (
                     200,
                     {"access_token": token, "refresh_token": "refresh"},
@@ -127,6 +127,12 @@ async def queue_factory(peer, monkeypatch):
             output.append,
         )
         queue.render = lambda record: None
+
+        async def idle():
+            await asyncio.Event().wait()
+
+        queue.clock.run = idle
+        queue.predictions.run = idle
         worker = asyncio.create_task(queue.run())
         queues.append((queue, worker))
         return queue, output
@@ -145,6 +151,75 @@ def routed(peer):
     return [r for r in peer.requests if r.path != "/gsm/status"]
 
 
+async def test_mode_clients_share_identity_and_cancel_safe_refresh(peer):
+    from omnicloud_cli.gsm_connection import OperationContext
+
+    token_calls = []
+    rejected = []
+    both = asyncio.Event()
+    refreshing, release = asyncio.Event(), asyncio.Event()
+
+    async def handler(request):
+        if "/gsm/auth/" in request.path:
+            token_calls.append(request.body)
+            if b"refresh_token" in request.body:
+                refreshing.set()
+                await release.wait()
+                # Keep a valid tenant payload while changing the token generation.
+                import base64
+
+                payload = base64.urlsafe_b64encode(b'{"tenant_id":"team"}').decode()
+                return (
+                    200,
+                    {
+                        "access_token": "new." + payload + ".sig",
+                        "refresh_token": "next",
+                    },
+                    {},
+                )
+        elif not request.headers.get("authorization", "").startswith("bearer new."):
+            rejected.append(request)
+            if len(rejected) == 2:
+                both.set()
+            await both.wait()
+            return 401, {}, {}
+
+    peer.handler = handler
+    transport = GSMTransport(peer.url, "dev", None, ssl.create_default_context())
+    options = dict(gsm_url=peer.url, command_transport=transport, password="secret")
+    try:
+        async with cli._session("alice", "team", mode="dev", **options) as dev:
+            async with cli._session(
+                "alice", "team", mode="realistic", shared_clients=dev, **options
+            ) as real:
+
+                async def read(pair, mode):
+                    with transport.operation(OperationContext(mode, None)):
+                        return await pair[0].list_storage_pvcs()
+
+                first = asyncio.create_task(read(dev, "dev"))
+                second = asyncio.create_task(read(real, "realistic"))
+                try:
+                    await asyncio.wait_for(refreshing.wait(), 3)
+                    first.cancel()
+                    await asyncio.gather(first, return_exceptions=True)
+                    release.set()
+                    await asyncio.wait_for(second, 3)
+                    assert len(token_calls) == 2
+                    assert dev[0].access_token == real[0].access_token
+                    assert {r.headers["x-gsm-mode"] for r in rejected} == {
+                        "dev",
+                        "realistic",
+                    }
+                finally:
+                    release.set()
+                    first.cancel()
+                    second.cancel()
+                    await asyncio.gather(first, second, return_exceptions=True)
+    finally:
+        await transport.aclose()
+
+
 @pytest.mark.parametrize("stage", ["login", "refresh", "retry", "multi", "transfer"])
 async def test_captured_mode_across_real_http_work(
     peer, queue_factory, tmp_path, stage
@@ -155,12 +230,13 @@ async def test_captured_mode_across_real_http_work(
 
     async def handler(request):
         nonlocal rejected
-        is_token = "/keycloak/" in request.path
+        is_token = "/gsm/auth/" in request.path
         refresh = is_token and b"grant_type=refresh_token" in request.body
         service = not is_token
         if stage == "transfer" and request.path.endswith("/content"):
-            assert queue.transport.service_started
-            assert not queue.transport.cancel_before_dispatch()
+            assert first.context.service_started
+            with queue.transport.operation(first.context):
+                assert not queue.transport.cancel_before_dispatch()
             assert request.body == b"payload"
         pause = (
             (stage == "login" and is_token)
@@ -192,21 +268,21 @@ async def test_captured_mode_across_real_http_work(
     second = submit(queue)
     await entered.wait()
     queue.toggle_mode()
-    assert "next" in queue.label() and "#1 REALISTIC" in queue.label()
-    assert second.mode is None and first.mode == "realistic"
     boundary = len(routed(peer))
     release.set()
+    assert first.mode == second.mode == "realistic"
     await eventually(lambda: second.state == "completed")
+    await eventually(lambda: first.state == "completed")
     assert first.state == "completed"
     requests = routed(peer)
     # All first-command login, refresh, retry, reads, and transfers keep its mode.
     assert all(r.headers.get("x-gsm-mode") == "realistic" for r in requests[:-1]), [
         (r.path, r.headers) for r in requests
     ]
-    assert requests[-1].headers["x-gsm-mode"] == "dev"
+    assert requests[-1].headers["x-gsm-mode"] == "realistic"
     assert boundary >= 1
     if stage == "refresh":
-        assert sum("/keycloak/" in r.path for r in requests) == 2
+        assert sum("/gsm/auth/" in r.path for r in requests) == 2
     if stage == "retry":
         assert len(requests) == 4
     if stage == "multi":
@@ -236,16 +312,18 @@ async def test_cancel_unlimited_connectivity_wait_advances_once(
     peer.connection = "disconnected"
     queue, output = queue_factory()
     first, second = submit(queue), submit(queue)
-    await eventually(lambda: queue.transport.waiting)
-    assert queue.transport.remaining is None
-    assert queue.label() == "REALISTIC | IDRS ○ | ≡ 1 | ▶ #1"
+    await eventually(lambda: first.context is not None and first.context.waiting)
+    assert first.context.remaining is None
+    assert "#1" in queue.label() and "waiting connectivity" in queue.label()
     # It remains an active, unlimited wait even when the selected mode changes.
     queue.toggle_mode()
     await asyncio.sleep(0.03)
-    assert first.mode == "realistic" and not routed(peer)
+    assert first.mode == "realistic"
+    assert all(r.path == "/gsm/auth/token" for r in routed(peer))
     if pause:
         queue.control(["pause"])
     queue.control(["cancel", str(first.id)])
+    peer.connection = "connected"
     await eventually(lambda: queue.active is not first)
     if pause:
         assert second.state == "pending"
@@ -254,7 +332,11 @@ async def test_cancel_unlimited_connectivity_wait_advances_once(
     assert first.state == "canceled"
     assert len([line for line in output if "canceled before" in line]) == 1
     assert len(routed(peer)) == 2  # Only the next command's login and service call.
-    assert all(r.headers["x-gsm-mode"] == "dev" for r in routed(peer))
+    assert all(
+        r.headers["x-gsm-mode"] == "realistic"
+        for r in routed(peer)
+        if r.path != "/gsm/auth/token"
+    )
 
 
 async def test_explicit_offline_timeout_and_default_continue(peer, queue_factory):
@@ -267,7 +349,11 @@ async def test_explicit_offline_timeout_and_default_continue(peer, queue_factory
     third = submit(queue)
     await eventually(lambda: third.state == "completed")
     assert not queue.pause_reason
-    assert all(r.headers["x-gsm-mode"] == "dev" for r in routed(peer))
+    assert all(
+        r.headers["x-gsm-mode"] == "dev"
+        for r in routed(peer)
+        if r.path != "/gsm/auth/token"
+    )
 
 
 @pytest.mark.parametrize("winner", ["cancel", "dispatch"])
@@ -318,7 +404,7 @@ async def test_cancel_authentication_is_local_only(peer, queue_factory):
     entered, release = asyncio.Event(), asyncio.Event()
 
     async def handler(request):
-        if "/keycloak/" in request.path and not entered.is_set():
+        if "/gsm/auth/" in request.path and not entered.is_set():
             entered.set()
             await release.wait()
         return None
@@ -344,7 +430,7 @@ async def test_refused_send_and_unknown_outcome_cannot_be_canceled_or_replayed(
     entered, release = asyncio.Event(), asyncio.Event()
 
     async def handler(request):
-        if "/keycloak/" not in request.path:
+        if "/gsm/auth/" not in request.path:
             entered.set()
             await release.wait()
             return 502, {}, {"X-GSM-Dispatch": "outcome-unknown"}
@@ -372,16 +458,16 @@ async def test_waiting_command_keeps_mode_until_connectivity_returns(
     peer.connection = "disconnected"
     queue, _ = queue_factory()
     first, second = submit(queue), submit(queue)
-    await eventually(lambda: queue.transport.waiting)
+    await eventually(lambda: first.context is not None and first.context.waiting)
     queue.toggle_mode()
-    assert queue.label() == "DEV · direct · next | IDRS ○ | ≡ 1 | ▶ #1 REALISTIC"
+    assert "#1 REAL" in queue.label()
     peer.connection = "connected"
     await eventually(lambda: second.state == "completed")
-    assert first.mode == "realistic" and second.mode == "dev"
+    assert first.mode == second.mode == "realistic"
     assert [r.headers["x-gsm-mode"] for r in routed(peer)] == [
         "realistic",
         "realistic",
-        "dev",
+        "realistic",
     ]
 
 
@@ -389,7 +475,7 @@ async def test_real_authentication_requires_credential_correction(peer, queue_fa
     queue, _ = queue_factory(mode="dev")
 
     async def handler(request):
-        if "/keycloak/" in request.path and b"password=secret" in request.body:
+        if "/gsm/auth/" in request.path and b"password=secret" in request.body:
             return 400, {}, {}
         return None
 
