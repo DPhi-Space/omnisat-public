@@ -18,8 +18,9 @@ and gateway options.
 Customer workstation connections use service, configured for you during onboarding.
 You do not need to enter a server address. See
 [Connection settings](#connection-settings) for connection behavior.
-Omit `COMMAND` to enter the interactive queue workspace. Authentication and dispatch wait for connectivity
-in REALISTIC mode. DEV mode also uses service and requires operator permission.
+Omit `COMMAND` to enter the interactive queue workspace. Authentication uses Ground
+independently of onboard connectivity; REALISTIC operations wait for their required
+communication channels. DEV mode also uses service and requires operator permission.
 
 Use a complete one-shot command for automation. `--json` then writes the final
 JSON result to stdout; wait progress is written to stderr.
@@ -507,8 +508,9 @@ Compare [pending commands and their footer](cli-output.md#queue-and-footer),
 [a DEV mode refusal](cli-output.md#dev-mode-refusal). The examples are generated
 by the actual queue handler using fictional local state.
 
-One-shot gateway commands capture credentials at startup, wait for communication,
-authenticate, and execute. Dev mode skips the connectivity wait.
+One-shot gateway commands capture credentials and authenticate through Ground at
+startup, then wait for communication before executing onboard requests. DEV mode
+skips that connectivity wait.
 
 Interactive gateway shells authenticate through Ground before opening the
 workspace, independently of onboard connectivity. Initial authentication does

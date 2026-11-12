@@ -405,8 +405,10 @@ example renders the storage command's help without terminal colors.
 
 ## Authentication correction
 
-An unsuccessful initial login leaves the command pending and pauses for explicit
-credential correction. Use `queue login`, then `queue resume`.
+An authentication failure in an open workspace pauses for explicit credential
+correction. Undispatched operations remain pending; use `queue login`, then
+`queue resume`. If startup authentication fails before the workspace opens,
+correct the credentials and start the CLI again.
 
 <QueueAuthentication />
 
