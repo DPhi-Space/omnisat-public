@@ -737,6 +737,9 @@ class Workspace:
         columns, rows = self.dimensions()
         if columns >= 60 and rows >= 12:
             # Reconcile size changes before rendering; viewport accessors are pure.
-            self.reconcile_responses((columns - 1) * 3 // 4 - 2, rows - 3)
+            footer_height = len(self.queue.label().splitlines())
+            self.reconcile_responses(
+                (columns - 1) * 3 // 4 - 2, rows - footer_height - 2
+            )
         if (columns < 60 or rows < 12) and not self.help_visible:
             app.layout.focus(self.password if self.login_future else self.input)

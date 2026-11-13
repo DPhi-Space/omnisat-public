@@ -896,3 +896,44 @@ def test_resize_preserves_viewed_block_and_clamps_viewport(make_workspace):
         assert view.follow
         view.reconcile_responses(width=25, height=8)
         assert view.position() == view.line_count - 8
+
+
+async def test_last_response_remains_visible_above_four_line_footer(make_workspace):
+    terminal = Terminal()
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, terminal)
+        for index in range(40):
+            view.append(
+                lambda console, index=index: console.print(f"result-{index:03d}")
+            )
+
+        def final_table(console):
+            table = Table("Final result")
+            table.add_row("last-table-row")
+            console.print(table)
+
+        view.append(final_table)
+        task = asyncio.create_task(view.run())
+        try:
+            await eventually(lambda: view.app and view.app.renderer._last_screen)
+            for columns, rows in [(140, 30), (65, 18), (100, 40)]:
+                terminal.columns, terminal.rows = columns, rows
+                view.invalidate()
+                await asyncio.sleep(0.1)
+                assert "result-039" in screen_text(view)
+                lines = screen_text(view).splitlines()
+                assert "last-table-row" in lines[rows - 7]
+                assert "└" in lines[rows - 6]  # Complete table bottom.
+                assert "┘" in lines[rows - 5]  # Response pane border.
+                assert lines[rows - 4].startswith("DEV")
+                view.scroll(-10)
+                assert not view.follow
+                view.scroll(10**9)
+                view.invalidate()
+                await asyncio.sleep(0.1)
+                assert "result-039" in screen_text(view)
+        finally:
+            view.done = True
+            if view.app and view.app.is_running:
+                view.app.exit()
+            await asyncio.wait_for(task, 3)
