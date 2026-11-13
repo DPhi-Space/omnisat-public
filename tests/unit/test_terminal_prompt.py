@@ -172,7 +172,10 @@ PassPredictions.run = forecasts
         terminal.until(lambda: b"A" in terminal.signals)
         terminal.send("partial")
         terminal.until(
-            lambda: "SBand ○ 11-11 14:32 -> 14:39" in "\n".join(terminal.screen.display)
+            lambda: any(
+                "SBand ○" in line and "11-11 14:32 -> 14:39" in line
+                for line in terminal.screen.display
+            )
         )
         terminal.until(lambda: "XBand ○" in "\n".join(terminal.screen.display))
         terminal.until(lambda: b"C" in terminal.signals)

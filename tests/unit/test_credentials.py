@@ -1,6 +1,7 @@
 """Startup credentials stay masked, in memory, and separate from command output."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -103,7 +104,7 @@ async def test_default_prompt_output_is_stderr(monkeypatch):
 
 
 @pytest.mark.parametrize("mode", ["dev", "realistic"])
-async def test_startup_password_precedes_polling_and_shell_opens_offline(
+async def test_startup_authentication_precedes_shell_and_discards_password(
     monkeypatch, mode
 ):
     events = []
@@ -137,20 +138,26 @@ async def test_startup_password_precedes_polling_and_shell_opens_offline(
     async def prompt(args, observed, transport, session_options):
         events.append("shell")
         assert observed is status
-        assert session_options["password"] == "captured-password"
+        assert session_options["authenticated_clients"] is clients
+        assert "password" not in session_options
         assert "password" not in vars(args)
         assert transport.dispatched == 0
 
     monkeypatch.setattr(cli, "read_password", read)
     monkeypatch.setattr(cli, "GSMStatus", status_factory)
     monkeypatch.setattr(cq, "queue_prompt", prompt)
-    monkeypatch.setattr(
-        cli,
-        "_session",
-        lambda *args, **kwargs: pytest.fail("no remote login before dispatch"),
-    )
+    clients = (object(), object())
+
+    @asynccontextmanager
+    async def session(*args, **kwargs):
+        assert kwargs["password"] == "captured-password"
+        events.append("login")
+        yield clients
+        events.append("logout")
+
+    monkeypatch.setattr(cli, "_session", session)
     assert await cli._run(options) == 0
-    assert events == ["password", "status", "shell"]
+    assert events == ["password", "status", "login", "shell", "logout"]
     status.client.aclose.assert_awaited_once()
 
 

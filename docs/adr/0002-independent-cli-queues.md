@@ -46,3 +46,17 @@ Seven existing failures remain outside this queue change:
 These failures were reproduced before implementation; their underlying startup,
 download-buffering, and orbital-display policies were not changed to make the
 suite green. Commit, push, and deployment remain separate delivery actions.
+
+## Pilot readiness validation — 13 November 2026
+
+The current complete CLI unit baseline is **726 passed**. The seven historical
+failures above and one additional terminal prediction-layout expectation have
+been resolved in test fixtures: startup now checks authenticated-session reuse
+and password disposal, streaming checks bounded writes rather than a buffered
+file-size coincidence, one-shot errors supply credentials, live console tests
+explicitly model an interactive terminal, and prediction assertions use the
+combined band/queue rows. Runtime authentication and queue policy are unchanged.
+
+Cross-repository acceptance also covers an access token expiring while a queued
+REALISTIC downlink waits for X-band, refresh with IDRS unavailable, and explicit
+credential correction after refresh rejection without replaying failed work.

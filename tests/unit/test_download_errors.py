@@ -156,17 +156,37 @@ def test_error_formatter_handles_unread_response(closed):
     assert "Correlation ID: test-correlation" in formatted
 
 
-async def test_successful_download_stays_streamed_and_refreshes_once(tmp_path):
+async def test_successful_download_stays_streamed_and_refreshes_once(tmp_path, monkeypatch):
     count = 0
     streams = []
     chunks = [b"a" * (1024 * 1024), b"b" * (1024 * 1024)]
+    from omnicloud_cli import customer_controller
+
+    original_temporary = customer_controller.NamedTemporaryFile
+    writes = []
+
+    def temporary(*args, **kwargs):
+        file = original_temporary(*args, **kwargs)
+        original_write = file.write
+
+        def write(data):
+            count = original_write(data)
+            writes.append(count)
+            return count
+
+        file.write = write
+        return file
+
+    monkeypatch.setattr(customer_controller, "NamedTemporaryFile", temporary)
 
     class FileStream(Stream):
         async def __aiter__(self):
             yield chunks[0]
             # The first chunk must reach disk before the second is requested.
             partial = next(tmp_path.glob(".out.*"))
-            assert partial.stat().st_size == len(chunks[0])
+            assert sum(writes) == len(chunks[0])
+            assert max(writes) < len(chunks[0])
+            assert 0 < partial.stat().st_size <= len(chunks[0])
             yield chunks[1]
 
     def handler(request):
@@ -270,6 +290,7 @@ async def test_workspace_reports_download_error_and_accepts_input(
 def test_one_shot_download_error_exits_cleanly(
     download_client, tmp_path, monkeypatch, capsys
 ):
+    monkeypatch.setenv("KEYCLOAK_PASSWORD", "test")
     monkeypatch.setattr(cli, "_check_controller_dns", lambda *a: None)
     monkeypatch.setattr(cli, "_check_keycloak_dns", lambda *a: None)
     monkeypatch.setattr(

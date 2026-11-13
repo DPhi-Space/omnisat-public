@@ -43,3 +43,5 @@ connecting.
 
 See [Understand billing usage](billing/usage.md#reservation-based-quantities)
 for provisioned storage quantities and reporting limits.
+
+For the supported thor-devkit-01 release, see the [devkit pilot guide](guides/devkit-pilot.md).

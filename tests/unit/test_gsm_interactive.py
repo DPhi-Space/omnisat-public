@@ -103,7 +103,7 @@ async def test_interrupted_wait_returns_to_prompt_with_new_budget(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_realistic_shell_opens_without_login_and_cleans_status(monkeypatch):
+async def test_realistic_shell_reuses_startup_login_and_cleans_status(monkeypatch):
     monkeypatch.setenv("KEYCLOAK_PASSWORD", "startup-password")
     events = []
     status = SimpleNamespace(
@@ -113,17 +113,21 @@ async def test_realistic_shell_opens_without_login_and_cleans_status(monkeypatch
     )
     monkeypatch.setattr(command_line, "GSMStatus", lambda *a: status)
 
+    clients = (object(), object())
+
     @asynccontextmanager
     async def session(*args, **kwargs):
+        assert kwargs["password"] == "startup-password"
         events.append("login")
-        yield object(), object()
+        yield clients
         events.append("logout")
 
     async def prompt(options, gsm_status, transport, session_options):
         events.append("prompt")
         assert gsm_status is status
         assert transport.dispatched == 0
-        assert session_options["password"] == "startup-password"
+        assert session_options["authenticated_clients"] is clients
+        assert "password" not in session_options
 
     monkeypatch.setattr(command_line, "_session", session)
     from omnicloud_cli import command_queue
@@ -140,7 +144,7 @@ async def test_realistic_shell_opens_without_login_and_cleans_status(monkeypatch
         request_timeout=120,
     )
     assert await command_line._run(args) == 0
-    assert events == ["prompt"]
+    assert events == ["login", "prompt", "logout"]
     status.client.aclose.assert_awaited_once()
 
 

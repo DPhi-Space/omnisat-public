@@ -228,6 +228,8 @@ async def test_real_human_watch_resolves_console_and_restores_streams(
 
     from omnicloud_cli.presentation import OutputConsole, output_console
 
+    # Live rendering is interactive; the test runner may inherit TERM=dumb.
+    monkeypatch.setenv("TERM", "xterm-256color")
     output = io.StringIO()
     proxy = OutputConsole()
     proxy.default = Console(file=io.StringIO(), force_terminal=True)
