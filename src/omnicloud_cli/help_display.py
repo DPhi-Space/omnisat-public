@@ -96,11 +96,17 @@ def _overview(parser):
 
     heading("Queue")
     for label, description in (
-        ("queue list [TARGET]", "Show operation history and results."),
-        ("queue pause / resume [TARGET]", "Pause or resume dispatch; active work continues."),
+        ("queue list [TARGET]", "Show both modes; filter with --mode dev|real|all."),
+        (
+            "queue pause / resume [TARGET]",
+            "Selected mode; --mode dev|real|all overrides. Active work continues.",
+        ),
         ("queue cancel ID", "Cancel pending or active work before service dispatch."),
-        ("queue clear [TARGET]", "Cancel pending operations; TARGET is commands, uplink, or downlink; default all."),
-        ("queue login", "Correct credentials, then use queue resume."),
+        (
+            "queue clear [TARGET]",
+            "Cancel pending operations; TARGET is commands, uplink, or downlink; default all types in selected mode.",
+        ),
+        ("login", "Correct credentials, then use queue resume."),
     ):
         row(label, description)
 

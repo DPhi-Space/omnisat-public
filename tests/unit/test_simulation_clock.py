@@ -109,7 +109,7 @@ def test_clock_right_alignment_transfer_and_narrow_width():
         lambda message: None,
     )
     q.footer_width = lambda: 120
-    q.queues["uplink"].active = SimpleNamespace(
+    q.queues[(q.status.mode, "uplink")].active = SimpleNamespace(
         id=1,
         mode="dev",
         context=None,

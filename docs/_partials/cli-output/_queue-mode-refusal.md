@@ -4,7 +4,10 @@ Interactive messages or footer states shown as a sequence.
 
 ```text
 dphi> workload list
-#1 list queued
-#1 pending: DEV mode is disabled on this endpoint. Switch to REALISTIC or ask the operator to enable DEV. Then run queue resume.
-DEV · direct | IDRS ○ | ≡ 1 | ▶ — | ⏸ DEV unavailable
+#1 [dev commands] list queued
+#1 [dev commands] pending: DEV mode is disabled on this endpoint. Switch to REALISTIC or ask the operator to enable DEV. #1 retains its captured DEV mode. Cancel it and submit again in REALISTIC, or resume after DEV is enabled.
+DEV                                                                                                                SIM —
+IDRS  ○ | ≡ 1 | ▶ — commands | ⏸ DEV unavailable
+SBand ◌ | ≡ 0 | ▶ — uplink   |                   | forecast unavailable
+XBand ◌ | ≡ 0 | ▶ — downlink |                   | forecast unavailable
 ```

@@ -57,10 +57,10 @@ def test_queue_idle_active_and_pause_display():
     )
     queue.authentication = "authenticated"
     assert queue.label().splitlines()[1].rstrip() == "IDRS  ○ | ≡ 0 | ▶ — commands"
-    pending = QueuedCommand(7, SimpleNamespace(command="storage"))
-    active = QueuedCommand(6, SimpleNamespace(command="storage"), state="active")
+    pending = QueuedCommand(7, SimpleNamespace(command="storage"), mode="dev")
+    active = QueuedCommand(6, SimpleNamespace(command="storage"), state="active", mode="dev")
     queue.records.extend([active, pending])
-    queue.queues["commands"].active = active
+    queue.queues[(queue.status.mode, "commands")].active = active
     queue.pause_reason = "unknown outcome"
     assert (
         queue.label().splitlines()[1].rstrip()

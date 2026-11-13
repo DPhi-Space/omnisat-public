@@ -202,7 +202,10 @@ class Workspace:
     def result(self, record):
         def render(console):
             console.print(
-                Text(f"#{record.id} {record.args.command} response", style="bold")
+                Text(
+                    f"#{record.id} [{record.mode} {record.queue_name}] {record.args.command} response",
+                    style="bold",
+                )
             )
             render_record(record, console)
 
@@ -583,12 +586,9 @@ class Workspace:
                     raise ValueError("Only layout right is supported.")
                 self.set_layout(words[1])
                 self.message(f"Layout: {words[1]}.")
-            elif words == ["queue", "login"]:
-                if self.queue.active:
-                    raise ValueError(
-                        "Wait for the active command before correcting credentials."
-                    )
+            elif words == ["login"]:
                 if not self.login_future:
+                    self.queue.begin_login()
                     task = asyncio.create_task(self.login())
                     self.local_tasks.add(task)
                     task.add_done_callback(self.local_tasks.discard)
@@ -675,26 +675,19 @@ class Workspace:
 
     async def login(self):
         queue = self.queue
-        queue.pause_reason = "credentials update"
-        queue.notify()
         self.login_future = asyncio.get_running_loop().create_future()
         try:
             self.invalidate()
             # Rebuild before focusing the masked field, which replaces the input row.
             self.app.layout.focus(self.password)
             password = await self.login_future
-            await queue.sessions.aclose()
-            queue.clients = None
-            queue.mode_clients.clear()
-            queue.password = password
-            queue.needs_credentials = False
-            queue.authentication = "not authenticated"
-            self.message("Credentials updated. Use queue resume to dispatch.")
+            await queue.update_credentials(password)
         except asyncio.CancelledError:
             pass
         finally:
             self.password.buffer.reset()
             self.login_future = None
+            queue.login_pending = False
             if self.app and self.app.is_running:
                 self.app.layout.focus(self.input)
             queue.notify()

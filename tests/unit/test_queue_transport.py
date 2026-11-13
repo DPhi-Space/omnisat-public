@@ -321,13 +321,13 @@ async def test_cancel_unlimited_connectivity_wait_advances_once(
     assert first.mode == "realistic"
     assert all(r.path == "/gsm/auth/token" for r in routed(peer))
     if pause:
-        queue.control(["pause"])
+        queue.control(["pause", "--mode", "real"])
     queue.control(["cancel", str(first.id)])
     peer.connection = "connected"
     await eventually(lambda: queue.active is not first)
     if pause:
         assert second.state == "pending"
-        queue.control(["resume"])
+        queue.control(["resume", "--mode", "real"])
     await eventually(lambda: second.state == "completed")
     assert first.state == "canceled"
     assert len([line for line in output if "canceled before" in line]) == 1
@@ -461,7 +461,8 @@ async def test_waiting_command_keeps_mode_until_connectivity_returns(
     await eventually(lambda: first.context is not None and first.context.waiting)
     queue.toggle_mode()
     assert queue.label().splitlines()[0].startswith("DEV")
-    assert "#1 commands" in queue.label()
+    assert "#1 commands" not in queue.label()
+    assert "REAL background: 1 active, 1 pending" in queue.label()
     assert first.mode == "realistic"
     peer.connection = "connected"
     await eventually(lambda: second.state == "completed")
@@ -493,3 +494,55 @@ async def test_real_authentication_requires_credential_correction(peer, queue_fa
     queue.control(["resume"])
     await eventually(lambda: second.state == "completed")
     assert first.state == "completed" and len(routed(peer)) == 4
+
+
+async def test_dev_command_bypasses_real_wait_with_independent_budget(
+    peer, queue_factory
+):
+    peer.connection = "disconnected"
+    queue, _ = queue_factory(timeout=0.3)
+    real = submit(queue)
+    await eventually(lambda: real.context is not None and real.context.waiting)
+    queue.toggle_mode()
+    dev = submit(queue)
+    await eventually(lambda: dev.state == "completed")
+    assert real.state == "active" and real.context.waiting
+    assert dev.context is not real.context
+    service = [r for r in routed(peer) if "/customer-controller/" in r.path]
+    assert len(service) == 1 and service[0].headers["x-gsm-mode"] == "dev"
+    await eventually(lambda: real.state == "failed")
+    assert dev.state == "completed"
+    assert real.context.remaining <= 0
+    assert dev.context.remaining == 0.3
+    assert sum("/gsm/auth/" in r.path for r in routed(peer)) == 1
+
+
+async def test_cancel_real_wait_does_not_cancel_active_dev_command(peer, queue_factory):
+    peer.connection = "disconnected"
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def handler(request):
+        if (
+            "/customer-controller/" in request.path
+            and request.headers.get("x-gsm-mode") == "dev"
+        ):
+            entered.set()
+            await release.wait()
+        return None
+
+    peer.handler = handler
+    queue, _ = queue_factory()
+    real = submit(queue)
+    await eventually(lambda: real.context is not None and real.context.waiting)
+    queue.toggle_mode()
+    dev = submit(queue)
+    try:
+        await asyncio.wait_for(entered.wait(), 3)
+        queue.control(["cancel", str(real.id)])
+        await eventually(lambda: queue.queues["realistic", "commands"].active is None)
+        assert real.state == "canceled" and dev.state == "active"
+        assert dev.context.service_started and not dev.context.command_canceled
+        release.set()
+        await eventually(lambda: dev.state == "completed")
+    finally:
+        release.set()

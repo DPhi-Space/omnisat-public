@@ -7,23 +7,26 @@ The customer command shell submits service commands and reports their outcomes.
 **Operation**:
 A submitted service action with a globally unique session ID, captured mode, and isolated execution state.
 
+**Mode queue**:
+The FIFO for one operation type in one captured mode. DEV and REAL queues progress independently, with at most one active operation in each.
+
 **Command queue**:
-The FIFO for queued service operations other than storage transfers. One operation may be active.
+A mode queue for service operations other than storage transfers.
 
 **Uplink queue**:
-The independent FIFO for storage uploads. In REALISTIC mode it waits for usable S-band capacity.
+A mode queue for storage uploads. In REALISTIC mode it waits for usable S-band capacity.
 
 **Downlink queue**:
-The independent FIFO for storage downloads. In REALISTIC mode it waits for usable X-band capacity.
+A mode queue for storage downloads. In REALISTIC mode it waits for usable X-band capacity.
 
 **Active operation**:
-The operation authenticating, waiting, or executing in one queue. Up to three operations may be active, one per queue.
+The operation authenticating, waiting, or executing in one queue. Up to six operations may be active, one per mode queue.
 
 **Paused queue**:
 A queue that cannot dispatch another operation until explicitly resumed. Pausing does not stop an active operation.
 
 **Unknown outcome**:
-A command outcome where remote work may have taken effect but completion cannot be established. It requires inspection and is never automatically replayed.
+A command outcome where remote work may have taken effect but completion cannot be established. It requires inspection, pauses its owning mode queue, and is never automatically replayed.
 
 
 **Orbital observation**:

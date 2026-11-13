@@ -48,6 +48,7 @@ class QueuedCommand:
 @dataclass
 class QueueState:
     name: str
+    mode: str = "realistic"
     active: QueuedCommand | None = None
     pause_reason: str | None = None
     task: object = field(default=None, repr=False)
@@ -117,13 +118,16 @@ class CommandQueue:
         self.session_options, self.output = dict(session_options), output
         self.records = []
         self.queues = {
-            name: QueueState(name) for name in ("commands", "uplink", "downlink")
+            (mode, name): QueueState(name, mode)
+            for mode in ("realistic", "dev")
+            for name in ("commands", "uplink", "downlink")
         }
         self._session_lock = asyncio.Lock()
         self.pause_reason = None
         self.authentication = "not authenticated"
         self.password = password or os.environ.get("KEYCLOAK_PASSWORD")
         self.needs_credentials = False
+        self.login_pending = False
         self.invalidate = lambda: None
         self.sessions = AsyncExitStack()
         self.clients = self.session_options.pop("authenticated_clients", None)
@@ -191,6 +195,21 @@ class CommandQueue:
 
         width = self.footer_width()
         fragments = list(mode_fragments(self.status.mode))
+        other = "dev" if self.status.mode == "realistic" else "realistic"
+        background = [q for q in self.queues.values() if q.mode == other]
+        counts = (
+            sum(q.active is not None for q in background),
+            sum(r.state == "pending" and r.mode == other for r in self.records),
+            sum(
+                q.pause_reason is not None or self.needs_credentials for q in background
+            ),
+        )
+        if any(counts):
+            name = "DEV" if other == "dev" else "REAL"
+            summary = f" | {name} background: {counts[0]} active, {counts[1]} pending, {counts[2]} paused"
+            if cell_width(fragments) + len(summary) + 23 > width:
+                summary = f" | {name} bg {counts[0]}/{counts[1]}/{counts[2]}"
+            fragments.append(("", summary))
         clock = self.clock.label()
         fragments.append(
             (
@@ -199,7 +218,10 @@ class CommandQueue:
             )
         )
         rows = []
-        for name, state in self.queues.items():
+        for state in self.queues.values():
+            if state.mode != self.status.mode:
+                continue
+            name = state.name
             active = state.active
             band = {"uplink": "sband", "downlink": "xband"}.get(name)
             link = (
@@ -212,7 +234,8 @@ class CommandQueue:
                 )
             )
             pending = sum(
-                r.state == "pending" and r.queue_name == name for r in self.records
+                r.state == "pending" and r.queue_name == name and r.mode == state.mode
+                for r in self.records
             )
             operation = f"#{active.id}" if active else "—"
             rows.append(
@@ -237,11 +260,12 @@ class CommandQueue:
                 )
             elif active and active.context and active.context.waiting:
                 cells[3].append(("", "waiting connectivity"))
-            if state.pause_reason:
+            pause = "authentication" if self.needs_credentials else state.pause_reason
+            if pause:
                 cells[3].append(
                     (
                         "ansiyellow",
-                        (" " if cells[3] else "") + f"⏸ {state.pause_reason}",
+                        (" " if cells[3] else "") + f"⏸ {pause}",
                     )
                 )
         widths.append(max(cell_width(cells[3]) for cells, _, _ in rows))
@@ -315,27 +339,42 @@ class CommandQueue:
             len(self.records) + 1, args, mode=self.status.mode, queue_name=queue_name
         )
         self.records.append(record)
-        self.acceptance(f"#{record.id} {record.args.command} queued")
+        self.acceptance(
+            f"#{record.id} [{record.mode} {record.queue_name}] {record.args.command} queued"
+        )
         self.notify()
         return record
 
     def control(self, words):
         if words and words[0] in {"list", "pause", "resume", "clear"}:
-            if len(words) > 2 or (len(words) == 2 and words[1] not in self.queues):
-                raise ValueError("Queue target must be commands, uplink, or downlink.")
-            targets = (
-                [self.queues[words[1]]]
-                if len(words) == 2
-                else list(self.queues.values())
-            )
-            names = {state.name for state in targets}
             action = words[0]
-            if action == "resume" and self.needs_credentials:
+            parser = argparse.ArgumentParser(prog="queue " + action, add_help=False)
+            parser.add_argument(
+                "target", nargs="?", choices=("commands", "uplink", "downlink")
+            )
+            parser.add_argument(
+                "--mode",
+                choices=("dev", "real", "realistic", "all"),
+                default="all" if action == "list" else self.status.mode,
+            )
+            try:
+                selection = parser.parse_args(words[1:])
+            except SystemExit:
                 raise ValueError(
-                    "Correct credentials with queue login before resuming."
-                )
+                    "Queue target must be commands, uplink, or downlink; --mode dev|real|all."
+                ) from None
+            mode = "realistic" if selection.mode == "real" else selection.mode
+            targets = [
+                q
+                for q in self.queues.values()
+                if (mode == "all" or q.mode == mode)
+                and (selection.target is None or q.name == selection.target)
+            ]
+            keys = {(q.mode, q.name) for q in targets}
+            if action == "resume" and self.needs_credentials:
+                raise ValueError("Correct credentials with login before resuming.")
             if action == "list":
-                records = [r for r in self.records if r.queue_name in names]
+                records = [r for r in self.records if (r.mode, r.queue_name) in keys]
                 for record in records:
                     self.output(
                         f"#{record.id} {record.state} [{record.queue_name} {record.mode}]: {record.args.command}"
@@ -350,11 +389,14 @@ class CommandQueue:
                     self.output("Queue is empty.")
             elif action == "clear":
                 for record in self.pending:
-                    if record.queue_name in names:
+                    if (record.mode, record.queue_name) in keys:
                         record.state = "canceled"
             else:
                 for state in targets:
-                    state.pause_reason = "user" if action == "pause" else None
+                    if action == "pause":
+                        state.pause_reason = state.pause_reason or "user"
+                    else:
+                        state.pause_reason = None
             self.notify()
             return
         if len(words) == 2 and words[0] == "cancel":
@@ -376,7 +418,7 @@ class CommandQueue:
                         "the command must finish or resolve its outcome."
                     )
                 record.state = "canceled"
-                self.queues[record.queue_name].task.cancel()
+                self.queues[(record.mode, record.queue_name)].task.cancel()
             elif record.state == "pending":
                 record.state = "canceled"
             else:
@@ -384,8 +426,32 @@ class CommandQueue:
                     "Only pending or undispatched active commands can be canceled."
                 )
         else:
-            raise ValueError("Use queue list|pause|resume|cancel ID|clear|login.")
+            raise ValueError("Use queue list|pause|resume|cancel ID|clear, or login.")
         self.notify()
+
+    def begin_login(self):
+        if self.active is not None:
+            raise ValueError(
+                "Wait for all active operations to finish or safely cancel them before login."
+            )
+        self.login_pending = True
+        self.notify()
+
+    async def update_credentials(self, password):
+        # begin_login prevents new dispatch before any existing sessions are closed.
+        async with self._session_lock:
+            await self.sessions.aclose()
+            self.clients = None
+            self.mode_clients.clear()
+            self.password = password
+            self.needs_credentials = False
+            self.authentication = "not authenticated"
+            for state in self.queues.values():
+                if state.pause_reason is None:
+                    state.pause_reason = "credentials updated"
+        self.output(
+            "Credentials updated. Use queue resume to dispatch in the selected mode."
+        )
 
     async def run(self):
         tasks = [
@@ -414,17 +480,23 @@ class CommandQueue:
             while True:
                 state.changed.clear()
                 dispatchable = [
-                    record for record in self.pending if record.queue_name == state.name
+                    record
+                    for record in self.pending
+                    if record.queue_name == state.name and record.mode == state.mode
                 ]
-                if state.pause_reason or not dispatchable:
+                if (
+                    state.pause_reason
+                    or self.login_pending
+                    or self.needs_credentials
+                    or not dispatchable
+                ):
                     await state.changed.wait()
                     continue
                 if self.needs_credentials or (
                     self.clients is None and not self.password
                 ):
-                    self.authentication = "credentials required (queue login)"
+                    self.authentication = "credentials required (login)"
                     self.needs_credentials = True
-                    state.pause_reason = "credentials required"
                     self.notify()
                     continue
                 record = dispatchable[0]
@@ -468,7 +540,7 @@ class CommandQueue:
     async def execute(self, record):
         from omnicloud_cli import command_line as cli
 
-        state = self.queues[record.queue_name]
+        state = self.queues[(record.mode, record.queue_name)]
         authenticating = self.clients is None
         try:
             async with self._session_lock:
@@ -506,7 +578,9 @@ class CommandQueue:
             record.result = result
             record.state = "completed"
             if self.render is None:
-                self.output(f"#{record.id} completed:")
+                self.output(
+                    f"#{record.id} [{record.mode} {record.queue_name}] completed:"
+                )
             cli._remember_run_ids(
                 result, self.known_run_ids, tenant=self.options.tenant
             )
@@ -545,7 +619,9 @@ class CommandQueue:
             state.pause_reason = (
                 "DEV unavailable" if error.retry_safe else "unknown outcome"
             )
-            self.output(f"#{record.id} {record.state}: {record.error}")
+            self.output(
+                f"#{record.id} [{record.mode} {record.queue_name}] {record.state}: {record.error}"
+            )
         except (
             AuthenticationError,
             ValueError,
@@ -574,7 +650,7 @@ class CommandQueue:
                 record.error = "Authentication could not complete."
             elif auth_error:
                 record.error = (
-                    "Authentication failed. Use queue login to correct credentials."
+                    "Authentication failed. Use login to correct credentials."
                 )
             else:
                 record.error = cli._format_error(error)
@@ -586,14 +662,16 @@ class CommandQueue:
                 self.needs_credentials = True
                 self.password = None
                 self.authentication = "correction required"
-                state.pause_reason = "authentication"
                 self.clients = None
                 self.mode_clients.clear()
-                for target in self.queues.values():
-                    target.pause_reason = "authentication"
-            elif unknown or getattr(self.options, "error_policy", "continue") == "fail":
+            if unknown or (
+                not auth_error
+                and getattr(self.options, "error_policy", "continue") == "fail"
+            ):
                 state.pause_reason = "unknown outcome" if unknown else "command failed"
-            self.output(f"#{record.id} {record.state}: {record.error}")
+            self.output(
+                f"#{record.id} [{record.mode} {record.queue_name}] {record.state}: {record.error}"
+            )
         finally:
             record.transfer = None
             state.active = None
@@ -697,29 +775,19 @@ async def inline_queue_prompt(options, status, transport, session_options):
                         if words != ["layout", "right"]:
                             raise ValueError("Only layout right is supported.")
                         cli.console.print("This terminal supports inline output only.")
-                    elif words == ["queue", "login"]:
-                        if queue.active is not None:
-                            raise ValueError(
-                                "Wait for the active command before correcting credentials."
+                    elif words == ["login"]:
+                        queue.begin_login()
+                        try:
+                            password = await read_password(
+                                use_environment=False,
+                                input=session.input,
+                                output=session.output,
+                                bottom_toolbar=queue.formatted_label,
                             )
-                        queue.pause_reason = "credentials update"
-                        queue.notify()
-                        password = await read_password(
-                            use_environment=False,
-                            input=session.input,
-                            output=session.output,
-                            bottom_toolbar=queue.formatted_label,
-                        )
-                        await queue.sessions.aclose()
-                        queue.clients = None
-                        queue.mode_clients.clear()
-                        queue.password = password
-                        queue.needs_credentials = False
-                        queue.authentication = "not authenticated"
-                        queue.output(
-                            "Credentials updated. Use queue resume to dispatch."
-                        )
-                        queue.notify()
+                            await queue.update_credentials(password)
+                        finally:
+                            queue.login_pending = False
+                            queue.notify()
                     elif words[0] == "queue":
                         queue.control(words[1:])
                     elif words[0] in {"help", "h"}:

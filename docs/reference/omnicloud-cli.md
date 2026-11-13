@@ -251,8 +251,8 @@ override for these reads.
 
 ## Concurrent operation queues
 
-Commands, storage uplinks, and storage downlinks use three independent FIFO
-queues. Each queue runs one operation at a time. Mode is captured at submission;
+Commands, storage uplinks, and storage downlinks each have a DEV and a REAL
+FIFO queue: six independent queues, each running one operation at a time. Mode is captured at submission;
 changing mode affects subsequent submissions only.
 
 For independent work, submit these without waiting between lines:
@@ -268,7 +268,9 @@ submitting work that reads `input.csv`. Link availability still controls actual
 progress. Conflicting file paths are not detected automatically.
 
 Use `queue list|pause|resume|clear [commands|uplink|downlink]`; omitting the target
-selects all queues. Pause stops new dispatch, and clear removes pending work.
+selects all three queues in the selected mode. Add `--mode dev|real|all` to
+target a different mode (`realistic` is also accepted). List defaults to both
+modes. Pause stops new dispatch, and clear cancels pending work.
 `queue cancel ID` cancels pending or safely undispatched active work. An unknown
 outcome pauses its queue; inspect remote state before resuming. Resume does not
 replay the uncertain operation.
@@ -451,7 +453,9 @@ Ctrl-Space switches between REALISTIC and DEV, updating the prompt, borders,
 status and the mode for subsequent submissions. Typed input and pending operations
 are preserved. Each operation captures its mode at submission and retains it while
 pending, active, or awaiting a safe retry. The four-line footer shows the selected mode and SIM time on its first line,
-then the command, uplink and downlink queues in aligned columns. Captured
+then the selected mode’s command, uplink and downlink queues in aligned columns.
+The header counts active, pending, and paused queues/work in the other mode
+(compact `bg A/P/S` on narrower terminals). Captured
 operation modes remain available in `queue list`; switching modes adds no
 per-queue mode badges. Switching remains available during credential entry.
 DEV still requires operator permission. `layout right` retains the fixed split.
@@ -499,7 +503,7 @@ retains normal terminal clearing. `queue clear` still cancels pending work.
 Below 60 columns or 12 rows, the shell retains responses and shows input, status,
 and a resize notice.
 
-`queue login` uses a masked credential prompt excluded from transcripts and
+`login` uses a masked credential prompt excluded from transcripts and
 history. Ctrl-C clears command input while background work continues. Quit/EOF
 restores the terminal before any warning about interrupted remote work is printed.
 
@@ -516,12 +520,14 @@ skips that connectivity wait.
 
 Interactive gateway shells authenticate through Ground before opening the
 workspace, independently of onboard connectivity. Initial authentication does
-not require `queue login` or `queue resume`. Operations are validated and accepted
-into three session-local FIFO queues. Each receives a unique numeric ID and returns
-immediately to the prompt. One command, one uplink, and one downlink can execute
-concurrently. Waiting for connectivity or completion blocks only that queue.
+not require `login` or `queue resume`. Operations are validated and accepted
+into six session-local FIFO queues: commands, uplink, and downlink in each mode.
+Each operation receives a unique numeric ID and returns immediately to the prompt.
+One operation per queue can execute, up to six simultaneously. Waiting for
+connectivity or completion blocks only its mode queue. DEV operations can start
+even while REAL operations of the same type are active and waiting.
 Each operation uses its submission-time mode; DEV bypasses the connectivity wait.
-Three compact rows show active IDs, modes, progress or waits, pending counts, and
+Three compact rows show the selected mode’s active IDs, progress or waits, pending counts, and
 pause reasons. Commands appear on the IDRS row, uplinks on the SBand row, and
 downlinks on the XBand row alongside their predicted windows. Band indicators
 describe predicted visibility, not guaranteed radio capacity. The simulation clock
@@ -535,17 +541,34 @@ Use `queue cancel ID` for dispatch-safety checks and refusal explanations.
 | `queue resume [TARGET]` | Acknowledge pauses without replaying uncertain operations. |
 | `queue cancel ID` | Cancel pending work or active work before any service send begins. |
 | `queue clear [TARGET]` | Cancel pending operations; leave active operations alone. |
-| `queue login` | Enter a corrected password in a masked prompt, then use `queue resume`. |
+| `login` | Enter a corrected password in a masked prompt, then use `queue resume`. |
 | `help`, `clear`, `quit` | Remain available while disconnected or executing. |
 
-`TARGET` is `commands`, `uplink`, or `downlink`; omitting it selects all queues.
-`queue login` is global and requires all active operations to finish first.
+`TARGET` is `commands`, `uplink`, or `downlink`; omitting it selects all three
+queues in the selected mode for pause, resume, and clear. These commands and list
+accept `--mode dev|real|all` (`realistic` aliases `real`). List defaults to both
+modes, retains submission order, and includes captured mode and queue type.
+Cancel uses a session-wide operation ID regardless of the selected mode.
+
+For example, submit a REAL uplink and command, then press Ctrl-Space to select
+DEV and submit a command and downlink. The DEV work starts without waiting for
+the REAL work. `queue list` shows both; `queue pause uplink` pauses only DEV
+uplinks, and `queue resume commands --mode real` resumes REAL commands.
+
+DEV and REAL access the same tenant resources. Wait for an operation to finish
+before submitting dependent work, even across modes. No file-conflict detection
+or automatic cross-queue dependencies are provided.
+`login` is global and requires all active operations to finish or be safely
+canceled first. It preserves queued work and existing pause reasons. Corrected
+credentials do not resume dispatch; explicitly resume the desired mode, or use
+`queue resume --mode all`. The old `queue login` command is removed.
 
 Startup obtains credentials automatically from `KEYCLOAK_PASSWORD` or the masked
-password prompt, before communication polling starts. `queue login` is for
+password prompt, before communication polling starts. `login` is for
 explicit credential correction; it prompts even if an environment password is
 set and requires `queue resume` afterward. Credentials and tokens stay in memory
-and are excluded from queue listings. Authentication failures pause execution
+and are excluded from queue listings. Authentication failures block new dispatch globally across both modes, while active
+operations resolve normally. They do not overwrite unknown-outcome pauses
 and require explicit credential
 correction before resuming. A failed initial login leaves its service command
 pending because execution has not started. A refresh failure during an active

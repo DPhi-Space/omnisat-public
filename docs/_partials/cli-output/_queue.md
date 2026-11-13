@@ -4,9 +4,15 @@ Interactive messages or footer states shown as a sequence.
 
 ```text
 dphi> queue list
-#1 list queued
-#1 pending: list
-DEV · direct | IDRS ○ | ≡ 1 | ▶ —
-REALISTIC | IDRS ○ | ≡ 2 | ▶ #1 | authenticating
-REALISTIC · next | IDRS ● | ≡ 1 | ▶ #1 DEV
+#1 [dev commands] list queued
+#1 pending [commands dev]: list
+DEV                                                                                                                SIM —
+IDRS  ○ | ≡ 1 | ▶ — commands
+SBand ◌ | ≡ 0 | ▶ — uplink   | forecast unavailable
+XBand ◌ | ≡ 0 | ▶ — downlink | forecast unavailable
+REAL | DEV background: 1 active, 0 pending, 0 paused                                                               SIM —
+IDRS  ○ | ≡ 0 | ▶ — commands
+SBand ◌ | ≡ 0 | ▶ — uplink   | forecast unavailable
+XBand ◌ | ≡ 0 | ▶ — downlink | forecast unavailable
+DEV work continues while REAL is selected; new REAL work has its own FIFO.
 ```

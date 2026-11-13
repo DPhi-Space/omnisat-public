@@ -368,7 +368,7 @@ async def test_masked_correction_keeps_input_and_history_private(make_workspace)
             view.input.text = "s"
             view.input.buffer.start_completion()
             await eventually(lambda: view.input.buffer.complete_state is not None)
-            view.handle("queue login")
+            view.handle("login")
             await eventually(lambda: view.login_future is not None)
             pipe.send_text("corrected-secret")
             await eventually(lambda: view.password.text == "corrected-secret")
@@ -394,7 +394,7 @@ async def test_masked_correction_keeps_input_and_history_private(make_workspace)
             assert not list(view.password.buffer.history.get_strings())
             view.response_text()
             assert "corrected-secret" not in view.ansi + str(view.command_lines)
-            assert view.queue.pause_reason == "credentials update"
+            assert view.queue.pause_reason == "credentials updated"
             view.handle("quit")
             await task
         finally:
@@ -498,7 +498,7 @@ async def test_local_guidance_and_remote_failures_use_separate_panes(
                 "help",
                 "queue list",
                 "layout nowhere",
-                "queue login",
+                "login",
                 "run exec run-1 -- echo hello",
             ):
                 view.handle(command)
@@ -513,7 +513,7 @@ async def test_local_guidance_and_remote_failures_use_separate_panes(
             assert "Ctrl-Space" not in local
             assert "#1 active" in local
             assert "Only layout right" in local
-            assert "Wait for the active command" in local
+            assert "Wait for all active operations" in local
             view.response_text()
             assert not view.ansi
             release.set()
@@ -746,6 +746,10 @@ async def test_transfer_footer_survives_typing_resize_and_layout(
             assert view.status.mode == "realistic"
             assert view.queue.active.mode == "dev"
             await eventually(lambda: view.queue.active.transfer.transferred == 49)
+            assert "DEV bg 1/0/0" in screen_text(view)
+            assert "↓DL" not in screen_text(view)
+            pipe.send_bytes(b"\x00")
+            await eventually(lambda: view.status.mode == "dev")
             release.set()
             await eventually(lambda: "↑UL" in screen_text(view))
             await eventually(lambda: view.queue.records[0].state == "completed")

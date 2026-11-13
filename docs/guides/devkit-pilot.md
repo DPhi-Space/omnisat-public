@@ -55,7 +55,7 @@ TrollSat is configured S-band only in this simulation catalogue.
 
 Access tokens expire normally. The existing session refreshes them when needed;
 there is no automatic password login after refresh-token expiry. If credentials
-are required, inspect `queue list`, then use `queue login` and `queue resume`.
+are required, inspect `queue list`, then use `login` and `queue resume`.
 Login uses a fresh masked prompt. If active operations prevent login, cancel only
 operations the CLI identifies as safe to cancel and inspect the others first.
 
@@ -75,7 +75,8 @@ queue cancel OPERATION_ID
 ```
 
 Pause affects new dispatch, not an operation already active. Omit the queue target
-for all queues. Cancellation is local and constrained by dispatch safety; it does
+for all three queues in the selected mode. Use `--mode real|dev|all` for another
+mode; `queue list` shows both modes by default. Cancellation is local and constrained by dispatch safety; it does
 not undo remote work. After an explicit new submission, verify file checksums and
 workload status rather than inferring success from a progress bar.
 

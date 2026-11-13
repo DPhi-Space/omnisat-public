@@ -41,3 +41,14 @@ def test_subcommand_grouping_and_noncommand_completion():
     assert [item.text for item in suggestions("queue res")] == ["resume"]
     assert "queue" not in [item.text for item in suggestions("", queue_controls=False)]
     assert "s" in cli._completion_candidates("s", "s", set())
+
+
+def test_login_and_mode_queue_control_completions():
+    assert "login" in [item.text for item in suggestions("log")]
+    assert "login" not in [item.text for item in suggestions("queue ")]
+    assert "--mode" in [item.text for item in suggestions("queue pause uplink ")]
+    assert [item.text for item in suggestions("queue list --mode ")] == [
+        "dev",
+        "real",
+        "all",
+    ]

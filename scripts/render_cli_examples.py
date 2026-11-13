@@ -27,7 +27,7 @@ from omnicloud_cli.gsm_connection import DevModeForbiddenError
 from omnicloud_cli.help_display import help_document
 from omnicloud_cli.keycloak_auth import AuthenticationError
 from omnicloud_cli.presentation import output_console
-from omnicloud_cli.status_display import queue_fragments, transfer_fragments
+from omnicloud_cli.status_display import transfer_fragments
 from omnicloud_cli.transfer_progress import TransferProgress
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,30 +52,21 @@ async def queue_example(kind):
     queue = CommandQueue(
         options, status, None, {}, lines.append, password="fictional-credential"
     )
+    queue.footer_width = lambda: 120
     args = cli._command_parser().parse_args(cli._canonical_words(["workload", "list"]))
     record = queue.submit(args)
     if kind == "queue":
         queue.control(["list"])
         lines.append(queue.label())
+        state = queue.queues["dev", "commands"]
+        record.state = "active"
+        state.active = record
+        queue.toggle_mode()
+        lines.append(queue.label())
         lines.append(
-            fragment_list_to_text(
-                queue_fragments(
-                    "realistic",
-                    "disconnected",
-                    2,
-                    active=1,
-                    active_mode="realistic",
-                    authentication="authenticating",
-                )
-            )
+            "DEV work continues while REAL is selected; new REAL work has its own FIFO."
         )
-        lines.append(
-            fragment_list_to_text(
-                queue_fragments(
-                    "realistic", "connected", 1, active=1, active_mode="dev"
-                )
-            )
-        )
+        state.active = None
     else:
 
         @asynccontextmanager

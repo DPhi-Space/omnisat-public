@@ -208,7 +208,7 @@ async def test_queue_retains_latest_without_transcript_updates():
     output = Mock()
     status = SimpleNamespace(mode="dev", connection="connected")
     queue = CommandQueue(SimpleNamespace(), status, None, {}, output, password="test")
-    queue.queues["uplink"].active = QueuedCommand(1, SimpleNamespace(), state="active", queue_name="uplink")
+    queue.queues[(queue.status.mode, "uplink")].active = QueuedCommand(1, SimpleNamespace(), state="active", queue_name="uplink")
     queue.invalidate = Mock()
     for count in range(100):
         queue.transfer_update(TransferProgress("uplink", count, 100, "sending"))

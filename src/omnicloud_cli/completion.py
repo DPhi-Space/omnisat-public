@@ -16,17 +16,31 @@ class CustomerCompleter(Completer):
         word = document.get_word_before_cursor(WORD=True)
         words = text.split()
         completed = words if text.endswith(" ") else words[:-1]
-        if self.queue_controls and completed == ["layout"]:
+        if (
+            self.queue_controls
+            and completed
+            and completed[0] == "queue"
+            and completed[-1] == "--mode"
+        ):
+            candidates = ("dev", "real", "all")
+        elif (
+            self.queue_controls
+            and len(completed) == 3
+            and completed[0] == "queue"
+            and completed[1] in {"list", "pause", "resume", "clear"}
+        ):
+            candidates = ("--mode",)
+        elif self.queue_controls and completed == ["layout"]:
             candidates = ("right",)
         elif self.queue_controls and completed == ["queue"]:
-            candidates = ("list", "pause", "resume", "cancel", "clear", "login")
+            candidates = ("list", "pause", "resume", "cancel", "clear")
         elif (
             self.queue_controls
             and len(completed) == 2
             and completed[0] == "queue"
             and completed[1] in {"list", "pause", "resume", "clear"}
         ):
-            candidates = ("commands", "uplink", "downlink")
+            candidates = ("commands", "uplink", "downlink", "--mode")
         else:
             parser = cli._command_parser()
             for token in completed:
@@ -52,7 +66,7 @@ class CustomerCompleter(Completer):
                                 names[0], start_position=-len(word), display=display
                             )
                     if not completed and self.queue_controls:
-                        for name in ("queue", "layout"):
+                        for name in ("queue", "layout", "login"):
                             if name.startswith(word):
                                 yield Completion(name, start_position=-len(word))
                     return

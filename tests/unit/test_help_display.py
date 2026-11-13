@@ -15,7 +15,7 @@ def test_overview_groups_and_aliases_follow_parser():
     assert headings[:4] == ["Commands", "Queue", "Layout and shortcuts", "Status"]
     for name in ("storage (s)", "workload (wl, w)", "billing (bl)"):
         assert help.text.count(name) == 1
-    for text in ("queue cancel ID", "queue login", "Ctrl-L", "j/k", "↑UL / ↓DL"):
+    for text in ("queue cancel ID", "login", "Ctrl-L", "j/k", "↑UL / ↓DL"):
         assert text in help.text
     assert "\x1b" not in help.text
 
