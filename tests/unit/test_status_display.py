@@ -56,24 +56,21 @@ def test_queue_idle_active_and_pause_display():
         lambda message: None,
     )
     queue.authentication = "authenticated"
-    assert (
-        queue.label().splitlines()[0].split("SIM")[0].rstrip()
-        == "DEV  | IDRS  ○ | ≡ 0 | ▶ — commands"
-    )
+    assert queue.label().splitlines()[1].rstrip() == "IDRS  ○ | ≡ 0 | ▶ — commands"
     pending = QueuedCommand(7, SimpleNamespace(command="storage"))
     active = QueuedCommand(6, SimpleNamespace(command="storage"), state="active")
     queue.records.extend([active, pending])
     queue.queues["commands"].active = active
     queue.pause_reason = "unknown outcome"
     assert (
-        queue.label().splitlines()[0].split("SIM")[0].rstrip()
-        == "DEV  | IDRS  ○ | ≡ 1 | ▶ #6 commands | ⏸ unknown outcome"
+        queue.label().splitlines()[1].rstrip()
+        == "IDRS  ○ | ≡ 1 | ▶ #6 commands | ⏸ unknown outcome"
     )
-    assert "auth" not in queue.label().splitlines()[0].split("SIM")[0].rstrip()
-    assert "pending:" not in queue.label().splitlines()[0].split("SIM")[0].rstrip()
-    assert "GSM" not in queue.label().splitlines()[0].split("SIM")[0].rstrip()
+    assert "auth" not in queue.label().splitlines()[1].rstrip()
+    assert "pending:" not in queue.label().splitlines()[1].rstrip()
+    assert "GSM" not in queue.label().splitlines()[1].rstrip()
     queue.pause_reason = None
-    assert "⏸" not in queue.label().splitlines()[0].split("SIM")[0].rstrip()
+    assert "⏸" not in queue.label().splitlines()[1].rstrip()
 
 
 def test_waiting_uses_the_same_compact_footer_as_execution():

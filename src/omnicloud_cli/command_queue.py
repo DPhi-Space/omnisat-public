@@ -26,7 +26,7 @@ from omnicloud_cli.status_display import (
     TERMINAL_STYLE,
     mode_fragments,
     prompt_fragments,
-    queue_fragments,
+    status_fragments,
     transfer_fragments,
 )
 from omnicloud_cli.transfer_progress import TransferProgress
@@ -184,55 +184,95 @@ class CommandQueue:
         )
 
     def formatted_label(self):
-        fragments = []
+        from prompt_toolkit.utils import get_cwidth
+
+        def cell_width(cell):
+            return get_cwidth(fragment_list_to_text(cell))
+
         width = self.footer_width()
+        fragments = list(mode_fragments(self.status.mode))
+        clock = self.clock.label()
+        fragments.append(
+            (
+                "",
+                " " * max(1, width - cell_width(fragments) - get_cwidth(clock)) + clock,
+            )
+        )
+        rows = []
         for name, state in self.queues.items():
-            if fragments:
-                fragments.append(("", "\n"))
             active = state.active
             band = {"uplink": "sband", "downlink": "xband"}.get(name)
-            link = None
-            if band:
-                link = [*mode_fragments(self.status.mode), ("", " | ")]
-                link.extend(self.predictions.band_fragments(band, width)[:2])
-            row_start = len(fragments)
-            fragments.extend(
-                queue_fragments(
-                    self.status.mode,
-                    self.status.connection,
-                    sum(
-                        r.state == "pending" and r.queue_name == name
-                        for r in self.records
-                    ),
-                    active.id if active else None,
-                    state.pause_reason,
-                    active_mode=active.mode if active else None,
-                    link_fragments=link,
-                    queue_name=name,
-                )
-            )
-            if active and active.context and active.context.waiting:
-                fragments.append(("", " waiting connectivity"))
-            if active and active.transfer:
-                fragments.append(("", " "))
-                fragments.extend(
-                    transfer_fragments(
-                        active.transfer,
-                        max(15, self.footer_width() // 3),
-                        tick=int(time.monotonic() * 4),
+            link = (
+                list(self.predictions.band_fragments(band, width)[:2])
+                if band
+                else list(
+                    status_fragments(
+                        self.status.mode, self.status.connection, include_mode=False
                     )
                 )
-            if band:
-                used = len(fragment_list_to_text(fragments[row_start:]))
-                # Queue state and progress take priority over forecast detail.
-                detail_width = max(0, width - used - 3)
-                if detail_width >= 16:
-                    forecast = self.predictions.band_fragments(band, detail_width + 7)[
-                        2:
-                    ]
-                    if fragment_list_to_text(forecast).strip():
-                        fragments.extend([("", " |"), *forecast])
-        fragments.append(("", "\n" + self.clock.label().rjust(width)))
+            )
+            pending = sum(
+                r.state == "pending" and r.queue_name == name for r in self.records
+            )
+            operation = f"#{active.id}" if active else "—"
+            rows.append(
+                (
+                    [link, [("", f"≡ {pending}")], [("", f"▶ {operation} {name}")], []],
+                    band,
+                    state,
+                )
+            )
+        widths = [
+            max(cell_width(cells[column]) for cells, _, _ in rows)
+            for column in range(3)
+        ]
+        detail_width = max(0, min(max(15, width // 3), width - sum(widths) - 9))
+        for cells, _, state in rows:
+            active = state.active
+            if active and active.transfer:
+                cells[3].extend(
+                    transfer_fragments(
+                        active.transfer, detail_width, tick=int(time.monotonic() * 4)
+                    )
+                )
+            elif active and active.context and active.context.waiting:
+                cells[3].append(("", "waiting connectivity"))
+            if state.pause_reason:
+                cells[3].append(
+                    (
+                        "ansiyellow",
+                        (" " if cells[3] else "") + f"⏸ {state.pause_reason}",
+                    )
+                )
+        widths.append(max(cell_width(cells[3]) for cells, _, _ in rows))
+        if not widths[3]:
+            widths.pop()
+        prefix_width = sum(widths) + 3 * len(widths)
+        for cells, band, _ in rows:
+            forecast = []
+            available = max(0, width - prefix_width)
+            if band and available >= 16:
+                forecast = list(
+                    self.predictions.band_fragments(band, available + 7)[2:]
+                )
+                if not fragment_list_to_text(forecast).strip():
+                    forecast = []
+                elif forecast:
+                    style, text = forecast[0]
+                    forecast[0] = (style, text.lstrip())
+            last = 3 if widths and len(widths) == 4 and cells[3] else 2
+            if forecast:
+                last = len(widths)
+                cells = cells[: len(widths)] + [forecast]
+            fragments.append(("", "\n"))
+            for column in range(last + 1):
+                if column:
+                    fragments.append(("", " | "))
+                fragments.extend(cells[column])
+                if column < last:
+                    fragments.append(
+                        ("", " " * (widths[column] - cell_width(cells[column])))
+                    )
         return fragments
 
     def transfer_update(self, snapshot: TransferProgress, record=None) -> None:

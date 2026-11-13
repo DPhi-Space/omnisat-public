@@ -183,7 +183,7 @@ async def test_heartbeat_continues_during_fetch_authentication_and_delivery(
 @pytest.mark.parametrize(
     "phase", ["fetch_queued", "fetching", "queued", "waiting_channel", "simulating"]
 )
-def test_downlink_progress_fits_narrow_terminals_and_labels_xband(phase):
+def test_downlink_progress_fits_narrow_terminals_without_repeating_band(phase):
     for width in (1, 8, 20, 80):
         text = fragment_list_to_text(
             transfer_fragments(TransferProgress("downlink", 1, 3, phase, 2), width)
@@ -192,4 +192,4 @@ def test_downlink_progress_fits_narrow_terminals_and_labels_xband(phase):
     text = fragment_list_to_text(
         transfer_fragments(TransferProgress("downlink", 0, 3, "waiting_channel"), 80)
     )
-    assert "X-band" in text
+    assert "waiting" in text and "X-band" not in text

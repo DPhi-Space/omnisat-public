@@ -460,7 +460,9 @@ async def test_waiting_command_keeps_mode_until_connectivity_returns(
     first, second = submit(queue), submit(queue)
     await eventually(lambda: first.context is not None and first.context.waiting)
     queue.toggle_mode()
-    assert "#1 REAL" in queue.label()
+    assert queue.label().splitlines()[0].startswith("DEV")
+    assert "#1 commands" in queue.label()
+    assert first.mode == "realistic"
     peer.connection = "connected"
     await eventually(lambda: second.state == "completed")
     assert first.mode == second.mode == "realistic"

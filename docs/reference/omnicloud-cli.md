@@ -412,14 +412,15 @@ See the [rendered queue/footer](cli-output.md#queue-and-footer) and
 [transfer-progress snapshots](cli-output.md#transfer-progress) for actual text
 with colors removed.
 
-DEV · direct is bright cyan and REALISTIC is bright magenta. The `dphi>` prompt uses the same
+DEV is bright cyan and REAL is bright magenta. The `dphi>` prompt uses the same
 mode color. Connection colors are independent of mode: dev access can execute
 while IDRS is disconnected, unknown, or unavailable.
 
 ```text
-DEV · direct | IDRS ○ | ≡ 2 | ▶ #4
-REALISTIC | IDRS ● | ≡ 0 | ▶ — | ⏸ user
-DEV · direct · next | IDRS ○ | ≡ 0 | ▶ #2 REALISTIC
+REAL                                         SIM 05-27 12:12 UTC
+IDRS  ● | ≡ 2 | ▶ #4 commands
+SBand ○ | ≡ 0 | ▶ — uplink
+XBand ○ | ≡ 0 | ▶ — downlink
 ```
 
 | Indicator | Meaning |
@@ -430,7 +431,7 @@ DEV · direct · next | IDRS ○ | ≡ 0 | ▶ #2 REALISTIC
 | Amber `◌` | The status endpoint is unreachable or returned invalid data. |
 | `≡ N` | Pending command count, including zero. |
 | `▶ #ID` / `▶ —` | Active command ID / idle. |
-| `· next` / `MODE` | Selected mode changed / active command's captured mode. |
+| Header `REAL` / `DEV` | Selected mode for subsequent submissions. |
 | `⏸ REASON` | Queue pause reason; omitted while the queue is not paused. |
 
 The interactive `help` command includes this legend. Text and symbols remain
@@ -449,9 +450,10 @@ fallback; direct sessions and one-shot/JSON commands keep their existing present
 Ctrl-Space switches between REALISTIC and DEV, updating the prompt, borders,
 status and the mode for subsequent submissions. Typed input and pending operations
 are preserved. Each operation captures its mode at submission and retains it while
-pending, active, or awaiting a safe retry. The footer shows each queue's active
-operation and captured mode, and labels the selected mode as `next` while they
-differ. Switching remains available during credential entry.
+pending, active, or awaiting a safe retry. The four-line footer shows the selected mode and SIM time on its first line,
+then the command, uplink and downlink queues in aligned columns. Captured
+operation modes remain available in `queue list`; switching modes adds no
+per-queue mode badges. Switching remains available during credential entry.
 DEV still requires operator permission. `layout right` retains the fixed split.
 F6 switches between input and responses; Escape returns to input. Page Up/Down,
 Ctrl-Home/End, and the mouse wheel navigate responses. Panes and Help use thin,

@@ -810,14 +810,34 @@ def test_queue_status_shares_its_corresponding_link_row(setup_queue):
     queue.queues["downlink"].pause_reason = "outcome unknown"
     rows = queue.label().splitlines()
     assert len(rows) == 4
-    assert "IDRS" in rows[0] and "#1 commands" in rows[0]
-    assert "SBand ●" in rows[1] and "#2 DEV uplink" in rows[1]
-    assert "XBand ●" in rows[2] and "#3 downlink" in rows[2]
-    assert "outcome unknown" in rows[2] and "outcome unknown" not in rows[1]
-    for row in rows[1:3]:
+    assert rows[0].startswith("REAL") and "SIM" in rows[0]
+    assert "IDRS" in rows[1] and "#1 commands" in rows[1]
+    assert "SBand ●" in rows[2] and "#2 uplink" in rows[2]
+    assert "XBand ●" in rows[3] and "#3 downlink" in rows[3]
+    assert "outcome unknown" in rows[3] and "outcome unknown" not in rows[2]
+    for row in rows[2:4]:
         assert "IDRS" not in row
         assert "16:09 -> 16:12 UTC" in row and "Punta Arenas" in row
-    assert "SIM" in rows[3]
+    assert all("REAL" not in row and "DEV" not in row for row in rows[1:])
+    from omnicloud_cli.transfer_progress import TransferProgress
+
+    for name in ("uplink", "downlink"):
+        queue.queues[name].active.transfer = TransferProgress(
+            name, 0, 65536, "waiting_channel"
+        )
+    rows = queue.label().splitlines()
+    assert rows[2].index("[") == rows[3].index("[")
+
+    def separators(row):
+        return [i for i, char in enumerate(row) if char == "|"]
+
+    assert separators(rows[2]) == separators(rows[3])
+    assert separators(rows[1]) == separators(rows[2])[: len(separators(rows[1]))]
+    assert rows[2].index("]") == rows[3].index("]")
+    assert all(
+        "waiting" in row and "waiting S-band" not in row and "waiting X-band" not in row
+        for row in rows[2:]
+    )
 
 
 def test_band_queue_state_remains_visible_when_forecasts_are_unavailable(setup_queue):
@@ -825,6 +845,6 @@ def test_band_queue_state_remains_visible_when_forecasts_are_unavailable(setup_q
     queue.footer_width = lambda: 80
     rows = queue.label().splitlines()
     assert len(rows) == 4
-    assert "SBand ◌" in rows[1] and "uplink" in rows[1]
-    assert "XBand ◌" in rows[2] and "downlink" in rows[2]
+    assert "SBand ◌" in rows[2] and "uplink" in rows[2]
+    assert "XBand ◌" in rows[3] and "downlink" in rows[3]
     assert all(len(row) <= 80 for row in rows)

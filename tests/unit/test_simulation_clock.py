@@ -110,13 +110,16 @@ def test_clock_right_alignment_transfer_and_narrow_width():
     )
     q.footer_width = lambda: 120
     q.queues["uplink"].active = SimpleNamespace(
-        id=1, mode="dev", context=None, transfer=TransferProgress("uplink", 50, 100, "sending")
+        id=1,
+        mode="dev",
+        context=None,
+        transfer=TransferProgress("uplink", 50, 100, "sending"),
     )
     lines = fragment_list_to_text(q.formatted_label()).splitlines()
-    assert len(lines[3]) == 120 and lines[3].endswith("SIM —") and "↑UL" in lines[1]
+    assert len(lines[0]) == 120 and lines[0].endswith("SIM —") and "↑UL" in lines[2]
     q.footer_width = lambda: 42
     lines = fragment_list_to_text(q.formatted_label()).splitlines()
-    assert "↑UL" in lines[1] and lines[3].endswith("SIM —")
+    assert "↑UL" in lines[2] and lines[0].endswith("SIM —")
 
 
 async def test_expired_token_uses_existing_refresh_callback():

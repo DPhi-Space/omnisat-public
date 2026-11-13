@@ -31,6 +31,7 @@ TERMINAL_STYLE = Style.from_dict(
 )
 STATUS_LEGEND = (
     "Status: bright cyan DEV; bright magenta REAL; "
+    "The first row shows the selected mode and SIM time; captured operation modes remain in queue list. "
     "green ● connected; red ○ disconnected; amber ◌ unknown/status unavailable; "
     "≡ pending count; ▶ active operation (— idle); ⏸ pause reason. "
     "DEV uses direct access independently of the observed IDRS state. "
@@ -53,7 +54,7 @@ def prompt_fragments(mode=None):
     return FormattedText([(style, "dphi> ")])
 
 
-def status_fragments(mode, connection):
+def status_fragments(mode, connection, *, include_mode=True):
     indicator, color = {
         "connected": ("●", "ansigreen"),
         "disconnected": ("○", "ansired"),
@@ -61,8 +62,8 @@ def status_fragments(mode, connection):
     }.get(connection, ("◌", "ansiyellow"))
     return FormattedText(
         [
-            *mode_fragments(mode),
-            ("", " | IDRS  "),
+            *(mode_fragments(mode) if include_mode else []),
+            ("", " | IDRS  " if include_mode else "IDRS  "),
             (color, indicator),
         ]
     )
@@ -148,9 +149,7 @@ def transfer_fragments(progress, width, *, tick=0):
     elif progress.phase == "fetch_queued":
         detail = f"fetch queue #{progress.queue_position}"
     elif progress.phase == "waiting_channel":
-        detail = (
-            "waiting S-band" if progress.direction == "uplink" else "waiting X-band"
-        )
+        detail = "waiting"
     base = f"{label} {detail}"
 
     def size(value):
