@@ -17,6 +17,13 @@ SPEC = importlib.util.spec_from_file_location(
 S = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(S)
 
+
+@pytest.fixture(autouse=True)
+def no_machine_hostname_changes(monkeypatch):
+    monkeypatch.setattr(S, "configure_hostname", Mock())
+    monkeypatch.setattr(S, "remove_hostname", Mock())
+
+
 ARCH_RELEASES = [
     ({"ID": "arch"}, True),
     ({"ID": "omarchy", "ID_LIKE": "arch"}, True),
@@ -371,6 +378,7 @@ def test_repeat_login_quotes_inputs_and_does_not_store_password(capsys):
         patch.object(S, "install_ca"),
         patch.object(S, "install_cli", return_value=Path("/tmp/a space/omnicloud-cli")),
         patch.object(S, "check_ground"),
+        patch.object(S, "run"),
         patch.object(
             S, "identity", side_effect=["user $(touch nope)", "tenant with space"]
         ),
@@ -380,7 +388,7 @@ def test_repeat_login_quotes_inputs_and_does_not_store_password(capsys):
     argv = launch.call_args.args[1]
     assert argv[1:3] == ["user $(touch nope)", "tenant with space"]
     assert argv[-1] == "--dev"
-    assert launch.call_args.args[2]["SSL_CERT_FILE"].endswith(".crt")
+    assert launch.call_args.args[2] == dict(os.environ)
     output = capsys.readouterr().out
     assert "'user $(touch nope)'" in output
     assert [
@@ -761,6 +769,9 @@ def test_system_ca_existing_and_failures(tmp_path, existing):
             S.install_ca(ca, "Linux", {"ID": "ubuntu"})
             ask.assert_not_called()
             run.assert_called_once_with(["sudo", "update-ca-certificates"])
+        elif existing == "decline":
+            S.install_ca(ca, "Linux", {"ID": "ubuntu"})
+            run.assert_not_called()
         else:
             with pytest.raises(S.SetupError):
                 S.install_ca(ca, "Linux", {"ID": "ubuntu"})

@@ -89,12 +89,19 @@ waits. The manual setup below and `config/stable.json` retain REALISTIC mode.
 Use the mode specified for your pilot; the CLI supports `--mode realistic` when
 communication-window simulation is required.
 
-Setup prints a repeat-login command containing your username and tenant, with the
-correct endpoint, DEV mode and certificate path. It does not save your password
-or enrollment tokens. Certificate trust is scoped to the launched CLI through
-`SSL_CERT_FILE`. On Linux, setup also offers to install the verified CA into the
-system trust store using sudo. In WSL this updates Ubuntu trust, not Windows.
-macOS retains CLI-scoped trust unless you install the CA manually.
+Setup prints a repeat-login command containing your username and tenant, the
+endpoint and DEV mode. It does not save your password or enrollment tokens.
+The installed CLI adds its approved bundled certificate to normal public trust
+on macOS and Linux. Direct launches work without a wrapper, Keychain changes,
+or certificate environment variables. Linux system-wide CA installation is
+optional, for other tools such as curl.
+
+After enrollment, setup checks `ground-stable.dphi.space`. If it does not resolve,
+it offers to add `192.168.50.250 ground-stable.dphi.space` to `/etc/hosts` with
+administrator approval. Existing correct mappings are reused; conflicting entries
+require manual review. This supplies name resolution only: WARP still provides
+the private network route. Uninstall offers to remove only the exact unchanged
+installer-owned entry; administrator entries are kept.
 
 On Ubuntu/Debian, setup offers apt installation of missing Python and venv support
 and uses [Cloudflare's signed package repository](https://pkg.cloudflareclient.com/).
@@ -204,20 +211,28 @@ Confirm this fingerprint through the onboarding channel, then verify the file:
 openssl x509 -in certs/omnicloud-platform-root-ca.crt -noout -fingerprint -sha256
 ```
 
-For a local CLI session, you can select the verified CA without changing system
-trust. Run from this repository root after installing the client:
+The CLI includes this approved CA and adds it to Python's normal public trust
+store on every supported OS. After installation, launch directly:
 
 ```bash
-SSL_CERT_FILE="$PWD/certs/omnicloud-platform-root-ca.crt" \
-  omnicloud-cli YOUR_USERNAME YOUR_TENANT_ID \
-  --endpoint https://ground-stable.dphi.space --dev
+.venv/bin/omnicloud-cli YOUR_USERNAME YOUR_TENANT_ID --dev
 ```
 
-This keeps certificate and hostname verification enabled. It is also useful when
-Conda or a virtual environment uses a different trust store from your system.
-For repeated use, export `SSL_CERT_FILE` in that terminal before starting the CLI.
-The bundled certificate must match the target cluster's current CA; an old root
-cannot verify certificates issued after a cluster CA replacement.
+No wrapper or `SSL_CERT_FILE` setting is required. To put the installed command
+on PATH for a terminal session, run `source .venv/bin/activate` first. Setup also
+prints an absolute invocation that works from other directories.
+
+For another environment with a different approved CA, `OMNICLOUD_CA_FILE` adds
+that certificate to the normal trust store for the CLI:
+
+```bash
+OMNICLOUD_CA_FILE=/absolute/path/to/approved-ca.crt \
+  omnicloud-cli YOUR_USERNAME YOUR_TENANT_ID --endpoint https://YOUR_ENDPOINT
+```
+
+The CLI continues to honor an existing `SSL_CERT_FILE`, but Python treats it as
+a replacement default bundle. Prefer `OMNICLOUD_CA_FILE` when adding trust.
+The following system-wide installation steps are optional for other tools.
 
 On **Arch Linux**, install it into the system trust store:
 
@@ -235,9 +250,8 @@ sudo install -Dm0644 certs/omnicloud-platform-root-ca.crt \
 sudo update-ca-certificates
 ```
 
-On **macOS**, open **Keychain Access**, import
-`certs/omnicloud-platform-root-ca.crt` into the System keychain, and set the
-certificate to **Always Trust** only after verifying the fingerprint.
+On **macOS**, no Keychain import is required for the CLI. Other applications may
+use their own trust stores; follow their guidance if they also need this CA.
 
 Other Linux distributions use different trust-store tools. Follow the
 distribution's instructions for adding a local root CA. Do not use

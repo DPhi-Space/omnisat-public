@@ -7,6 +7,7 @@ from datetime import datetime
 import httpx
 
 from omnicloud_cli.keycloak_auth import AuthenticationError, refresh_after_response
+from omnicloud_cli.tls import tls_context
 
 
 class PassPredictions:
@@ -34,7 +35,7 @@ class PassPredictions:
     async def run(self):
         q = self.queue
         async with httpx.AsyncClient(
-            verify=getattr(q.status, "verify", True),
+            verify=q.status.verify if hasattr(q.status, "verify") else tls_context(),
             timeout=20,
             trust_env=False,
             follow_redirects=False,

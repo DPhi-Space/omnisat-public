@@ -1,5 +1,6 @@
 """Interactive client onboarding. Imported by fixture tests without side effects."""
 
+import fcntl
 import getpass
 import hashlib
 import json
@@ -8,6 +9,7 @@ import platform
 import re
 import shlex
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -453,7 +455,8 @@ def install_ca(ca, name, release):
             f"Trust the verified OmniCloud CA system-wide by installing {target} using sudo? "
             "In WSL this changes Ubuntu trust only, not Windows"
         ):
-            raise SetupError("Certificate installation declined.")
+            show("OK", "System CA installation skipped; CLI uses its bundled CA.")
+            return
         run(["sudo", "install", "-Dm0644", str(ca), str(target)])
     # Refresh even on reruns, including recovery from an interrupted refresh.
     run(["sudo", refresh])
@@ -488,7 +491,8 @@ def install_cli(root):
 
 
 def check_ground(ca):
-    context = ssl.create_default_context(cafile=str(ca))
+    context = ssl.create_default_context()
+    context.load_verify_locations(cafile=str(ca))
     # Ignore proxy environment settings, as the CLI does; verify the included pilot endpoint.
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
@@ -503,9 +507,111 @@ def check_ground(ca):
                     "Ground is not ready. Retry later or contact software@dphispace.com."
                 )
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
+        reason = getattr(error, "reason", error)
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            raise SetupError(
+                "Endpoint TLS certificate verification failed. Check the approved platform CA and hostname; do not use --insecure."
+            ) from error
         raise SetupError(
-            "Cannot verify ground HTTPS readiness. Check WARP, pilot access and the platform certificate; do not use --insecure."
+            "Cannot verify ground HTTPS readiness. The hostname resolves; Check WARP routing and pilot access. Do not use --insecure."
         ) from error
+
+
+HOSTS = Path("/etc/hosts")
+ENDPOINT_HOST = "ground-stable.dphi.space"
+ENDPOINT_IP = "192.168.50.250"
+HOSTS_MARKER = "# omnicloud-cli managed"
+HOSTS_ENTRY = f"{ENDPOINT_IP} {ENDPOINT_HOST} {HOSTS_MARKER}"
+
+
+def hosts_contents(text, action):
+    """Only add/remove our exact line. Preserve all administrator-owned text."""
+    lines = text.splitlines(keepends=True)
+    if action == "remove":
+        return "".join(line for line in lines if line.rstrip("\r\n") != HOSTS_ENTRY)
+    if action != "add":
+        raise SetupError("Invalid hosts action")
+    found = False
+    for line in lines:
+        fields = line.split("#", 1)[0].split()
+        if ENDPOINT_HOST in fields[1:]:
+            if fields[0] != ENDPOINT_IP:
+                raise SetupError(
+                    f"Conflicting hosts entry for {ENDPOINT_HOST}; review /etc/hosts manually."
+                )
+            found = True
+        if HOSTS_MARKER in line and line.rstrip("\r\n") != HOSTS_ENTRY:
+            raise SetupError(
+                "The managed hosts entry was edited; review /etc/hosts manually."
+            )
+    if found:
+        return text
+    return (
+        text + ("\n" if text and not text.endswith("\n") else "") + HOSTS_ENTRY + "\n"
+    )
+
+
+def edit_hosts(action, path=HOSTS):
+    # Keep the file inode, ownership and permissions (also works with mounted hosts).
+    with path.open("r+", encoding="utf-8", newline="") as target:
+        fcntl.flock(target, fcntl.LOCK_EX)
+        original = target.read()
+        updated = hosts_contents(original, action)
+        if updated != original:
+            target.seek(0)
+            target.write(updated)
+            target.truncate()
+            target.flush()
+            os.fsync(target.fileno())
+
+
+def configure_hostname():
+    original = HOSTS.read_text()
+    hosts_contents(original, "add")  # Refuse conflicting entries even if DNS works.
+    try:
+        socket.getaddrinfo(ENDPOINT_HOST, 443, type=socket.SOCK_STREAM)
+        show("OK", f"Endpoint hostname resolves: {ENDPOINT_HOST}")
+        return
+    except socket.gaierror:
+        pass
+    if not ask(
+        f"Hostname does not resolve. Add {ENDPOINT_IP} {ENDPOINT_HOST} to /etc/hosts using sudo?"
+    ):
+        raise SetupError(
+            "Hostname setup declined; configure endpoint DNS or /etc/hosts and rerun setup."
+        )
+    run(
+        [
+            "sudo",
+            sys.executable,
+            str(ROOT / "scripts/setup_client.py"),
+            "--manage-hosts",
+            "add",
+        ]
+    )
+    try:
+        socket.getaddrinfo(ENDPOINT_HOST, 443, type=socket.SOCK_STREAM)
+    except socket.gaierror as error:
+        raise SetupError(
+            "Hosts entry installed but resolution still fails. Check resolver caching and rerun setup."
+        ) from error
+    show("OK", "Managed endpoint hosts entry installed")
+
+
+def remove_hostname():
+    original = HOSTS.read_text()
+    if hosts_contents(original, "remove") == original:
+        return
+    if ask("Remove the unchanged OmniCloud-managed /etc/hosts entry using sudo?"):
+        run(
+            [
+                "sudo",
+                sys.executable,
+                str(ROOT / "scripts/setup_client.py"),
+                "--manage-hosts",
+                "remove",
+            ]
+        )
 
 
 def identity(prompt):
@@ -677,6 +783,7 @@ def uninstall(root, name, release=None):
         raise SetupError(
             "Cannot locate Cloudflare's macOS uninstaller. Use the official removal guide; .venv was preserved."
         )
+    remove_hostname()
     if target.exists():
         shutil.rmtree(target)
     print(
@@ -729,25 +836,25 @@ def main(argv=None):
         enroll()
     step(6, "Install OmniCloud CLI")
     cli = install_cli(ROOT)
-    if name == "Linux":
-        # Verify the same Python/TLS path used by a fresh CLI invocation, without
-        # the scoped SSL_CERT_FILE that previously masked missing runtime trust.
-        run(
-            [
-                str(cli.parent / "python"),
-                "-c",
-                "import os, ssl; os.environ.pop('SSL_CERT_FILE', None); "
-                "from omnicloud_cli.command_line import _tls_context; "
-                "context = _tls_context(False); "
-                "certificate = ssl.PEM_cert_to_DER_cert(open(__import__('sys').argv[1]).read()); "
-                "assert certificate in context.get_ca_certs(binary_form=True), "
-                "'CLI runtime does not trust the installed platform certificate'",
-                str(ca),
-            ],
-            capture=True,
-        )
+    # Verify the same Python/TLS path used by a fresh CLI invocation, without
+    # the scoped SSL_CERT_FILE that previously masked missing runtime trust.
+    run(
+        [
+            str(cli.parent / "python"),
+            "-c",
+            "import os, ssl; os.environ.pop('SSL_CERT_FILE', None); "
+            "from omnicloud_cli.command_line import _tls_context; "
+            "context = _tls_context(False); "
+            "certificate = ssl.PEM_cert_to_DER_cert(open(__import__('sys').argv[1]).read()); "
+            "assert certificate in context.get_ca_certs(binary_form=True), "
+            "'CLI runtime does not trust the installed platform certificate'",
+            str(ca),
+        ],
+        capture=True,
+    )
     show("OK", "OmniCloud CLI installed")
     step(7, "Verify ground HTTPS readiness")
+    configure_hostname()
     check_ground(ca)
     show("OK", f"Ground ready: {ENDPOINT}")
     step(8, "Launch OmniCloud CLI")
@@ -757,17 +864,21 @@ def main(argv=None):
         "DEV mode skips communication-window waits. Enter your application password only at the CLI's masked prompt."
     )
     print(
-        "Repeat login in a new terminal with:\n"
-        + shlex.join(["env", f"SSL_CERT_FILE={ca}", *command]),
+        "Repeat login in a new terminal with:\n" + shlex.join(command),
         flush=True,
     )
-    environment = dict(os.environ, SSL_CERT_FILE=str(ca))
+    environment = dict(os.environ)
     os.execve(str(cli), command, environment)
 
 
 if __name__ == "__main__":
     try:
-        main()
+        if len(sys.argv) == 3 and sys.argv[1] == "--manage-hosts":
+            if os.geteuid() != 0:
+                raise SetupError("Hosts changes require administrator approval.")
+            edit_hosts(sys.argv[2])
+        else:
+            main()
     except (SetupError, KeyboardInterrupt, EOFError, OSError) as error:
         show(
             "ERROR",

@@ -45,6 +45,8 @@ from omnicloud_cli.status_display import (
     mode_text,
     prompt_fragments,
 )
+from omnicloud_cli.tls import PLATFORM_CA_PATHS as _PLATFORM_CA_PATHS
+from omnicloud_cli.tls import tls_context
 from omnicloud_cli.transfer_progress import TransferCallback
 
 console = OutputConsole()
@@ -56,12 +58,7 @@ _DEFAULT_VLLM_URL = "https://api.dphi.space/vllm"
 _DEFAULT_KEYCLOAK_URL = "https://keycloak.dphi.space"
 _BOLD = "\033[1m"
 _RESET = "\033[0m"
-_PLATFORM_SETUP_GUIDANCE = (
-    f"{_BOLD}Setup steps{_RESET}\n\n"
-    "Ask your OmniCloud contact for the approved network path and Platform CA certificate.\n"
-    "Install that certificate in your operating system trust store using your Linux "
-    "distribution's documented procedure, then restart the CLI."
-)
+
 _COMPONENT_COLORS = ("cyan", "magenta", "green", "yellow", "blue", "red")
 _COMMANDS = (
     "telemetry",
@@ -259,28 +256,8 @@ def _setting(name: str, default: str) -> str:
     return os.environ.get(name, default)
 
 
-_PLATFORM_CA_PATHS = (
-    Path("/usr/local/share/ca-certificates/omnicloud-platform-root-ca.crt"),
-    Path("/etc/ca-certificates/trust-source/anchors/omnicloud-platform-root-ca.crt"),
-)
-
-
 def _tls_context(insecure: bool) -> ssl.SSLContext:
-    context = ssl.create_default_context()
-    # Some standalone Python distributions do not use the OS trust bundle.
-    # Load only certificates explicitly installed by the administrator/setup.
-    if sys.platform.startswith("linux"):
-        for certificate in _PLATFORM_CA_PATHS:
-            if certificate.is_file():
-                context.load_verify_locations(cafile=str(certificate))
-    if insecure:
-        print(
-            "Warning: TLS certificate verification disabled (--insecure).",
-            file=sys.stderr,
-        )
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-    return context
+    return tls_context(insecure, platform_paths=_PLATFORM_CA_PATHS)
 
 
 def _keycloak_token_url() -> str:

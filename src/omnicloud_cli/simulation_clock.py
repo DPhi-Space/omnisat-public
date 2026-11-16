@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import httpx
 
 from omnicloud_cli.keycloak_auth import refresh_after_response
+from omnicloud_cli.tls import tls_context
 
 
 class SimulationClock:
@@ -50,7 +51,9 @@ class SimulationClock:
             if response.status_code == 401 and getattr(
                 client, "_refresh_access_token", None
             ):
-                client._access_token = await refresh_after_response(client._refresh_access_token, response)
+                client._access_token = await refresh_after_response(
+                    client._refresh_access_token, response
+                )
                 response = await http.get(
                     self.queue.status.url + "/gsm/telemetry/orbit",
                     headers={"Authorization": "Bearer " + client.access_token},
@@ -74,7 +77,9 @@ class SimulationClock:
 
     async def run(self):
         async with httpx.AsyncClient(
-            verify=getattr(self.queue.status, "verify", True),
+            verify=self.queue.status.verify
+            if hasattr(self.queue.status, "verify")
+            else tls_context(),
             timeout=15,
             trust_env=False,
             follow_redirects=False,
