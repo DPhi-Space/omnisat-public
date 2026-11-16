@@ -3,6 +3,16 @@
 **Operation**: One CLI submission, with a unique session-local ID and a mode
 captured at submission.
 
+**Selected mode**: REAL or DEV chosen for subsequent submissions in the current
+CLI session. Changing it does not alter previously submitted operations.
+
+**Captured mode**: The mode an operation keeps from submission through completion,
+including waiting, cancellation, or a safe retry.
+
+**Saved login**: One username and Tenant ID, with an endpoint, retained for later
+launches from a checkout. It contains no password or authentication token. The
+saved launch starts in REAL; session mode changes are temporary.
+
 **Command queue**: FIFO for eligible operations other than storage transfers.
 
 **Uplink queue**: Independent FIFO for storage uploads.
@@ -10,7 +20,8 @@ captured at submission.
 **Downlink queue**: Independent FIFO for storage downloads.
 
 **Active operation**: The operation executing or waiting in one queue. Each
-queue permits one active operation; all three queues can progress concurrently.
+mode queue permits one active operation; all six mode/type queues can progress
+concurrently.
 
 **API**: An interface that software uses to communicate with another service.
 OmniCloud APIs use HTTPS and JSON.

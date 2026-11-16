@@ -42,6 +42,7 @@ from omnicloud_cli.credentials import read_password
 from omnicloud_cli.help_display import HelpLexer, help_document
 from omnicloud_cli.help_display import command_help as command_help
 from omnicloud_cli.presentation import render_record
+from omnicloud_cli.selection import PaneSelection, SelectionProcessor
 from omnicloud_cli.status_display import TERMINAL_STYLE, prompt_fragments
 
 LAYOUTS = ("right",)
@@ -94,7 +95,9 @@ class ResponseControl(FormattedTextControl):
         self._index_response()
         lines = self._response_lines
         return UIContent(
-            get_line=lambda index: lines[index],
+            get_line=lambda index: self.workspace.selection.highlight(
+                "responses", index, lines[index]
+            ),
             line_count=len(lines),
             cursor_position=Point(x=0, y=self.workspace.position()),
             show_cursor=False,
@@ -167,7 +170,10 @@ class Workspace:
             complete_while_typing=True,
             accept_handler=self.accept,
         )
-        self.commands = TextArea(read_only=True)
+        self.selection = PaneSelection(self)
+        self.commands = TextArea(
+            read_only=True, input_processors=[SelectionProcessor(self.selection)]
+        )
         self.commands.window.dont_extend_height = Condition(lambda: True)
         self.help_lexer = HelpLexer()
         self.help = TextArea(read_only=True, lexer=self.help_lexer)
@@ -223,6 +229,8 @@ class Workspace:
         self.update_commands()
 
     def update_commands(self):
+        if self.selection.pane == "commands":
+            return
         text = "\n".join(self.command_lines)
         self.commands.buffer.set_document(
             Document(text, len(text)), bypass_readonly=True
@@ -246,6 +254,8 @@ class Workspace:
         return self.formatted_response
 
     def reconcile_responses(self, width=None, height=None):
+        if self.selection.pane == "responses":
+            return
         width = max(
             1, width or self.response_width or (self.dimensions()[0] - 1) * 3 // 4 - 2
         )
@@ -315,6 +325,12 @@ class Workspace:
         self.responses.vertical_scroll = self.response_position
         self.invalidate()
 
+    def footer_text(self):
+        return self.queue.formatted_label(feedback=self.selection.feedback)
+
+    def footer_height(self):
+        return len(self.queue.label().splitlines())
+
     def container(self):
         columns, rows = self.dimensions()
         entry = (
@@ -334,8 +350,8 @@ class Workspace:
             )
         )
         footer = Window(
-            FormattedTextControl(self.queue.formatted_label),
-            height=lambda: len(self.queue.label().splitlines()),
+            FormattedTextControl(self.footer_text),
+            height=self.footer_height,
         )
         if columns < 60 or rows < 12:
             return self.with_help(
@@ -537,6 +553,9 @@ class Workspace:
 
         @bindings.add("escape", filter=normal)
         def escape(event):
+            if self.selection.pane:
+                self.selection.cancel()
+                return
             if self.login_future:
                 self.login_future.cancel()
             else:
@@ -622,6 +641,8 @@ class Workspace:
                     task = asyncio.create_task(self.login())
                     self.local_tasks.add(task)
                     task.add_done_callback(self.local_tasks.discard)
+            elif words[0] == "mode":
+                self.queue.mode_command(words[1:])
             elif words[0] == "queue":
                 self.queue.control(words[1:])
             elif words[0] in {"help", "h"}:
@@ -743,10 +764,14 @@ class Workspace:
                 input=self.terminal_input,
                 output=self.terminal_output,
                 before_render=self.ensure_focus,
+                after_render=self.selection.install_handlers,
             )
             self.app.ttimeoutlen = 0.05
             await self.app.run_async()
         finally:
+            self.selection.cancel()
+            if self.selection.feedback_timer:
+                self.selection.feedback_timer.cancel()
             self.done = True
             self.status.invalidate = previous
             for task in self.local_tasks:
@@ -758,9 +783,11 @@ class Workspace:
 
     def ensure_focus(self, app):
         columns, rows = self.dimensions()
+        if self.selection.pane and self.selection.size != (columns, rows):
+            self.selection.cancel()
         if columns >= 60 and rows >= 12:
             # Reconcile size changes before rendering; viewport accessors are pure.
-            footer_height = len(self.queue.label().splitlines())
+            footer_height = self.footer_height()
             self.reconcile_responses(
                 (columns - 1) * 3 // 4 - 2, rows - footer_height - 2
             )

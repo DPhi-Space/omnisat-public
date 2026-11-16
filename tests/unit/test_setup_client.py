@@ -1,6 +1,7 @@
 """Installer fixtures never invoke sudo, change WARP or access the network."""
 
 import importlib.util
+import json
 import os
 import shlex
 import shutil
@@ -49,7 +50,7 @@ def test_arch_family_platforms(release, accepted):
 def test_shell_arch_family_routing(tmp_path, release, accepted, python_available):
     # Run the bootstrap against fixture OS metadata and commands. Only the
     # interactive/user guards are bypassed; no host package manager can run.
-    script = (S.ROOT / "scripts/setup-client.sh").read_text()
+    script = (S.ROOT / "scripts/setup.sh").read_text()
     metadata = tmp_path / "os-release"
     metadata.write_text("\n".join(f"{k}={shlex.quote(v)}" for k, v in release.items()))
     script = script.replace(". /etc/os-release", f". {shlex.quote(str(metadata))}")
@@ -57,7 +58,7 @@ def test_shell_arch_family_routing(tmp_path, release, accepted, python_available
     script = script.replace("[[ ! -t 0 ]]", "false")
     scripts = tmp_path / "scripts"
     scripts.mkdir()
-    bootstrap = scripts / "setup-client.sh"
+    bootstrap = scripts / "setup.sh"
     bootstrap.write_text(script)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -359,8 +360,11 @@ def test_cli_reuses_environment_without_deleting_it(tmp_path):
     assert not any("venv" in c.args[0] for c in run.call_args_list)
 
 
-def test_repeat_login_quotes_inputs_and_does_not_store_password(capsys):
+def test_repeat_login_quotes_inputs_and_does_not_store_password(capsys, tmp_path):
     with (
+        patch.object(S, "ROOT", tmp_path),
+        patch.object(S, "banner"),
+        patch.object(S, "verify_ca"),
         patch.object(S.os, "geteuid", return_value=1000),
         patch.object(S.sys.stdin, "isatty", return_value=True),
         patch.object(S.os, "umask"),
@@ -388,11 +392,19 @@ def test_repeat_login_quotes_inputs_and_does_not_store_password(capsys):
     ):
         S.main([])
     argv = launch.call_args.args[1]
-    assert argv[1:3] == ["user $(touch nope)", "tenant with space"]
-    assert argv[-1] == "--dev"
+    assert argv[1:] == ["--config", str(tmp_path / "config/client.local.json")]
+    profile = json.loads((tmp_path / "config/client.local.json").read_text())
+    assert profile == {
+        "username": "user $(touch nope)",
+        "tenant": "tenant with space",
+        "endpoint": S.ENDPOINT,
+        "mode": "realistic",
+    }
+    assert (tmp_path / "config/client.local.json").stat().st_mode & 0o777 == 0o600
     assert launch.call_args.args[2] == dict(os.environ)
     output = capsys.readouterr().out
-    assert "'user $(touch nope)'" in output
+    assert str(tmp_path / "run.sh") in output
+    assert "REAL mode" in output
     assert [
         line.split(" — ")[0] for line in output.splitlines() if line.startswith("STEP:")
     ] == [f"STEP: {number}/8" for number in range(1, 9)]
@@ -473,6 +485,8 @@ def test_uninstall_declined_preserves_everything(tmp_path):
 
 def test_linux_full_uninstall_orders_purge_before_data_and_venv(tmp_path):
     target = removal_fixture(tmp_path)
+    profile = S.save_login(tmp_path, "saved-user", "saved-tenant")
+    profile_contents = profile.read_bytes()
     state = tmp_path / "warp-state"
     state.mkdir()
     logs = tmp_path / "warp-logs"
@@ -499,6 +513,7 @@ def test_linux_full_uninstall_orders_purge_before_data_and_venv(tmp_path):
         S.uninstall(tmp_path, "Linux")
     assert not target.exists()
     assert (tmp_path / "test.dat").read_text() == "user data"
+    assert profile.read_bytes() == profile_contents
     purge = calls.index(["sudo", "apt-get", "purge", "cloudflare-warp"])
     assert all(i > purge for i, c in enumerate(calls) if "rm" in c)
     assert not any("autoremove" in c for c in calls)

@@ -30,6 +30,8 @@ class CustomerCompleter(Completer):
             and completed[1] in {"list", "pause", "resume", "clear"}
         ):
             candidates = ("--mode",)
+        elif self.queue_controls and completed == ["mode"]:
+            candidates = ("real", "dev", "realistic")
         elif self.queue_controls and completed == ["layout"]:
             candidates = ("right",)
         elif self.queue_controls and completed == ["queue"]:
@@ -66,7 +68,7 @@ class CustomerCompleter(Completer):
                                 names[0], start_position=-len(word), display=display
                             )
                     if not completed and self.queue_controls:
-                        for name in ("queue", "layout", "login"):
+                        for name in ("queue", "layout", "login", "mode"):
                             if name.startswith(word):
                                 yield Completion(name, start_position=-len(word))
                     return

@@ -1998,3 +1998,31 @@ def test_direct_rejects_explicit_endpoint(monkeypatch, tmp_path):
     with pytest.raises(SystemExit) as error:
         command_line.main()
     assert error.value.code == 1
+
+
+def test_saved_login_starts_real_and_does_not_persist_runtime_mode(
+    tmp_path, monkeypatch
+):
+    import json
+
+    config = tmp_path / "client.local.json"
+    profile = {
+        "username": "saved-user",
+        "tenant": "saved-tenant",
+        "endpoint": "https://ground.example",
+        "mode": "realistic",
+    }
+    config.write_text(json.dumps(profile))
+    seen = []
+
+    async def run(options):
+        seen.append((options.username, options.tenant, options.mode))
+        options.mode = "dev"
+        return 0
+
+    monkeypatch.setattr(command_line, "_run", run)
+    for _ in range(2):
+        monkeypatch.setattr("sys.argv", ["omnicloud-cli", "--config", str(config)])
+        command_line.main()
+    assert seen == [("saved-user", "saved-tenant", "realistic")] * 2
+    assert json.loads(config.read_text()) == profile

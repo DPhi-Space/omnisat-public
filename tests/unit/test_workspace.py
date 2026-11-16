@@ -1008,3 +1008,345 @@ def test_response_heading_uses_only_captured_mode(make_workspace, mode, label):
         view.result(record)
         assert f"#18 [{label}] storage response" in view.ansi
         assert f"[{mode} commands]" not in view.ansi
+
+
+@pytest.mark.parametrize("pane", ["commands", "responses"])
+async def test_selection_clamps_to_pane_freezes_only_origin_and_copies(
+    make_workspace, monkeypatch, pane
+):
+    from prompt_toolkit.data_structures import Point
+    from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType
+    from rich.text import Text
+
+    from omnicloud_cli import selection
+
+    copied = []
+
+    async def copy(text):
+        copied.append(text)
+
+    monkeypatch.setattr(selection, "copy_text", copy)
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        view.message("command-only α\nsecond command")
+        view.append(
+            lambda console: console.print(
+                Text("表 café é\n┌──┐\n│表│\n└──┘", style="bold red")
+            )
+        )
+        task = asyncio.create_task(view.run())
+        try:
+            await eventually(
+                lambda: view.responses.render_info and view.commands.window.render_info
+            )
+            left, top, width, height = view.selection.bounds(pane)
+
+            def mouse(kind, x, y):
+                event = MouseEvent(Point(x=x, y=y), kind, MouseButton.LEFT, frozenset())
+                view.app.renderer.mouse_handlers.mouse_handlers[y][x](event)
+
+            mouse(MouseEventType.MOUSE_DOWN, left, top)
+            snapshot = (
+                view.response_text() if pane == "responses" else view.commands.text
+            )
+            view.execution_message("new-response")
+            view.message("new-command")
+            assert (
+                view.response_text() if pane == "responses" else view.commands.text
+            ) == snapshot
+            assert ("new-command" in view.commands.text) == (pane == "responses")
+            assert ("new-response" in view.ansi) == (pane == "commands")
+            # Release across the neighboring pane and footer: capture stays in origin.
+            mouse(MouseEventType.MOUSE_MOVE, 139, 28)
+            assert not copied
+            assert any(
+                "reverse" in span[0]
+                for span in view.selection.highlight(
+                    pane,
+                    view.selection.start[0],
+                    view.selection.lines[view.selection.start[0]],
+                )
+            )
+            mouse(MouseEventType.MOUSE_UP, 139, 28)
+            await eventually(lambda: copied)
+            assert len(copied) == 1
+            assert "\x1b" not in copied[0] and "startup-secret" not in copied[0]
+            if pane == "responses":
+                assert copied[0] == "表 café é\n┌──┐\n│表│\n└──┘\n"
+                assert "command-only" not in copied[0]
+            else:
+                assert copied[0] == "command-only α\nsecond command"
+                assert "表" not in copied[0]
+            assert "new-response" in view.ansi and "new-command" in view.commands.text
+            await eventually(lambda: view.selection.feedback == "Selection copied.")
+            view.handle("quit")
+            await task
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize("finish", ["click", "escape", "resize"])
+async def test_selection_no_copy_on_click_cancel_or_resize(
+    make_workspace, monkeypatch, finish
+):
+    from unittest.mock import AsyncMock
+
+    from prompt_toolkit.data_structures import Point
+    from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType
+
+    from omnicloud_cli import selection
+
+    copy = AsyncMock()
+    monkeypatch.setattr(selection, "copy_text", copy)
+    terminal = Terminal()
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, terminal)
+        view.execution_message("select me\nsecond line")
+        task = asyncio.create_task(view.run())
+        try:
+            await eventually(lambda: view.responses.render_info)
+            left, top, _, _ = view.selection.bounds("responses")
+
+            def mouse(kind, x, y):
+                view.app.renderer.mouse_handlers.mouse_handlers[y][x](
+                    MouseEvent(Point(x=x, y=y), kind, MouseButton.LEFT, frozenset())
+                )
+
+            mouse(MouseEventType.MOUSE_DOWN, left, top)
+            if finish == "click":
+                await asyncio.sleep(0.15)  # Holding at the top edge is still a click.
+                mouse(MouseEventType.MOUSE_UP, left, top)
+            else:
+                mouse(MouseEventType.MOUSE_MOVE, left + 5, top)
+                if finish == "escape":
+                    pipe.send_bytes(b"\x1b")
+                else:
+                    terminal.columns, terminal.rows = 100, 24
+                    view.invalidate()
+            await eventually(lambda: view.selection.pane is None)
+            await asyncio.sleep(0.05)
+            copy.assert_not_called()
+            view.handle("quit")
+            await task
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_selection_scroll_cache_live_operations_and_clipboard_failure(
+    make_workspace, monkeypatch
+):
+    from prompt_toolkit.data_structures import Point
+    from prompt_toolkit.formatted_text import FormattedText
+    from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType
+
+    from omnicloud_cli import selection
+
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def execute(*args, **kwargs):
+        started.set()
+        await release.wait()
+        return {"items": []}
+
+    async def failed_copy(text):
+        raise ValueError(
+            "Clipboard unavailable: install wl-clipboard or rerun guided setup."
+        )
+
+    monkeypatch.setattr(cli, "_execute", execute)
+    monkeypatch.setattr(selection, "copy_text", failed_copy)
+
+    class CountedText(FormattedText):
+        reads = 0
+
+        def __iter__(self):
+            self.reads += 1
+            return super().__iter__()
+
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        view.execution_message("\n".join(f"line {i}" for i in range(4000)))
+        view.formatted_response = CountedText(view.formatted_response)
+        view.scroll(-100000)
+        task = asyncio.create_task(view.run())
+        try:
+            await eventually(lambda: view.responses.render_info)
+            view.handle("storage list")
+            await started.wait()
+            left, top, width, height = view.selection.bounds("responses")
+
+            def mouse(kind, x, y):
+                view.app.renderer.mouse_handlers.mouse_handlers[y][x](
+                    MouseEvent(Point(x=x, y=y), kind, MouseButton.LEFT, frozenset())
+                )
+
+            mouse(MouseEventType.MOUSE_DOWN, left, top)
+            snapshot = view.formatted_response
+            snapshot.reads = 0
+            mouse(MouseEventType.MOUSE_MOVE, left + 5, top + height - 1)
+            await asyncio.sleep(0.25)
+            assert 1 <= view.position() <= 3  # Auto-scroll is bounded to ten lines/s.
+            mouse(MouseEventType.SCROLL_DOWN, left + 5, top + height - 1)
+            await eventually(lambda: view.position() >= 4)
+            assert snapshot.reads == 0
+            release.set()
+            await eventually(lambda: view.queue.records[0].state == "completed")
+            assert view.formatted_response is snapshot
+            assert "≡ 0" in view.queue.label()
+            mouse(MouseEventType.MOUSE_UP, left + 5, top + height - 1)
+            await eventually(lambda: "install wl-clipboard" in view.selection.feedback)
+            assert view.formatted_response is not snapshot
+            view.handle("quit")
+            await task
+        finally:
+            release.set()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_password_field_cannot_start_selection(make_workspace, monkeypatch):
+    from prompt_toolkit.data_structures import Point
+    from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType
+
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        task = asyncio.create_task(view.run())
+        try:
+            await eventually(lambda: view.app and view.app.is_running)
+            view.handle("login")
+            await eventually(lambda: view.password.window.render_info)
+            view.password.text = "never-copy-password"
+            info = view.password.window.render_info
+            x, y = info._x_offset + 11, info._y_offset
+            view.app.renderer.mouse_handlers.mouse_handlers[y][x](
+                MouseEvent(
+                    Point(x=x, y=y),
+                    MouseEventType.MOUSE_DOWN,
+                    MouseButton.LEFT,
+                    frozenset(),
+                )
+            )
+            assert view.selection.pane is None
+            assert "never-copy-password" not in view.commands.text
+            pipe.send_bytes(b"\x1b")
+            await eventually(lambda: view.login_future is None)
+            view.handle("quit")
+            await task
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_mode_commands_preserve_active_and_pending_work(
+    make_workspace, monkeypatch
+):
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def execute(*args, **kwargs):
+        started.set()
+        await release.wait()
+        return {"files": []}
+
+    monkeypatch.setattr(cli, "_execute", execute)
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        task = asyncio.create_task(view.run())
+        try:
+            await eventually(lambda: view.app and view.app.is_running)
+            view.handle("storage list")
+            await started.wait()
+            view.handle("storage list")
+            captured = [(r.id, r.mode, r.state) for r in view.queue.records]
+            view.handle("mode real")
+            assert view.status.mode == "realistic"
+            view.handle("mode")
+            assert "Selected mode: REAL." in view.commands.text
+            view.handle("mode typo")
+            assert "Usage: mode" in view.commands.text
+            assert [(r.id, r.mode, r.state) for r in view.queue.records] == captured
+            pipe.send_bytes(b"\x00")
+            await eventually(lambda: view.status.mode == "dev")
+            view.handle("mode realistic")
+            assert view.status.mode == "realistic"
+            view.handle("mode dev")
+            assert view.status.mode == "dev"
+            assert [(r.id, r.mode, r.state) for r in view.queue.records] == captured
+            view.handle("quit")
+            await task
+        finally:
+            release.set()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize("start,end,expected", [(1, 3, "表"), (4, 1, "表é")])
+async def test_unicode_cell_boundaries_and_reverse_selection(
+    make_workspace, monkeypatch, start, end, expected
+):
+    from prompt_toolkit.data_structures import Point
+    from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType
+    from rich.text import Text
+
+    from omnicloud_cli import selection
+
+    copied = []
+
+    async def copy(text):
+        copied.append(text)
+
+    monkeypatch.setattr(selection, "copy_text", copy)
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        view.append(lambda console: console.print(Text("A表éZ", style="bold")))
+        task = asyncio.create_task(view.run())
+        try:
+            await eventually(lambda: view.responses.render_info)
+            left, top, _, _ = view.selection.bounds("responses")
+            for kind, column in [
+                (MouseEventType.MOUSE_DOWN, start),
+                (MouseEventType.MOUSE_UP, end),
+            ]:
+                view.app.renderer.mouse_handlers.mouse_handlers[top][left + column](
+                    MouseEvent(
+                        Point(x=left + column, y=top),
+                        kind,
+                        MouseButton.LEFT,
+                        frozenset(),
+                    )
+                )
+            await eventually(lambda: copied)
+            assert copied == [expected]
+            view.handle("quit")
+            await task
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_commands_scroll_while_frozen_and_reconcile_on_cancel(make_workspace):
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        view.message("\n".join(f"command-{i:03}" for i in range(100)))
+        task = asyncio.create_task(view.run())
+        try:
+            await eventually(lambda: view.commands.window.render_info)
+            left, top, _, _ = view.selection.bounds("commands")
+            view.selection.begin("commands", left, top)
+            before = view.commands.window.vertical_scroll
+            view.selection.scroll(-3)
+            await eventually(lambda: view.commands.window.vertical_scroll < before)
+            assert view.commands.window.vertical_scroll == before - 3
+            view.selection.scroll(3)
+            await eventually(lambda: view.commands.window.vertical_scroll == before)
+            snapshot = view.commands.text
+            view.message("new-command")
+            assert view.commands.text == snapshot
+            view.selection.cancel()
+            assert view.commands.text.endswith("new-command")
+            view.handle("quit")
+            await task
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)

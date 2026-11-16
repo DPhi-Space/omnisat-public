@@ -363,3 +363,99 @@ def test_orbital_watch_suspends_workspace_once_and_restores_it(monkeypatch, fini
         assert "dphi>" in "\n".join(terminal.screen.display)
     finally:
         terminal.close()
+
+
+@pytest.mark.parametrize("pane", ["commands", "responses"])
+def test_sgr_mouse_copy_on_release_and_mode_commands(monkeypatch, tmp_path, pane):
+    monkeypatch.setenv("TEST_COPY_TARGET", str(tmp_path / "copied"))
+    injection = """
+from pathlib import Path
+from omnicloud_cli import selection
+async def mock_copy(text):
+    Path(os.environ["TEST_COPY_TARGET"]).write_text(text)
+selection.copy_text = mock_copy
+"""
+    child = CHILD.replace("async def main():", injection + "\nasync def main():")
+    child = child.replace(
+        "    task = asyncio.create_task(view.run())",
+        '    view.execution_message("café 表\\nsecond")\n    task = asyncio.create_task(view.run())',
+    )
+    if pane == "commands":
+        child = child.replace('view.execution_message("café', 'view.message("café')
+    terminal = Terminal("right", monkeypatch, child=child)
+    try:
+        terminal.until(lambda: b"R" in terminal.signals)
+        terminal.until(lambda: "café" in "\n".join(terminal.screen.display))
+        y = next(i for i, line in enumerate(terminal.screen.display) if "café" in line)
+        x = terminal.screen.display[y].index("café")
+        terminal.send(f"\x1b[<0;{x + 1};{y + 1}M")
+        terminal.send(f"\x1b[<32;80;{y + 2}M")
+        terminal.read(0.15)
+        assert not (tmp_path / "copied").exists()
+        assert terminal.screen.buffer[y][x].reverse
+        terminal.send(f"\x1b[<0;80;{y + 2}m")
+        terminal.until(lambda: (tmp_path / "copied").exists())
+        assert (tmp_path / "copied").read_text() == "café 表\nsecond"
+        terminal.until(
+            lambda: "REAL    Selection copied." in terminal.screen.display[-4]
+        )
+        terminal.send("mode dev\r")
+        terminal.until(
+            lambda: "Selected mode: DEV" in "\n".join(terminal.screen.display)
+        )
+        terminal.send("\x00")
+        terminal.until(
+            lambda: any(line.startswith("REAL") for line in terminal.screen.display)
+        )
+    finally:
+        terminal.close()
+
+
+def test_long_history_scroll_benchmark(monkeypatch, tmp_path):
+    # Rendering and mouse navigation must remain proportional to the viewport.
+    injection = """
+from prompt_toolkit.formatted_text import FormattedText
+from rich.text import Text
+class CountedText(FormattedText):
+    reads = 0
+    def __iter__(self):
+        self.reads += 1
+        return super().__iter__()
+"""
+    child = CHILD.replace("async def main():", injection + "\nasync def main():")
+    child = child.replace(
+        "    task = asyncio.create_task(view.run())",
+        """    view.append(lambda console: console.print(Text("\\n".join(f"history-{i:05d}" for i in range(20000)))))
+    view.formatted_response = CountedText(view.formatted_response)
+    task = asyncio.create_task(view.run())""",
+    )
+    child = child.replace(
+        '    os.write(signals, b"R")',
+        """    view.response_control._index_response()
+    view.formatted_response.reads = 0
+    os.write(signals, b"R")""",
+    )
+    child = child.replace(
+        "        await asyncio.sleep(.01)\n    await task",
+        """        if view.formatted_response.reads:
+            os.write(signals, b"X")
+        await asyncio.sleep(.01)
+    await task""",
+    )
+    terminal = Terminal("right", monkeypatch, child=child)
+    try:
+        terminal.until(lambda: b"R" in terminal.signals)
+        terminal.until(lambda: "history-19999" in "\n".join(terminal.screen.display))
+        start = time.monotonic()
+        terminal.send("\x1b[17~")  # F6 focuses responses.
+        terminal.send("\x1b[H")
+        terminal.until(lambda: "history-00000" in "\n".join(terminal.screen.display))
+        terminal.send("\x1b[6~" * 20)
+        terminal.until(lambda: "history-00220" in "\n".join(terminal.screen.display))
+        elapsed = time.monotonic() - start
+        assert elapsed < 3, f"Long-history navigation took {elapsed:.3f}s"
+        assert b"X" not in terminal.signals, (
+            "Scrolling rescanned the full response history"
+        )
+    finally:
+        terminal.close()

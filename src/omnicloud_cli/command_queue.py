@@ -187,7 +187,7 @@ class CommandQueue:
             app.output.get_size().columns if app else shutil.get_terminal_size().columns
         )
 
-    def formatted_label(self):
+    def formatted_label(self, *, feedback=""):
         from prompt_toolkit.utils import get_cwidth
 
         def cell_width(cell):
@@ -195,6 +195,8 @@ class CommandQueue:
 
         width = self.footer_width()
         fragments = list(mode_fragments(self.status.mode))
+        if feedback:
+            fragments.append(("", "    " + feedback))
         other = "dev" if self.status.mode == "realistic" else "realistic"
         background = [q for q in self.queues.values() if q.mode == other]
         counts = (
@@ -343,7 +345,27 @@ class CommandQueue:
             )
 
     def toggle_mode(self):
-        mode = "dev" if self.status.mode == "realistic" else "realistic"
+        return self.set_mode("dev" if self.status.mode == "realistic" else "realistic")
+
+    def mode_command(self, words):
+        if words in (["--help"], ["-h"]):
+            self.output(
+                "Usage: mode [real|realistic|dev] — show or set the mode for subsequent operations."
+            )
+            return
+        if len(words) > 1 or (words and words[0] not in {"real", "realistic", "dev"}):
+            raise ValueError("Usage: mode [real|realistic|dev]")
+        if words:
+            self.set_mode(words[0])
+        self.output(
+            "Selected mode: " + ("DEV" if self.status.mode == "dev" else "REAL") + "."
+        )
+
+    def set_mode(self, mode):
+        if mode == "real":
+            mode = "realistic"
+        if mode not in {"dev", "realistic"}:
+            raise ValueError("Usage: mode [real|realistic|dev]")
         self.status.mode = self.options.mode = mode
         self.session_options["mode"] = mode
         self.notify()
@@ -810,6 +832,8 @@ async def inline_queue_prompt(options, status, transport, session_options):
                         finally:
                             queue.login_pending = False
                             queue.notify()
+                    elif words[0] == "mode":
+                        queue.mode_command(words[1:])
                     elif words[0] == "queue":
                         queue.control(words[1:])
                     elif words[0] in {"help", "h"}:

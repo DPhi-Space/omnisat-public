@@ -1140,3 +1140,75 @@ def test_footer_columns_stay_fixed_across_transfer_and_pause_changes(
     state.active = None
     state.pause_reason = None
     assert boundaries() == idle
+
+
+@pytest.mark.parametrize("words", [["oops"], ["real", "dev"], ["dev", "extra"]])
+def test_mode_usage_keeps_selection_and_records(setup_queue, words):
+    queue, _, output = setup_queue
+    record = submit(queue)
+    with pytest.raises(ValueError, match="Usage: mode"):
+        queue.mode_command(words)
+    assert queue.status.mode == record.mode == "realistic"
+    queue.mode_command([])
+    assert output[-1] == "Selected mode: REAL."
+    queue.mode_command(["dev"])
+    assert queue.status.mode == "dev" and record.mode == "realistic"
+    queue.mode_command(["realistic"])
+    assert queue.status.mode == "realistic"
+
+
+async def test_inline_mode_commands_and_shortcut_preserve_active_operation(
+    setup_queue, monkeypatch
+):
+    queue, _, output = setup_queue
+    queue.status.invalidate = lambda: None
+    entered, release = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def execute(*args, **kwargs):
+        calls.append(args)
+        entered.set()
+        await release.wait()
+        return {"items": []}
+
+    monkeypatch.setattr(cli, "_execute", execute)
+    created = []
+    original = cq.CommandQueue
+
+    def make_queue(*args, **kwargs):
+        instance = original(*args, **kwargs)
+        created.append(instance)
+        return instance
+
+    monkeypatch.setattr(cq, "CommandQueue", make_queue)
+    with create_pipe_input() as pipe:
+        sessions = []
+
+        def session_factory(**kwargs):
+            session = PromptSession(input=pipe, output=DummyOutput(), **kwargs)
+            sessions.append(session)
+            return session
+
+        monkeypatch.setattr(cq, "PromptSession", session_factory)
+        task = asyncio.create_task(
+            cq.queue_prompt(queue.options, queue.status, queue.transport, {})
+        )
+        try:
+            await eventually(lambda: sessions)
+            pipe.send_text("mode dev\nstorage list\n")
+            await asyncio.wait_for(entered.wait(), 3)
+            active = created[0].records[0]
+            pipe.send_text("mode real\nmode\nmode typo\n")
+            await eventually(lambda: queue.status.mode == "realistic")
+            assert active.mode == "dev" and active.state == "active"
+            pipe.send_bytes(b"\x00")
+            await eventually(lambda: queue.status.mode == "dev")
+            assert active.mode == "dev" and len(calls) == 1
+            release.set()
+            await eventually(lambda: active.state == "completed")
+            pipe.send_text("mode realistic\nquit\n")
+            await asyncio.wait_for(task, 3)
+        finally:
+            release.set()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)

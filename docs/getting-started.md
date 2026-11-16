@@ -61,7 +61,7 @@ After cloning the repository, run this command **as your normal user**, without
 putting `sudo` in front:
 
 ```bash
-bash scripts/setup-client.sh
+bash scripts/setup.sh
 ```
 
 The guided setup installs Cloudflare One Client and `omnicloud-cli`, verifies the
@@ -84,13 +84,38 @@ username, password and Tenant ID**. These are two separate logins:
 4. Enter your OmniCloud password only at the CLI's masked password prompt.
    Try `storage list` to check authenticated access.
 
-**Guided setup launches DEV mode**, which skips simulated communication-window
-waits. The manual setup below and `config/stable.json` retain REALISTIC mode.
-Use the mode specified for your pilot; the CLI supports `--mode realistic` when
-communication-window simulation is required.
+Setup saves your username, Tenant ID, and endpoint in gitignored
+`config/client.local.json`, readable and writable only by your user. It saves
+`mode: realistic`, so setup and every subsequent launch start in **REAL** and
+wait for communication windows. Passwords and authentication tokens are never
+saved in this file; enter your password at the CLI's masked prompt.
 
-Setup prints a repeat-login command containing your username and tenant, the
-endpoint and DEV mode. It does not save your password or enrollment tokens.
+To launch again, run:
+
+```bash
+./run.sh
+```
+
+The launcher works from another directory too: use the full path to `run.sh`.
+It forwards CLI arguments, for example `./run.sh --request-timeout 60`.
+Rerunning setup explicitly replaces the saved username and tenant with the newly
+entered pair. This is one saved login per checkout.
+
+Use `mode` to display the selected mode, `mode dev` for DEV, or `mode real` to
+return to REAL. `mode realistic` also works. These commands are portable,
+including on macOS; Ctrl-Space is an optional Linux convenience. DEV access still
+requires operator permission. Changes affect only subsequent submissions in the
+current session and are not saved for the next launch.
+
+In the full-screen CLI, drag within Commands or Responses to highlight text and
+release to copy it. A drag stays within its starting pane. Scroll with the wheel
+or drag to the top/bottom edge to scroll slowly. Escape cancels without copying;
+resizing also cancels. Only the selected pane freezes during a drag; operations
+and the status footer continue updating. A click alone leaves the clipboard alone.
+Setup offers missing `wl-clipboard` (Wayland) or `xclip` (X11) installation on Linux
+through its package-manager approval prompts. macOS uses built-in `pbcopy`.
+Headless sessions can select text, but copying requires a desktop clipboard service.
+
 The installed CLI adds its approved bundled certificate to normal public trust
 on macOS and Linux. Direct launches work without a wrapper, Keychain changes,
 or certificate environment variables. Linux system-wide CA installation is
@@ -165,7 +190,7 @@ Ubuntu/Debian is still required before treating automated setup as fully verifie
 Close the OmniCloud CLI, then run from this checkout as your normal user:
 
 ```bash
-bash scripts/setup-client.sh --uninstall
+bash scripts/setup.sh --uninstall
 ```
 
 This is a **full uninstall**, including Cloudflare One Client and this checkout's
@@ -185,7 +210,9 @@ Homebrew's cask uninstall with `--zap` when managed by Homebrew, otherwise
 Cloudflare's bundled vendor uninstaller. OS administrator approval may be required.
 
 The repository, bundled certificate, your local files, system Python, Homebrew
-and shared dependencies are kept. The Linux system-trust CA is retained during uninstall. Remove it separately only
+and shared dependencies are kept. The saved login in `config/client.local.json` is
+also retained. To remove that login manually, delete `config/client.local.json`
+from this checkout. The Linux system-trust CA is retained during uninstall. Remove it separately only
 when pilot support instructs you to do so; manually installed certificates also
 require separate management.
 Remote Cloudflare device/user records, OmniCloud accounts and stored tenant data

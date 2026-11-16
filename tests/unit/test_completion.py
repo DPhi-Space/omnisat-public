@@ -52,3 +52,17 @@ def test_login_and_mode_queue_control_completions():
         "real",
         "all",
     ]
+
+
+def test_interactive_mode_completions():
+    from prompt_toolkit.document import Document
+
+    from omnicloud_cli.completion import CustomerCompleter
+
+    completer = CustomerCompleter([], [], queue_controls=True)
+    assert "mode" in {c.text for c in completer.get_completions(Document("mo"), None)}
+    assert {c.text for c in completer.get_completions(Document("mode "), None)} == {
+        "real",
+        "realistic",
+        "dev",
+    }

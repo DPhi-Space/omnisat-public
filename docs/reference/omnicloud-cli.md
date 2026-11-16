@@ -441,6 +441,19 @@ readable without color; `NO_COLOR=1` disables color. Direct sessions without a
 gateway use a neutral prompt. Startup status messages go to stderr, preserving
 one-shot JSON stdout.
 
+### Saved launch
+
+Guided setup writes one username/tenant pair, the configured endpoint, and
+`mode: realistic` in owner-only, gitignored `config/client.local.json`.
+`./run.sh` starts `.venv/bin/omnicloud-cli` with that configuration, resolving
+paths relative to the launcher and forwarding arguments unchanged. It also works
+when invoked by path from another directory. Missing installation or saved login
+reports the setup command. CLI flags and authentication environment variables
+retain their normal behavior; passwords and tokens are never stored in this file.
+Rerunning setup replaces the pair. Uninstall retains the file; delete it manually
+to remove the saved login. Setup and later launches start in REAL unless an
+explicit launch flag overrides the saved mode.
+
 ### Interactive workspace
 
 Queued gateway sessions in both DEV and REALISTIC use independent command/input
@@ -449,8 +462,11 @@ and responses the remaining three quarters. Only `--layout right` (also the
 JSON `layout` default) is supported. Unsuitable terminals retain a line-oriented
 fallback; direct sessions and one-shot/JSON commands keep their existing presentation.
 
-Ctrl-Space switches between REALISTIC and DEV, updating the prompt, borders,
-status and the mode for subsequent submissions. Typed input and pending operations
+`mode` displays the selected mode. `mode real` (or `mode realistic`) and
+`mode dev` set it in both full-screen and inline sessions. Use these portable
+commands on macOS as well. Ctrl-Space is an optional Linux convenience using
+the same mode setter. Mode changes update the prompt, borders and status for
+subsequent submissions; they are not persisted for the next launch. Typed input and pending operations
 are preserved. Each operation captures its mode at submission and retains it while
 pending, active, or awaiting a safe retry. The four-line footer shows the selected mode and SIM time on its first line,
 then the selected mode’s command, uplink and downlink queues in aligned columns.
@@ -506,6 +522,23 @@ and a resize notice.
 `login` uses a masked credential prompt excluded from transcripts and
 history. Ctrl-C clears command input while background work continues. Quit/EOF
 restores the terminal before any warning about interrupted remote work is printed.
+
+
+Drag to select text within Commands or Responses and release to copy plain
+text, including displayed line breaks and table content. Selection is clamped to
+the starting pane and excludes outer pane borders, the footer and password input.
+Only that pane's content freezes during the drag: new output is collected and
+reconciled on release, while operations and the footer keep updating. The wheel
+scrolls the selected pane; holding a drag at an edge scrolls at a bounded rate.
+Escape or resize cancels without copying. A click alone does not copy. Brief
+footer feedback reports copy success or an actionable failure.
+
+Clipboard transport uses `pbcopy` on macOS, `wl-copy` on Wayland, and `xclip`
+on X11, sending text through stdin. Linux setup offers installation of missing
+utilities after package-manager approval. A desktop clipboard service is needed;
+selection remains usable in unsupported/headless environments. This pane-managed
+selection replaces native terminal dragging in the full-screen workspace; inline
+sessions retain the terminal's selection behavior.
 
 ### Queue execution
 

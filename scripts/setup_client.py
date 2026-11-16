@@ -650,6 +650,62 @@ def install_cli(root):
     return root / ".venv/bin/omnicloud-cli"
 
 
+def install_clipboard(name, release):
+    if name != "Linux":
+        return
+    if os.environ.get("WAYLAND_DISPLAY"):
+        utility, package = "wl-copy", "wl-clipboard"
+    elif os.environ.get("DISPLAY"):
+        utility = package = "xclip"
+    else:
+        show(
+            "ACTION REQUIRED",
+            "Clipboard needs a desktop session; text selection remains available.",
+        )
+        return
+    if shutil.which(utility):
+        return
+    action = (
+        f"sudo pacman -Syu --needed {package} (includes a system upgrade)"
+        if is_arch(release)
+        else f"sudo apt-get update and sudo apt-get install {package}"
+    )
+    if not ask(f"Install {package} for copy-on-release using {action}?"):
+        show("ACTION REQUIRED", f"Install {package} later to enable clipboard copying.")
+        return
+    if is_arch(release):
+        run(["sudo", "pacman", "-Syu", "--needed", package], timeout=None)
+    else:
+        run(["sudo", "apt-get", "update"], timeout=None)
+        run(["sudo", "apt-get", "install", package], timeout=None)
+
+
+def save_login(root, username, tenant):
+    directory = root / "config"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "client.local.json"
+    descriptor, temporary = tempfile.mkstemp(prefix=".client-", dir=directory)
+    try:
+        with os.fdopen(descriptor, "w") as output:
+            os.fchmod(output.fileno(), 0o600)
+            json.dump(
+                {
+                    "username": username,
+                    "tenant": tenant,
+                    "endpoint": ENDPOINT,
+                    "mode": "realistic",
+                },
+                output,
+                indent=2,
+            )
+            output.write("\n")
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return path
+
+
 def check_ground(ca):
     context = ssl.create_default_context()
     context.load_verify_locations(cafile=str(ca))
@@ -898,6 +954,9 @@ def uninstall(root, name, release=None):
         "The repository, certificates in the repository, test/data files, Python, Homebrew and shared dependencies are kept."
     )
     print(
+        "Saved login config/client.local.json is kept; delete it manually to remove it."
+    )
+    print(
         "Cloudflare dashboard device/user records and OmniCloud accounts are not deleted."
     )
     if input("Type UNINSTALL to proceed: ").strip() != "UNINSTALL":
@@ -969,7 +1028,7 @@ def main(argv=None):
         return
     headless = arguments == ["--headless"]
     if arguments and not headless:
-        raise SetupError("Unknown argument. Use bash scripts/setup-client.sh --help.")
+        raise SetupError("Unknown argument. Use bash scripts/setup.sh --help.")
     if headless and name != "Linux":
         raise SetupError("Terminal service-token setup currently supports Linux only.")
     ca = ROOT / "certs/omnicloud-platform-root-ca.crt"
@@ -1025,14 +1084,16 @@ def main(argv=None):
     configure_hostname()
     check_ground(ca)
     show("OK", f"Ground ready: {ENDPOINT}")
+    install_clipboard(name, release)
     step(8, "Launch OmniCloud CLI")
     username, tenant = identity("OmniCloud username: "), identity("Tenant ID: ")
-    command = [str(cli), username, tenant, "--endpoint", ENDPOINT, "--dev"]
+    config = save_login(ROOT, username, tenant)
+    command = [str(cli), "--config", str(config)]
     print(
-        "DEV mode skips communication-window waits. Enter your application password only at the CLI's masked prompt."
+        "REAL mode waits for communication windows. Enter your application password only at the CLI's masked prompt."
     )
     print(
-        "Repeat login in a new terminal with:\n" + shlex.join(command),
+        "Repeat login in a new terminal with:\n" + shlex.quote(str(ROOT / "run.sh")),
         flush=True,
     )
     environment = dict(os.environ)

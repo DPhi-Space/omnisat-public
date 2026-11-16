@@ -11,3 +11,5 @@ build/
 /capture.json
 /telemetry-query.json
 /.archive/
+
+/config/client.local.json

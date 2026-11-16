@@ -90,6 +90,7 @@ def _overview(parser):
             ]
         )
     row("help (h) [COMMAND]", "Open this reference or a command's help.")
+    row("mode [real|dev]", "Show or set the selected mode; realistic aliases real.")
     row("clear (c)", "Clear the command transcript.")
     row("quit (q), exit", "Exit; pending commands are discarded.")
     lines.append([("muted", "  Example: help storage uplink")])
@@ -113,7 +114,10 @@ def _overview(parser):
     heading("Layout and shortcuts")
     lines.append([("command", "  layout right")])
     for label, description in (
-        ("Ctrl-Space", "Switch REAL / DEV for subsequent commands."),
+        (
+            "Ctrl-Space",
+            "Linux convenience: switch REAL / DEV; portable: mode real|dev.",
+        ),
         ("F6", "Switch focus between input and responses."),
         ("PgUp/PgDn, Ctrl-Home/End", "Scroll responses; mouse wheel also works."),
         ("Ctrl-L", "Clear commands; preserve input and responses."),
@@ -122,7 +126,8 @@ def _overview(parser):
         ("F1, Ctrl+/, help", "Open help; F1 or Ctrl+/ also closes it."),
         ("j/k, ↑/↓", "Scroll help down/up."),
         ("PgUp/PgDn, Home/End", "Page through help or jump to its ends."),
-        ("Escape", "Close help/completion or return to input."),
+        ("Drag, release", "Select within one pane; release copies; Escape cancels."),
+        ("Escape", "Cancel selection, close help/completion or return to input."),
     ):
         row(label, description, "key")
 
@@ -154,6 +159,18 @@ def _overview(parser):
 def help_document(parser, words=()):
     if not words:
         return _overview(parser)
+    if words[0] == "mode":
+        return HelpDocument(
+            [
+                [("heading", "Usage: mode [real|realistic|dev]")],
+                [
+                    (
+                        "",
+                        "Show the selected mode, or set it for subsequent operations. Session only.",
+                    )
+                ],
+            ]
+        )
     output = io.StringIO()
     success = True
     with redirect_stdout(output), redirect_stderr(output):

@@ -3,7 +3,7 @@
 set -euo pipefail
 setup_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ "${1:-}" == --help ]]; then
-  echo 'Usage: bash scripts/setup-client.sh [--uninstall | --headless]'
+  echo 'Usage: bash scripts/setup.sh [--uninstall | --headless]'
   echo 'Guided macOS / Ubuntu / Debian / Arch Linux (including Omarchy) setup. Requires an interactive terminal.'
   exit 0
 fi
