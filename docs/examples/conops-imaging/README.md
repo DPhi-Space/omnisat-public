@@ -178,9 +178,13 @@ coordinates, the capture start and end from camera-service, and `duration_s`.
 
 ## Before you rerun it
 
-After every source change, choose a new `image.tag` in `image-build.yaml` and use
-the same tag in `workload.yaml`. Workers cache images by tag, so reusing a tag
-can silently run an older build. Use a new idempotency key for every run:
+After every source change, upload the changed sources and wait for a new Image
+Build to succeed before submitting a new Run. You can reuse `image.tag`; keep
+the image reference in `workload.yaml` consistent with the build result. New
+workload containers resolve the tag on every start, including restarts, so the
+registry must be available. Moving the tag does not restart running containers.
+Use a digest reference for a fixed image identity, and a new idempotency key
+for every run:
 
 ```text
 dphi> run create docs/examples/conops-imaging/workload.yaml --idempotency-key conops-imaging-run-v2

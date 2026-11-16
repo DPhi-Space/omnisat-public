@@ -22,7 +22,7 @@ dockerfilePath: Dockerfile.conops-imaging
 contextPath: conops-imaging
 image:
   repository: conops/imaging
-  # Use a new tag after every source change. Reusing a cached tag can run an older image.
+  # Tags may be reused after a successful rebuild. Use a digest in workloads for fixed identity.
   tag: v2
 buildArgs:
   DEVPI_SIMPLE_URL: http://devpi.artifacts:3141/root/pypi/+simple/
