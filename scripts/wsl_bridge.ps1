@@ -76,7 +76,7 @@ try {
                 $source = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($config.launcher))
                 $staged = [IO.Path]::GetTempFileName() + '.exe'
                 try {
-                    Add-Type -TypeDefinition $source -Language CSharp -ReferencedAssemblies @('System.dll', 'System.Core.dll', 'System.Runtime.Serialization.dll', 'System.Windows.Forms.dll') -OutputAssembly $staged -OutputType WindowsApplication
+                    Add-Type -TypeDefinition $source -Language CSharp -ReferencedAssemblies @('System.dll', 'System.Core.dll', 'System.Xml.dll', 'System.Runtime.Serialization.dll', 'System.Windows.Forms.dll') -OutputAssembly $staged -OutputType WindowsApplication
                     $null = New-Item -ItemType Directory -Force -Path $bridgeRoot
                     Move-Item -Force -LiteralPath $staged -Destination $launcherPath
                 } finally {
