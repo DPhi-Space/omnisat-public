@@ -156,18 +156,34 @@ Other VPNs are not disabled automatically; if ground cannot be reached or transf
 stall while another VPN is active, contact pilot support about the network path.
 Browser authentication and OS approval cannot be completed unattended.
 
-On supported Linux distributions, setup uses Cloudflare's normal browser enrollment.
-Complete email authentication, allow **Open Cloudflare One**, and keep the app open
-until setup verifies registration. Setup also prints
-`https://dphispace.cloudflareaccess.com/warp`; click it in a terminal that supports
-links, or copy it into your browser. On WSL, this lets you sign in using your
-Windows default browser.
-If registration times out (for example, Windows handles the callback instead of
-WSL), setup offers manual callback entry. Copy the link address of **Open Cloudflare
-One** in the browser, starting with `com.cloudflare.warp://`, and paste it at the
-hidden prompt. Setup passes it to the WSL client and verifies registration before
-connecting. Treat this callback as a secret; do not share it. You can also retry,
-cancel, or use administrator-provisioned `--headless` service-token enrollment.
+On supported Linux distributions, setup uses Cloudflare's browser enrollment.
+Complete email authentication and allow **Open Cloudflare One Client** when prompted.
+Setup prints the enrollment URL supplied by WARP; use that URL rather than a saved
+or bare `/warp` link, which can omit the active enrollment session.
+
+On **WSL**, setup installs a per-user Windows callback bridge under
+`%LOCALAPPDATA%\OmniCloud\WslEnrollment`. Open the printed URL in Edge (or another
+Windows browser), sign in, and allow the browser's **Open** prompt. The bridge
+forwards the callback immediately to the Linux client in the distribution and user
+running setup. No developer tools or token copying are required. Setup verifies
+registration in `dphispace` before connecting. Finish browser authentication promptly;
+callbacks can expire within a minute. If setup reports expiration, rerun it for a
+fresh attempt.
+
+The bridge requires Windows interop and Windows PowerShell with permission to
+compile a small .NET launcher and register a per-user URL handler. It does not
+replace another application's `com.cloudflare.warp` handler or an explicit Windows
+default-app selection. If setup reports a conflict, review the association in
+Windows Settings; no existing handler is removed automatically. Only one WSL
+enrollment can be active per Windows user; abandoned attempts expire after five
+minutes. The handler remains installed for future setup attempts and reports an
+error if opened without an active attempt. Uninstall removes unchanged,
+installer-owned bridge files and registration. WSL-only certificate trust still
+does not install certificates into Windows.
+
+On other platforms, if browser handoff times out, setup offers hidden manual
+callback entry, retry, or cancellation. Administrator-provisioned `--headless`
+service-token enrollment is also available on supported Linux distributions.
 The Linux background `warp-svc` service must remain running, independently of the
 GUI; setup checks it and offers to start it with sudo if needed. If WSL lacks
 systemd, setup reports that separately from incomplete registration.

@@ -3,6 +3,7 @@
 import fcntl
 import getpass
 import hashlib
+import importlib.util
 import json
 import os
 import platform
@@ -18,10 +19,10 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
 import warnings
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 TEAM = "dphispace"
@@ -500,6 +501,15 @@ def remove_macos_warp_config():
     )
 
 
+def wsl_bridge():
+    spec = importlib.util.spec_from_file_location(
+        "omnicloud_wsl_enrollment", Path(__file__).with_name("wsl_enrollment.py")
+    )
+    bridge = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bridge)
+    return bridge
+
+
 def manual_enrollment():
     show(
         "ACTION REQUIRED",
@@ -545,6 +555,14 @@ def manual_enrollment():
 
 def enroll():
     registration = warp_json("registration", "show")
+    bridge = wsl_bridge()
+    if registration is None and bridge.is_wsl():
+        if not ask("Start browser enrollment with the Windows-to-WSL callback bridge?"):
+            raise SetupError("Enrollment cancelled; rerun setup to resume.")
+        try:
+            registration = bridge.enroll(lambda: warp_json("registration", "show"), show)
+        except bridge.BridgeError as error:
+            raise SetupError(str(error)) from None
     while registration is None:
         show(
             "ACTION REQUIRED",
@@ -552,17 +570,14 @@ def enroll():
         )
         if not ask("Start browser enrollment?"):
             raise SetupError("Enrollment cancelled; rerun setup to resume.")
-        show(
-            "ACTION REQUIRED",
-            "If the browser does not open, click the URL below or copy it into "
-            "your Windows default browser when using WSL:",
-        )
-        print(f"https://{TEAM}.cloudflareaccess.com/warp", flush=True)
-        run(
+        result = run(
             ["warp-cli", "--accept-tos", "registration", "new", TEAM],
             capture=True,
             timeout=120,
         )
+        for url in bridge.enrollment_urls(result.stdout):
+            show("ACTION REQUIRED", "Click this enrollment URL or copy it into your browser:")
+            print(url, flush=True)
         end = time.monotonic() + 120
         while time.monotonic() < end:
             registration = warp_json("registration", "show")
@@ -998,6 +1013,8 @@ def uninstall(root, name, release=None):
     print(f"  - {target} (including an existing CLI installation)")
     if name == "Linux":
         print("  - cloudflare-warp, its enrollment/settings and diagnostic logs")
+        if wsl_bridge().is_wsl():
+            print("  - unchanged OmniCloud Windows-to-WSL callback bridge files and protocol registration")
         if not arch:
             print("  - the standard Cloudflare apt source and its unshared signing key")
     else:
@@ -1015,6 +1032,11 @@ def uninstall(root, name, release=None):
     )
     if input("Type UNINSTALL to proceed: ").strip() != "UNINSTALL":
         raise SetupError("Uninstall cancelled; nothing was removed.")
+    bridge = wsl_bridge()
+    try:
+        bridge.remove()
+    except bridge.BridgeError as error:
+        raise SetupError(str(error)) from None
     if shutil.which("warp-cli"):
         # A stopped daemon is fine: package removal must also work offline.
         run(

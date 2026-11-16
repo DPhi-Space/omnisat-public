@@ -265,7 +265,7 @@ def test_browser_enrollment_verifies_callback_then_connects(capsys):
                 {"status": "Connected"},
             ],
         ),
-        patch.object(S, "run") as run,
+        patch.object(S, "run", return_value=SimpleNamespace(stdout="Open https://dphispace.cloudflareaccess.com/warp?session=fixture")) as run,
         patch.object(S, "ask", return_value=True),
         patch.object(S.time, "sleep"),
     ):
@@ -274,7 +274,7 @@ def test_browser_enrollment_verifies_callback_then_connects(capsys):
         ["warp-cli", "--accept-tos", "registration", "new", S.TEAM],
         ["warp-cli", "--accept-tos", "connect"],
     ]
-    assert f"https://{S.TEAM}.cloudflareaccess.com/warp\n" in capsys.readouterr().out
+    assert f"https://{S.TEAM}.cloudflareaccess.com/warp?session=fixture\n" in capsys.readouterr().out
 
 
 def test_callback_timeout_does_not_connect():
@@ -942,3 +942,37 @@ def test_manual_callback_failure_or_missing_registration(fails, capsys):
             assert S.manual_enrollment() is None
     captured = capsys.readouterr()
     assert "secret" not in captured.out + captured.err
+
+
+def test_wsl_enrollment_routes_to_bridge_before_connect():
+    bridge = Mock()
+    bridge.is_wsl.return_value = True
+    bridge.BridgeError = RuntimeError
+    bridge.enroll.return_value = {"account": {"organization": S.TEAM}}
+    with (
+        patch.object(S, "wsl_bridge", return_value=bridge),
+        patch.object(S, "warp_json", side_effect=[None, {"status": "Connected"}]),
+        patch.object(S, "ask", return_value=True),
+        patch.object(S, "run") as run,
+    ):
+        S.enroll()
+    bridge.enroll.assert_called_once()
+    assert [call.args[0] for call in run.call_args_list] == [["warp-cli", "--accept-tos", "connect"]]
+
+
+def test_wsl_bridge_failure_does_not_connect_or_enter_manual_fallback():
+    bridge = Mock()
+    bridge.is_wsl.return_value = True
+    bridge.BridgeError = RuntimeError
+    bridge.enroll.side_effect = RuntimeError("Protocol conflict")
+    with (
+        patch.object(S, "wsl_bridge", return_value=bridge),
+        patch.object(S, "warp_json", return_value=None),
+        patch.object(S, "ask", return_value=True),
+        patch.object(S, "run") as run,
+        patch.object(S, "manual_enrollment") as manual,
+    ):
+        with pytest.raises(S.SetupError, match="Protocol conflict"):
+            S.enroll()
+    run.assert_not_called()
+    manual.assert_not_called()
