@@ -112,8 +112,10 @@ def make_workspace(monkeypatch):
             input=pipe,
             output=output,
         )
+
         async def idle():
             await asyncio.Event().wait()
+
         view.queue.clock.run = idle
         view.queue.predictions.run = idle
         return view
@@ -349,10 +351,7 @@ async def test_shutdown_warning_prints_after_application_exits(
             await asyncio.wait_for(task, 2)
             assert not view.app.is_running
             assert view.queue.records[0].state == "unknown"
-            assert any(
-                "inspect remote work" in str(message)
-                for message in messages
-            )
+            assert any("inspect remote work" in str(message) for message in messages)
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
@@ -691,7 +690,12 @@ async def test_compact_idrs_status_updates_preserve_input(make_workspace, layout
                 view.status.connection = state
                 view.status.invalidate()
                 expected = f"IDRS  {icon} | ≡ 0 | ▶ —"
-                await eventually(lambda: expected in screen_text(view))
+                await eventually(
+                    lambda: (
+                        " ".join(expected.split())
+                        in " ".join(screen_text(view).split())
+                    )
+                )
                 assert view.app.current_buffer.text == "partially typed"
                 assert "IDRS  " + icon + " connected" not in screen_text(view)
                 assert "disconnected" not in screen_text(view)
@@ -941,3 +945,66 @@ async def test_last_response_remains_visible_above_four_line_footer(make_workspa
             if view.app and view.app.is_running:
                 view.app.exit()
             await asyncio.wait_for(task, 3)
+
+
+def test_scroll_redraw_does_not_rescan_response_history(make_workspace):
+    from prompt_toolkit.application.current import get_app
+    from prompt_toolkit.formatted_text import FormattedText
+    from rich.text import Text
+
+    class CountedText(FormattedText):
+        reads = 0
+
+        def __iter__(self):
+            self.reads += 1
+            return super().__iter__()
+
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        view.append(lambda console: console.print(Text("response line\n" * 2000)))
+        snapshot = CountedText(view.formatted_response)
+        view.formatted_response = snapshot
+        view.response_control.create_content(80, 20)
+        snapshot.reads = 0
+        for _ in range(20):
+            get_app().render_counter += 1
+            view.scroll(-1)
+            view.response_control.preferred_width(80)
+            content = view.response_control.create_content(80, 20)
+            assert content.get_line(view.position())
+        assert snapshot.reads == 0, "Scrolling rescans the complete response history"
+
+
+def test_response_line_index_refreshes_on_append_and_resize(make_workspace):
+    from rich.text import Text
+
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        view.append(lambda console: console.print(Text("first\nsecond")))
+        before = view.response_control.create_content(80, 20)
+        assert "first" in "".join(text for _, text in before.get_line(0))
+        view.append(lambda console: console.print(Text("third long response " * 10)))
+        appended = view.response_control.create_content(80, 20)
+        assert appended.line_count > before.line_count
+        view.reconcile_responses(width=20, height=10)
+        resized = view.response_control.create_content(20, 10)
+        assert resized.line_count > appended.line_count
+        assert before.get_line(0) == appended.get_line(0)
+
+
+@pytest.mark.parametrize("mode,label", [("dev", "DEV"), ("realistic", "REAL")])
+def test_response_heading_uses_only_captured_mode(make_workspace, mode, label):
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        view.status.mode = "realistic" if mode == "dev" else "dev"
+        record = SimpleNamespace(
+            id=18,
+            mode=mode,
+            queue_name="commands",
+            args=SimpleNamespace(command="storage"),
+            state="completed",
+            result={"files": []},
+        )
+        view.result(record)
+        assert f"#18 [{label}] storage response" in view.ansi
+        assert f"[{mode} commands]" not in view.ansi

@@ -56,16 +56,20 @@ def test_queue_idle_active_and_pause_display():
         lambda message: None,
     )
     queue.authentication = "authenticated"
-    assert queue.label().splitlines()[1].rstrip() == "IDRS  ○ | ≡ 0 | ▶ — commands"
+    queue.footer_width = lambda: 120
+
+    def cells():
+        return [cell.strip() for cell in queue.label().splitlines()[1].split(" | ")]
+
+    assert cells() == ["IDRS  ○", "≡ 0", "▶ — commands", ""]
     pending = QueuedCommand(7, SimpleNamespace(command="storage"), mode="dev")
-    active = QueuedCommand(6, SimpleNamespace(command="storage"), state="active", mode="dev")
+    active = QueuedCommand(
+        6, SimpleNamespace(command="storage"), state="active", mode="dev"
+    )
     queue.records.extend([active, pending])
     queue.queues[(queue.status.mode, "commands")].active = active
     queue.pause_reason = "unknown outcome"
-    assert (
-        queue.label().splitlines()[1].rstrip()
-        == "IDRS  ○ | ≡ 1 | ▶ #6 commands | ⏸ unknown outcome"
-    )
+    assert cells() == ["IDRS  ○", "≡ 1", "▶ #6 commands", "⏸ unknown outcome"]
     assert "auth" not in queue.label().splitlines()[1].rstrip()
     assert "pending:" not in queue.label().splitlines()[1].rstrip()
     assert "GSM" not in queue.label().splitlines()[1].rstrip()

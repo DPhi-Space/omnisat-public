@@ -177,5 +177,13 @@ def transfer_fragments(progress, width, *, tick=0):
         )
         base = f"{label} [{bar}] {detail}{suffix}"
     if len(base) > width:
-        base = label if len(label) <= width else ""
+        short = {
+            "confirming": "confirm",
+            "authenticating": "auth",
+            "waiting_channel": "wait",
+            "fetch_queued": "fetch queue",
+        }.get(progress.phase, progress.phase)
+        base = f"{label} {short}"
+        if len(base) > width:
+            base = label if len(label) <= width else ""
     return [("" if "NO_COLOR" in os.environ else color, base)]

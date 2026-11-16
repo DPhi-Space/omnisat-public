@@ -16,7 +16,8 @@ from prompt_toolkit.application import in_terminal
 from prompt_toolkit.data_structures import Point
 from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition
-from prompt_toolkit.formatted_text import ANSI, FormattedText
+from prompt_toolkit.formatted_text import ANSI, FormattedText, fragment_list_width
+from prompt_toolkit.formatted_text.utils import split_lines
 from prompt_toolkit.history import DummyHistory, InMemoryHistory
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import HSplit, Layout, ScrollOffsets, VSplit, Window
@@ -26,7 +27,7 @@ from prompt_toolkit.layout.containers import (
     Float,
     FloatContainer,
 )
-from prompt_toolkit.layout.controls import FormattedTextControl
+from prompt_toolkit.layout.controls import FormattedTextControl, UIContent
 from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.layout.processors import PasswordProcessor
@@ -64,10 +65,39 @@ class ResponseEntry:
 class ResponseControl(FormattedTextControl):
     def __init__(self, workspace):
         self.workspace = workspace
+        self._response_snapshot = None
+        self._response_lines = [[]]
+        self._response_preferred_width = 0
         super().__init__(
             workspace.response_text,
             focusable=True,
             get_cursor_position=lambda: Point(x=0, y=workspace.position()),
+        )
+
+    def _index_response(self):
+        # FormattedTextControl scans and splits every fragment on each redraw.
+        # Responses are immutable snapshots, so index once per content/width
+        # change and let Window request just the visible lines while scrolling.
+        snapshot = self.workspace.response_text()
+        if snapshot is not self._response_snapshot:
+            self._response_lines = list(split_lines(snapshot))
+            self._response_preferred_width = max(
+                (fragment_list_width(line) for line in self._response_lines), default=0
+            )
+            self._response_snapshot = snapshot
+
+    def preferred_width(self, max_available_width):
+        self._index_response()
+        return self._response_preferred_width
+
+    def create_content(self, width, height):
+        self._index_response()
+        lines = self._response_lines
+        return UIContent(
+            get_line=lambda index: lines[index],
+            line_count=len(lines),
+            cursor_position=Point(x=0, y=self.workspace.position()),
+            show_cursor=False,
         )
 
     def mouse_handler(self, mouse_event):
@@ -203,7 +233,7 @@ class Workspace:
         def render(console):
             console.print(
                 Text(
-                    f"#{record.id} [{record.mode} {record.queue_name}] {record.args.command} response",
+                    f"#{record.id} [{'DEV' if record.mode == 'dev' else 'REAL'}] {record.args.command} response",
                     style="bold",
                 )
             )

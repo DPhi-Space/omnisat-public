@@ -314,7 +314,7 @@ async def test_cancel_unlimited_connectivity_wait_advances_once(
     first, second = submit(queue), submit(queue)
     await eventually(lambda: first.context is not None and first.context.waiting)
     assert first.context.remaining is None
-    assert "#1" in queue.label() and "waiting connectivity" in queue.label()
+    assert "#1" in queue.label() and "waiting link" in queue.label()
     # It remains an active, unlimited wait even when the selected mode changes.
     queue.toggle_mode()
     await asyncio.sleep(0.03)

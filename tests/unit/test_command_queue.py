@@ -796,7 +796,7 @@ def test_queue_status_shares_its_corresponding_link_row(setup_queue):
     import time
 
     queue, _, _ = setup_queue
-    queue.footer_width = lambda: 140
+    queue.footer_width = lambda: 160
     queue.clients = (object(), object())
     queue.predictions.received = time.monotonic()
     window = {
@@ -1089,3 +1089,54 @@ async def test_shutdown_accounts_for_six_active_and_pending_operations(
         assert worker.done()
     finally:
         await queue.close(worker)
+
+
+@pytest.mark.parametrize("width", [60, 79, 80, 100, 120, 160])
+def test_footer_columns_stay_fixed_across_transfer_and_pause_changes(
+    setup_queue, width
+):
+    from prompt_toolkit.utils import get_cwidth
+
+    from omnicloud_cli.transfer_progress import TransferProgress
+
+    queue, _, _ = setup_queue
+    queue.footer_width = lambda: width
+
+    def forecast(band, available):
+        return [
+            ("", "SBand " if band == "sband" else "XBand "),
+            ("ansigreen", "●"),
+            ("", " PASS: Station 東京"),
+        ]
+
+    queue.predictions.band_fragments = forecast
+
+    def boundaries():
+        rows = queue.label().splitlines()[1:]
+        assert all(get_cwidth(row) <= width for row in rows)
+        return [
+            [get_cwidth(row[:i]) for i, char in enumerate(row) if char == "|"]
+            for row in rows
+        ]
+
+    idle = boundaries()
+    state = queue.queues["realistic", "downlink"]
+    state.active = SimpleNamespace(id=12345678901234567890, transfer=None, context=None)
+    for phase in (
+        "fetching",
+        "waiting_channel",
+        "simulating",
+        "receiving",
+        "saving",
+        "complete",
+    ):
+        state.active.transfer = TransferProgress("downlink", 500, 1000, phase)
+        assert boundaries() == idle
+    state.pause_reason = "authentication needs attention " * 5
+    assert boundaries() == idle
+    if width >= 80:
+        rows = queue.label().splitlines()
+        assert rows[2].index("PASS") == rows[3].index("PASS")
+    state.active = None
+    state.pause_reason = None
+    assert boundaries() == idle

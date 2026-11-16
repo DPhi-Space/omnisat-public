@@ -245,11 +245,43 @@ class CommandQueue:
                     state,
                 )
             )
-        widths = [
-            max(cell_width(cells[column]) for cells, _, _ in rows)
-            for column in range(3)
-        ]
-        detail_width = max(0, min(max(15, width // 3), width - sum(widths) - 9))
+        # Reserve the same slots whether queues are idle, active or paused.
+        # Only resizing the terminal changes column boundaries.
+        widths = (
+            [9, 8, 24, 32]
+            if width >= 120
+            else (
+                [9, 6, 18, 16]
+                if width >= 80
+                else ([9, 5, 16, 12] if width >= 60 else [8, 5, max(3, width - 30), 8])
+            )
+        )
+        detail_width = widths[3]
+
+        def fit(cell, budget, *, pad=True):
+            if budget <= 0:
+                return []
+            result = list(cell)
+            if cell_width(result) > budget:
+                result = []
+                used = 0
+                for style, text in cell:
+                    clipped = ""
+                    for char in text:
+                        size = get_cwidth(char)
+                        if used + size > budget - 1:
+                            break
+                        clipped += char
+                        used += size
+                    if clipped:
+                        result.append((style, clipped))
+                    if len(clipped) != len(text):
+                        break
+                result.append(("", "…"))
+            if pad:
+                result.append(("", " " * max(0, budget - cell_width(result))))
+            return result
+
         for cells, _, state in rows:
             active = state.active
             if active and active.transfer:
@@ -259,7 +291,7 @@ class CommandQueue:
                     )
                 )
             elif active and active.context and active.context.waiting:
-                cells[3].append(("", "waiting connectivity"))
+                cells[3].append(("", "waiting link"))
             pause = "authentication" if self.needs_credentials else state.pause_reason
             if pause:
                 cells[3].append(
@@ -268,35 +300,25 @@ class CommandQueue:
                         (" " if cells[3] else "") + f"⏸ {pause}",
                     )
                 )
-        widths.append(max(cell_width(cells[3]) for cells, _, _ in rows))
-        if not widths[3]:
-            widths.pop()
-        prefix_width = sum(widths) + 3 * len(widths)
+        available = max(0, width - sum(widths) - 12)
         for cells, band, _ in rows:
-            forecast = []
-            available = max(0, width - prefix_width)
+            fragments.append(("", "\n"))
+            row = []
+            for column, budget in enumerate(widths):
+                if column:
+                    row.append(("", " | "))
+                row.extend(fit(cells[column], budget))
             if band and available >= 16:
                 forecast = list(
-                    self.predictions.band_fragments(band, available + 7)[2:]
+                    self.predictions.band_fragments(band, max(256, available + 7))[2:]
                 )
-                if not fragment_list_to_text(forecast).strip():
-                    forecast = []
-                elif forecast:
+                if forecast:
                     style, text = forecast[0]
                     forecast[0] = (style, text.lstrip())
-            last = 3 if widths and len(widths) == 4 and cells[3] else 2
-            if forecast:
-                last = len(widths)
-                cells = cells[: len(widths)] + [forecast]
-            fragments.append(("", "\n"))
-            for column in range(last + 1):
-                if column:
-                    fragments.append(("", " | "))
-                fragments.extend(cells[column])
-                if column < last:
-                    fragments.append(
-                        ("", " " * (widths[column] - cell_width(cells[column])))
-                    )
+                row.append(("", " | "))
+                row.extend(fit(forecast, available, pad=False))
+            # Tiny terminals retain the leading state without wrapping rows.
+            fragments.extend(fit(row, max(0, width), pad=False))
         return fragments
 
     def transfer_update(self, snapshot: TransferProgress, record=None) -> None:

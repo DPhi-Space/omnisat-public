@@ -173,7 +173,7 @@ PassPredictions.run = forecasts
         terminal.send("partial")
         terminal.until(
             lambda: any(
-                "SBand ○" in line and "11-11 14:32 -> 14:39" in line
+                "SBand ○" in line and "11-11 14:32" in line
                 for line in terminal.screen.display
             )
         )
@@ -221,7 +221,7 @@ cli._execute = simulate_upload
         terminal.until(lambda: "sim 100%" in "\n".join(terminal.screen.display))
         termios.tcsetwinsize(terminal.master, (24, 65))
         terminal.screen.resize(lines=24, columns=65)
-        terminal.until(lambda: "confirming" in "\n".join(terminal.screen.display))
+        terminal.until(lambda: "confirm" in "\n".join(terminal.screen.display))
         terminal.until(lambda: b"C" in terminal.signals)
         terminal.until(
             lambda: "dphi> partial" in terminal.screen.display[terminal.screen.cursor.y]
