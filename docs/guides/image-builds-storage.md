@@ -105,6 +105,16 @@ Open `docs/examples/build-storage/workload.yaml` and replace its complete
 important even when the repository and tag are unchanged, because your Tenant
 ID is part of the published image path.
 
+After changing sources, wait for a new Image Build to succeed before submitting
+a new Run. You can reuse the same tag: new workload containers resolve it through
+the registry on every start, including restarts. Registry availability is required;
+cached layers may still be reused after resolution. Moving a tag does not restart
+running containers. Use `repository@sha256:...` with the successful build's digest
+when you need a fixed image identity across starts.
+
+Existing native Jobs and Deployments created before this freshness fix retain
+their previous pull policy after an upgrade. Submit a new Run to use the fix.
+
 ## 5. Run the image
 
 ```text
