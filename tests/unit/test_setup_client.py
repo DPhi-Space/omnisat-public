@@ -253,7 +253,7 @@ def test_existing_enrollment_connects_without_registration_new():
     assert run.call_args.args[0] == ["warp-cli", "--accept-tos", "connect"]
 
 
-def test_browser_enrollment_verifies_callback_then_connects():
+def test_browser_enrollment_verifies_callback_then_connects(capsys):
     with (
         patch.object(
             S,
@@ -274,13 +274,14 @@ def test_browser_enrollment_verifies_callback_then_connects():
         ["warp-cli", "--accept-tos", "registration", "new", S.TEAM],
         ["warp-cli", "--accept-tos", "connect"],
     ]
+    assert f"https://{S.TEAM}.cloudflareaccess.com/warp\n" in capsys.readouterr().out
 
 
 def test_callback_timeout_does_not_connect():
     with (
         patch.object(S, "warp_json", return_value=None),
         patch.object(S, "run") as run,
-        patch.object(S, "ask", side_effect=[True, False]),
+        patch.object(S, "ask", side_effect=[True, False, False]),
         patch.object(S.time, "monotonic", side_effect=[0, 121]),
     ):
         with pytest.raises(S.SetupError, match="Enrollment cancelled"):
@@ -899,3 +900,45 @@ def test_banner_unknown_terminal_width_uses_compact_title(capsys):
     ):
         S.banner()
     assert capsys.readouterr().out == "DPHI SPACE\nOmniCloud setup\n"
+
+
+def test_manual_callback_completes_enrollment(capsys):
+    callback = f"com.cloudflare.warp://{S.TEAM}.cloudflareaccess.com/auth?token=secret"
+    with (
+        patch.object(S, "warp_json", side_effect=[None, {"account": {"organization": S.TEAM}}, {"status": "Connected"}]),
+        patch.object(S, "run") as run,
+        patch.object(S, "ask", side_effect=[True, True]),
+        patch.object(S.getpass, "getpass", return_value=callback),
+        patch.object(S.time, "monotonic", side_effect=[0, 121, 122, 123, 124, 125]),
+    ):
+        S.enroll()
+    assert run.call_args_list[1].args[0] == ["warp-cli", "--accept-tos", "registration", "token", callback]
+    assert run.call_args_list[-1].args[0][-1] == "connect"
+    captured = capsys.readouterr()
+    assert "secret" not in captured.out + captured.err
+
+
+@pytest.mark.parametrize("callback", ["", "https://dphispace.cloudflareaccess.com/auth?token=secret", "com.cloudflare.warp://other.cloudflareaccess.com/auth?token=secret", "com.cloudflare.warp://dphispace.cloudflareaccess.com/auth"])
+def test_manual_callback_rejects_invalid_input(callback):
+    with patch.object(S.getpass, "getpass", return_value=callback), patch.object(S, "run") as run:
+        with pytest.raises(S.SetupError):
+            S.manual_enrollment()
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_manual_callback_failure_or_missing_registration(fails, capsys):
+    callback = f"com.cloudflare.warp://{S.TEAM}.cloudflareaccess.com/auth?token=secret"
+    with (
+        patch.object(S.getpass, "getpass", return_value=callback),
+        patch.object(S, "run", side_effect=S.SetupError("warp-cli failed") if fails else None),
+        patch.object(S, "warp_json", return_value=None),
+        patch.object(S.time, "monotonic", side_effect=[0, 121]),
+    ):
+        if fails:
+            with pytest.raises(S.SetupError, match="warp-cli failed"):
+                S.manual_enrollment()
+        else:
+            assert S.manual_enrollment() is None
+    captured = capsys.readouterr()
+    assert "secret" not in captured.out + captured.err

@@ -18,6 +18,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 import warnings
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -499,6 +500,49 @@ def remove_macos_warp_config():
     )
 
 
+def manual_enrollment():
+    show(
+        "ACTION REQUIRED",
+        "In your browser, copy the link address of Open Cloudflare One "
+        "(starting with com.cloudflare.warp://) and paste it below. "
+        "Input is hidden; press Enter without pasting to cancel.",
+    )
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            callback = getpass.getpass("Cloudflare callback URL: ").strip()
+    except (getpass.GetPassWarning, EOFError):
+        raise SetupError("Callback entry requires a terminal with hidden input.") from None
+    if not callback:
+        raise SetupError("Enrollment cancelled; rerun setup to resume.")
+    try:
+        parsed = urlsplit(callback)
+        valid = (
+            parsed.scheme == "com.cloudflare.warp"
+            and parsed.netloc == f"{TEAM}.cloudflareaccess.com"
+            and parsed.path == "/auth"
+            and bool(parsed.query)
+            and not parsed.fragment
+            and not any(character.isspace() or ord(character) < 32 for character in callback)
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise SetupError("Invalid Cloudflare callback URL; rerun setup to retry.")
+    run(
+        ["warp-cli", "--accept-tos", "registration", "token", callback],
+        capture=True,
+        timeout=120,
+    )
+    end = time.monotonic() + 120
+    while time.monotonic() < end:
+        registration = warp_json("registration", "show")
+        if registration is not None:
+            return registration
+        time.sleep(2)
+    return None
+
+
 def enroll():
     registration = warp_json("registration", "show")
     while registration is None:
@@ -508,6 +552,12 @@ def enroll():
         )
         if not ask("Start browser enrollment?"):
             raise SetupError("Enrollment cancelled; rerun setup to resume.")
+        show(
+            "ACTION REQUIRED",
+            "If the browser does not open, click the URL below or copy it into "
+            "your Windows default browser when using WSL:",
+        )
+        print(f"https://{TEAM}.cloudflareaccess.com/warp", flush=True)
         run(
             ["warp-cli", "--accept-tos", "registration", "new", TEAM],
             capture=True,
@@ -519,6 +569,10 @@ def enroll():
             if registration is not None:
                 break
             time.sleep(2)
+        if registration is None and ask(
+            "Registration did not finish. Paste the browser callback manually?"
+        ):
+            registration = manual_enrollment()
         if registration is None and not ask(
             "Registration did not finish. Start fresh browser enrollment?"
         ):

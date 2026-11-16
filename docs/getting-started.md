@@ -158,9 +158,16 @@ Browser authentication and OS approval cannot be completed unattended.
 
 On supported Linux distributions, setup uses Cloudflare's normal browser enrollment.
 Complete email authentication, allow **Open Cloudflare One**, and keep the app open
-until setup verifies registration. Setup no longer accepts pasted callback URLs.
-If browser handoff does not work on WSL, use administrator-provisioned `--headless`
-service-token enrollment. Setup offers a retry or cancellation after registration times out.
+until setup verifies registration. Setup also prints
+`https://dphispace.cloudflareaccess.com/warp`; click it in a terminal that supports
+links, or copy it into your browser. On WSL, this lets you sign in using your
+Windows default browser.
+If registration times out (for example, Windows handles the callback instead of
+WSL), setup offers manual callback entry. Copy the link address of **Open Cloudflare
+One** in the browser, starting with `com.cloudflare.warp://`, and paste it at the
+hidden prompt. Setup passes it to the WSL client and verifies registration before
+connecting. Treat this callback as a secret; do not share it. You can also retry,
+cancel, or use administrator-provisioned `--headless` service-token enrollment.
 The Linux background `warp-svc` service must remain running, independently of the
 GUI; setup checks it and offers to start it with sudo if needed. If WSL lacks
 systemd, setup reports that separately from incomplete registration.
