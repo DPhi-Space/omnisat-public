@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import platform
+import plistlib
 import re
 import shlex
 import shutil
@@ -128,7 +129,6 @@ def install_warp(name, release):
         ):
             raise SetupError("Installation declined.")
         run(["brew", "install", "--cask", "cloudflare-warp"], timeout=None)
-        run(["open", "-a", "Cloudflare WARP"], check=False)
     else:
         codename = release.get("VERSION_CODENAME", "")
         if not re.fullmatch(r"[a-z]+", codename):
@@ -336,6 +336,166 @@ def enroll_headless():
         "Terminal enrollment incomplete. Ask your administrator to check "
         "the service token and Service Auth enrollment policy. "
         "The root-only configuration was retained for review."
+    )
+
+
+MAC_WARP_APP = Path("/Applications/Cloudflare WARP.app")
+MAC_WARP_MDM = Path("/Library/Application Support/Cloudflare/mdm.xml")
+MAC_WARP_PROFILE = Path("/Library/Managed Preferences/com.cloudflare.warp.plist")
+MAC_WARP_CONFIG = (
+    b"<!-- Managed by OmniCloud setup; do not edit for automatic cleanup. -->\n"
+    b"<dict>\n  <key>organization</key><string>dphispace</string>\n"
+    b"  <key>onboarding</key><false/>\n</dict>\n"
+)
+
+
+def accept_cloudflare_terms():
+    print("Review Cloudflare's terms: https://www.cloudflare.com/application/terms/")
+    if not ask("Do you agree to Cloudflare's terms to configure the client?"):
+        raise SetupError("Cloudflare terms were not accepted.")
+
+
+def macos_configuration_team(payload):
+    try:
+        # mdm.xml uses a bare dict; managed preferences can be XML or binary plist.
+        if payload.lstrip().startswith(b"bplist") or b"<plist" in payload:
+            config = plistlib.loads(payload)
+        else:
+            root = ET.fromstring(payload)
+            if root.tag != "dict":
+                raise ValueError
+            config = plistlib.loads(
+                b'<plist version="1.0">' + ET.tostring(root) + b"</plist>"
+            )
+        if (
+            not isinstance(config, dict)
+            or {"configs", "organization_configs"} & config.keys()
+        ):
+            raise ValueError
+        team = config.get("organization")
+        if not isinstance(team, str) or not team.strip():
+            raise ValueError
+        return team.strip().lower()
+    except (
+        ValueError,
+        TypeError,
+        ET.ParseError,
+        plistlib.InvalidFileException,
+    ) as error:
+        raise SetupError(
+            "Existing Cloudflare configuration is unrecognized; ask its administrator to review it. Nothing was replaced."
+        ) from error
+
+
+def prepare_macos_warp():
+    """Called after terms acceptance, before installing or opening the Mac app."""
+    configured = False
+    for path in (MAC_WARP_MDM, MAC_WARP_PROFILE):
+        if path.is_symlink():
+            raise SetupError(
+                "Cloudflare configuration is symlinked; review it manually. Nothing was replaced."
+            )
+        if path.exists():
+            if not path.is_file():
+                raise SetupError(
+                    "Cloudflare configuration is not a regular file; review it manually."
+                )
+            if macos_configuration_team(path.read_bytes()) != TEAM:
+                raise SetupError(
+                    "Cloudflare configuration belongs to another organization. Keep it and contact its administrator."
+                )
+            configured = True
+    installed_cli = shutil.which("warp-cli")
+    if installed_cli or MAC_WARP_APP.exists():
+        if not installed_cli:
+            raise SetupError(
+                "An existing Cloudflare app was found but warp-cli is unavailable. Start the client and check its CLI installation, then rerun setup; nothing was replaced."
+            )
+        try:
+            registration = warp_json("registration", "show")
+        except SetupError as error:
+            raise SetupError(
+                "Cannot inspect the existing Cloudflare registration. Start Cloudflare One Client and rerun setup; nothing was replaced."
+            ) from error
+        if registration is not None:
+            if registration_team(registration) != TEAM:
+                raise SetupError(
+                    "Cloudflare is registered to another organization. Keep that registration and contact its administrator."
+                )
+            show("OK", "Existing dphispace registration preserved")
+            return False
+    if configured:
+        show("OK", "Existing dphispace configuration preserved")
+        return True
+    if not ask(
+        "Preconfigure the dphispace team for Cloudflare using sudo? Browser sign-in and macOS network approvals are still required"
+    ):
+        raise SetupError(
+            "Cloudflare team configuration declined; no configuration was installed."
+        )
+    run(
+        [
+            "sudo",
+            sys.executable,
+            str(ROOT / "scripts/setup_client.py"),
+            "--manage-macos-warp",
+            "add",
+        ]
+    )
+    show("OK", "Cloudflare team preconfigured as dphispace")
+    return True
+
+
+def edit_macos_warp_config(action, path=MAC_WARP_MDM):
+    """Fixed-path privileged helper; never overwrite or adopt existing settings."""
+    if action not in {"add", "remove"}:
+        raise SetupError("Invalid Cloudflare configuration action")
+    for ancestor in (path, *path.parents):
+        if ancestor.is_symlink():
+            raise SetupError("Refusing symlinked Cloudflare configuration")
+    if action == "remove":
+        if path.is_file() and path.read_bytes() == MAC_WARP_CONFIG:
+            path.unlink()
+        return
+    if path.exists():
+        if path.is_file() and macos_configuration_team(path.read_bytes()) == TEAM:
+            return
+        raise SetupError(
+            "Existing Cloudflare configuration requires manual review; nothing was replaced."
+        )
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    directory = path.parent.stat()
+    if directory.st_uid != os.geteuid() or directory.st_mode & 0o022:
+        raise SetupError(
+            "Cloudflare configuration directory has unsafe ownership or permissions"
+        )
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    try:
+        with os.fdopen(fd, "wb") as target:
+            target.write(MAC_WARP_CONFIG)
+            target.flush()
+            os.fchmod(target.fileno(), 0o644)
+            os.fsync(target.fileno())
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+
+
+def remove_macos_warp_config():
+    if MAC_WARP_MDM.is_symlink():
+        raise SetupError(
+            "Cloudflare configuration is symlinked; review it before uninstalling."
+        )
+    if not MAC_WARP_MDM.is_file() or MAC_WARP_MDM.read_bytes() != MAC_WARP_CONFIG:
+        return
+    run(
+        [
+            "sudo",
+            sys.executable,
+            str(ROOT / "scripts/setup_client.py"),
+            "--manage-macos-warp",
+            "remove",
+        ]
     )
 
 
@@ -750,6 +910,8 @@ def uninstall(root, name, release=None):
             check=False,
             timeout=10,
         )
+    if name == "Darwin":
+        remove_macos_warp_config()
     if name == "Linux":
         run(["sudo", "systemctl", "stop", "warp-svc"], capture=True, check=False)
         if arch:
@@ -822,13 +984,19 @@ def main(argv=None):
     install_ca(ca, name, release)
     show("OK", "Bundled CA fingerprint verified; CLI trust configured")
     step(3, "Check Cloudflare installation")
+    open_mac_app = False
+    if name == "Darwin":
+        accept_cloudflare_terms()
+        open_mac_app = prepare_macos_warp()
     install_warp(name, release)
     show("OK", "Cloudflare command-line client available")
     step(4, "Check WARP background service")
     ensure_warp_service(name)
-    print("Review Cloudflare's terms: https://www.cloudflare.com/application/terms/")
-    if not ask("Do you agree to Cloudflare's terms to configure the client?"):
-        raise SetupError("Cloudflare terms were not accepted.")
+    if name == "Darwin":
+        if open_mac_app:
+            run(["open", "-a", "Cloudflare WARP"])
+    else:
+        accept_cloudflare_terms()
     step(5, "Enroll and verify Cloudflare identity")
     if headless:
         enroll_headless()
@@ -877,6 +1045,12 @@ if __name__ == "__main__":
             if os.geteuid() != 0:
                 raise SetupError("Hosts changes require administrator approval.")
             edit_hosts(sys.argv[2])
+        elif len(sys.argv) == 3 and sys.argv[1] == "--manage-macos-warp":
+            if os.geteuid() != 0:
+                raise SetupError(
+                    "Cloudflare configuration changes require administrator approval."
+                )
+            edit_macos_warp_config(sys.argv[2])
         else:
             main()
     except (SetupError, KeyboardInterrupt, EOFError, OSError) as error:

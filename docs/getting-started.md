@@ -109,6 +109,17 @@ Python must be **3.12 or newer**. If your distribution's default Python is older
 (for example, Ubuntu 22.04 or Debian 12), install a supported Python with venv
 support before rerunning setup; the script does not add third-party Python repositories.
 
+On macOS, setup preconfigures the **dphispace** team before opening Cloudflare,
+so you do not need to type the team name. After you accept Cloudflare's terms,
+setup offers to write its organization configuration with administrator approval.
+Browser sign-in and macOS network-extension/VPN approvals still require your
+interaction. Existing dphispace settings and enrollment are reused; configuration
+or enrollment for another organization is preserved and setup stops for review.
+Rerunning setup does not overwrite existing settings. Full uninstall removes our
+configuration only if its ownership marker and contents are unchanged; the
+Cloudflare vendor uninstaller separately controls removal of the application
+and its settings. Clean-machine macOS validation remains outstanding.
+
 On macOS, setup uses **Homebrew only if it is already installed**. Without it,
 setup opens the official Python or Cloudflare installation guide as needed.
 Complete that installation, open a new terminal if necessary, and rerun the same

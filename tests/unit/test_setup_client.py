@@ -22,6 +22,8 @@ SPEC.loader.exec_module(S)
 def no_machine_hostname_changes(monkeypatch):
     monkeypatch.setattr(S, "configure_hostname", Mock())
     monkeypatch.setattr(S, "remove_hostname", Mock())
+    monkeypatch.setattr(S, "prepare_macos_warp", Mock(return_value=False))
+    monkeypatch.setattr(S, "remove_macos_warp_config", Mock())
 
 
 ARCH_RELEASES = [
