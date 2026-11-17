@@ -12,7 +12,7 @@ async def test_ai_models_uses_the_gateway_with_the_access_token():
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        return httpx.Response(200, json={"data": [{"id": "qwen2.5-0.5b-instruct"}]})
+        return httpx.Response(200, json={"data": [{"id": "qwen2.5-vl-3b-instruct"}]})
 
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(handler), base_url="https://api.dphi.space"
@@ -21,7 +21,7 @@ async def test_ai_models_uses_the_gateway_with_the_access_token():
             http_client, access_token="tenant-token"
         ).ai_models()
 
-    assert result == {"data": [{"id": "qwen2.5-0.5b-instruct"}]}
+    assert result == {"data": [{"id": "qwen2.5-vl-3b-instruct"}]}
     assert requests[0].method == "GET"
     assert requests[0].url.path == "/vllm/v1/models"
     assert requests[0].headers["Authorization"] == "Bearer tenant-token"
@@ -43,7 +43,7 @@ async def test_ai_chat_posts_an_openai_compatible_request():
         result = await CustomerControllerClient(
             http_client, access_token="tenant-token"
         ).ai_chat(
-            model="qwen2.5-0.5b-instruct",
+            model="qwen2.5-vl-3b-instruct",
             messages=[{"role": "user", "content": "Say hello"}],
             temperature=0.2,
             max_tokens=64,
@@ -59,7 +59,7 @@ async def test_ai_chat_posts_an_openai_compatible_request():
         "pool": 300.0,
     }
     assert json.loads(requests[0].content) == {
-        "model": "qwen2.5-0.5b-instruct",
+        "model": "qwen2.5-vl-3b-instruct",
         "messages": [{"role": "user", "content": "Say hello"}],
         "temperature": 0.2,
         "max_tokens": 64,

@@ -540,7 +540,7 @@ def _add_command_parsers(
     _alias_parser(ai_commands, "models", help="List available AI models")
     chat = _alias_parser(ai_commands, "chat", help="Send a chat completion request")
     chat.add_argument("prompt", help="User prompt")
-    chat.add_argument("--model", default="qwen2.5-0.5b-instruct", help="Model ID")
+    chat.add_argument("--model", default="qwen2.5-vl-3b-instruct", help="Model ID")
     chat.add_argument("--system", help="Optional system prompt")
     chat.add_argument(
         "--temperature", type=float, default=0.0, help="Sampling temperature"

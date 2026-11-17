@@ -15,7 +15,7 @@ spec:
           token="$(printf '%s' "$token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
           test -n "$token"
           printf '%s\n' 'component=vllm-chat-01 phase=chat-request' >&2
-          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-0.5b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
+          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-vl-3b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
           printf '\n'
     - name: vllm-chat-02
       mode: job
@@ -30,7 +30,7 @@ spec:
           token="$(printf '%s' "$token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
           test -n "$token"
           printf '%s\n' 'component=vllm-chat-02 phase=chat-request' >&2
-          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-0.5b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
+          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-vl-3b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
           printf '\n'
     - name: vllm-chat-03
       mode: job
@@ -45,7 +45,7 @@ spec:
           token="$(printf '%s' "$token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
           test -n "$token"
           printf '%s\n' 'component=vllm-chat-03 phase=chat-request' >&2
-          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-0.5b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
+          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-vl-3b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
           printf '\n'
     - name: vllm-chat-04
       mode: job
@@ -60,7 +60,7 @@ spec:
           token="$(printf '%s' "$token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
           test -n "$token"
           printf '%s\n' 'component=vllm-chat-04 phase=chat-request' >&2
-          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-0.5b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
+          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-vl-3b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
           printf '\n'
     - name: vllm-chat-05
       mode: job
@@ -75,5 +75,5 @@ spec:
           token="$(printf '%s' "$token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
           test -n "$token"
           printf '%s\n' 'component=vllm-chat-05 phase=chat-request' >&2
-          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-0.5b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
+          curl -fsS --connect-timeout 10 --max-time 300 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"model":"qwen2.5-vl-3b-instruct","messages":[{"role":"user","content":"Summarize a simulated satellite incident involving degraded attitude measurements and constrained power."}],"max_tokens":256,"temperature":0.2}' 'https://api.dphi.space/vllm/v1/chat/completions'
           printf '\n'

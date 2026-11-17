@@ -57,7 +57,7 @@ print("phase=vllm-chat", flush=True)
 vllm_status, vllm_response = post_json(
     f"{GATEWAY}/vllm/v1/chat/completions",
     {
-        "model": "qwen2.5-0.5b-instruct",
+        "model": "qwen2.5-vl-3b-instruct",
         "messages": [
             {
                 "role": "user",

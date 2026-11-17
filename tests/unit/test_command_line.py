@@ -774,7 +774,7 @@ async def test_execute_builds_customer_ai_requests():
     assert await command_line._execute(Client(), args) == {"choices": []}  # type: ignore[arg-type]
     assert calls == [
         {
-            "model": "qwen2.5-0.5b-instruct",
+            "model": "qwen2.5-vl-3b-instruct",
             "messages": [
                 {"role": "system", "content": "be brief"},
                 {"role": "user", "content": "hello"},

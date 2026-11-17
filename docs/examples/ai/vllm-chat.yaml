@@ -39,7 +39,7 @@ spec:
             -H "Authorization: Bearer $token" \
             -H 'Content-Type: application/json' \
             -d '{
-              "model": "qwen2.5-0.5b-instruct",
+              "model": "qwen2.5-vl-3b-instruct",
               "messages": [
                 {"role": "user", "content": "Reply with exactly: vLLM is reachable"}
               ],
