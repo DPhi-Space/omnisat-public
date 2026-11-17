@@ -1961,7 +1961,7 @@ def test_default_usage_shows_separate_storage_summary_and_keeps_volume_details_o
 @pytest.mark.parametrize(
     "flags,expected",
     [
-        ([], "https://ground-stable.dphi.space"),
+        ([], "https://ground.dphispace.com"),
         (["--endpoint", "https://custom.example"], "https://custom.example"),
         (["--gsm-url", "https://alias.example"], "https://alias.example"),
         (["--direct"], None),

@@ -156,13 +156,20 @@ def test_powershell_missing_interop_is_actionable(monkeypatch):
 @pytest.mark.parametrize(
     "outcome", ["success", "callback_failure", "timeout", "command_failure"]
 )
-def test_enrollment_listener_lifecycle(outcome, monkeypatch, capsys):
+@pytest.mark.parametrize("cleanup_fails", [False, True])
+def test_enrollment_listener_lifecycle(outcome, cleanup_fails, monkeypatch, capsys):
     monkeypatch.setenv("WSL_DISTRO_NAME", 'Test Distribution "quoted"')
     monkeypatch.setattr(
         B.pwd, "getpwuid", lambda _: SimpleNamespace(pw_name="test-user")
     )
     monkeypatch.setattr(B.shutil, "which", lambda _: "wsl.exe")
-    windows = Mock()
+
+    def windows_call(mode, config=None):
+        if mode == "Finish" and cleanup_fails:
+            raise B.BridgeError("cleanup-secret-detail")
+
+    windows = Mock(side_effect=windows_call)
+    show = Mock()
     monkeypatch.setattr(B, "powershell", windows)
     sessions = []
 
@@ -184,18 +191,25 @@ def test_enrollment_listener_lifecycle(outcome, monkeypatch, capsys):
     times = iter([0, 181] if outcome == "timeout" else [0, 1])
     if outcome == "success":
         assert (
-            B.enroll(registration_show, Mock(), clock=lambda: next(times))
+            B.enroll(registration_show, show, clock=lambda: next(times))
             == registration_show.return_value
         )
     else:
-        with pytest.raises(B.BridgeError):
-            B.enroll(registration_show, Mock(), clock=lambda: next(times))
+        expected = {
+            "callback_failure": "rejected",
+            "timeout": "did not reach",
+            "command_failure": "command failed",
+        }[outcome]
+        with pytest.raises(B.BridgeError, match=expected):
+            B.enroll(registration_show, show, clock=lambda: next(times))
     assert windows.call_args_list[-1].args[0] == "Finish"
     arguments = windows.call_args_list[1].args[1]["arguments"]
     assert '--distribution "Test Distribution \\"quoted\\""' in arguments
     assert "--user test-user --exec" in arguments
     assert "fixture-secret" not in arguments
     assert not sessions[0].exists()
+    assert "cleanup-secret-detail" not in str(show.call_args_list)
+    assert show.call_count == (2 if cleanup_fails else 1)
     assert "fixture-secret" not in str(capsys.readouterr())
 
 
@@ -310,3 +324,53 @@ def test_windows_handler_lifecycle_in_isolated_registry(tmp_path, monkeypatch):
         )
         monkeypatch.setattr(B, "SCRIPT", cleanup)
         B.powershell("Remove")
+
+
+@pytest.mark.skipif(
+    not B.shutil.which("powershell.exe"),
+    reason="Requires Windows PowerShell through WSL interop",
+)
+def test_windows_callback_duplicate_and_notification_lock_order():
+    root = Path(__file__).resolve().parents[2]
+    source = (root / "scripts/wsl_bridge_launcher.cs").read_text()
+    harness = (root / "tests/windows/wsl_bridge_regression.cs").read_text()
+    # Compile as one library, with using directives before all type declarations.
+    imports = []
+    bodies = []
+    for part in (source, harness):
+        bodies.append(
+            "\n".join(
+                line for line in part.splitlines() if not line.startswith("using ")
+            )
+        )
+        imports.extend(line for line in part.splitlines() if line.startswith("using "))
+    encoded = base64.b64encode(
+        ("\n".join(dict.fromkeys(imports)) + "\n" + "\n".join(bodies)).encode()
+    ).decode()
+    script = (
+        "$ErrorActionPreference = 'Stop'\n"
+        "$directory = Join-Path $env:TEMP ('OmniCloudCallbackTest-' + [Guid]::NewGuid().ToString('N'))\n"
+        "try {\n"
+        "  $null = New-Item -ItemType Directory -Path $directory\n"
+        f"  $source = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}'))\n"
+        "  Add-Type -TypeDefinition $source -Language CSharp -ReferencedAssemblies @('System.dll', 'System.Core.dll', 'System.Xml.dll', 'System.Runtime.Serialization.dll', 'System.Windows.Forms.dll')\n"
+        "  [CallbackRegression]::Run($directory)\n"
+        "  [Console]::Out.WriteLine('CALLBACK_REGRESSION_OK')\n"
+        "} catch { [Console]::Error.WriteLine($_.Exception.ToString()); exit 1 }\n"
+        "finally { if (Test-Path -LiteralPath $directory) { Remove-Item -Recurse -LiteralPath $directory } }\n\n"
+    )
+    result = B.subprocess.run(
+        [
+            B.shutil.which("powershell.exe"),
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "-",
+        ],
+        input=script,
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "CALLBACK_REGRESSION_OK" in result.stdout, result.stderr

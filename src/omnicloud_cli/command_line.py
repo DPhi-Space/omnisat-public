@@ -50,7 +50,7 @@ from omnicloud_cli.tls import tls_context
 from omnicloud_cli.transfer_progress import TransferCallback
 
 console = OutputConsole()
-_DEFAULT_GSM_URL = "https://ground-stable.dphi.space"
+_DEFAULT_GSM_URL = "https://ground.dphispace.com"
 _DEFAULT_CONTROLLER_URL = "https://api.dphi.space/customer-controller"
 _DEFAULT_DOWNLINK_URL = "https://api.dphi.space/downlink"
 _DEFAULT_BILLING_MANAGER_URL = "https://api.dphi.space/billing-manager"
@@ -2914,7 +2914,7 @@ def _parser() -> argparse.ArgumentParser:
             "  omnicloud-cli USERNAME TENANT run exec RUN-ID -- /bin/bash\n\n"
             "Interactive: omit COMMAND to keep one authenticated session.\n"
             "Interactive shell commands: help [COMMAND], clear, quit, exit.\n"
-            "The client uses https://ground-stable.dphi.space by default."
+            "The client uses https://ground.dphispace.com by default."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -2922,7 +2922,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--endpoint",
         dest="gsm_url",
-        help="OmniCloud service URL (default: https://ground-stable.dphi.space)",
+        help="OmniCloud service URL (default: https://ground.dphispace.com)",
     )
     parser.add_argument(
         "--direct", action="store_true", help="Use direct onboard access instead of GSM"

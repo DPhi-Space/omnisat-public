@@ -1,7 +1,7 @@
 # OmniCloud platform root CA
 
 `omnicloud-platform-root-ca.crt` is the public root CA certificate for the
-`thor-devkit-stable` environment, including `ground-stable.dphi.space`. It is
+`thor-devkit-stable` environment, including `ground.dphispace.com`. It is
 not a secret and contains no private key. Other environments may use different
 CAs; use the trust instructions supplied for your endpoint.
 

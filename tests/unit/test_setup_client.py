@@ -21,6 +21,9 @@ SPEC.loader.exec_module(S)
 
 @pytest.fixture(autouse=True)
 def no_machine_hostname_changes(monkeypatch):
+    monkeypatch.setattr(S, "ensure_dns_tools", Mock())
+    monkeypatch.setattr(S, "verify_warp_policy", Mock())
+    monkeypatch.setattr(S, "check_network_overlap", Mock())
     monkeypatch.setattr(S, "configure_hostname", Mock())
     monkeypatch.setattr(S, "remove_hostname", Mock())
     monkeypatch.setattr(S, "prepare_macos_warp", Mock(return_value=False))

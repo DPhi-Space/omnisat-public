@@ -41,3 +41,12 @@ advance at a different rate from wall-clock time or stop while a simulation is p
 **Stale orbital observation**:
 A previously complete orbital observation that no longer provides evidence of
 current simulator state. Its values and observation time remain historical facts.
+
+
+**OmniCloud access**:
+Workstation connectivity to OmniCloud services, separate from protection or
+management of the workstation's unrelated network activity.
+
+**Ground endpoint**:
+The service entry point used by a workstation to communicate with OmniCloud.
+It is distinct from the workstation's own local network services.

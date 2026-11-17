@@ -18,6 +18,12 @@ SPEC.loader.exec_module(S)
 
 @pytest.fixture
 def mac(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        S, "save_login", Mock(return_value=tmp_path / "client.local.json")
+    )
+    monkeypatch.setattr(S, "ensure_dns_tools", Mock())
+    monkeypatch.setattr(S, "check_network_overlap", Mock())
+    monkeypatch.setattr(S, "verify_warp_policy", Mock())
     monkeypatch.setattr(S, "MAC_WARP_MDM", tmp_path / "Cloudflare/mdm.xml")
     monkeypatch.setattr(S, "MAC_WARP_PROFILE", tmp_path / "managed.plist")
     monkeypatch.setattr(S, "MAC_WARP_APP", tmp_path / "Cloudflare WARP.app")

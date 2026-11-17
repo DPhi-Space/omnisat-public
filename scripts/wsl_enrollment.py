@@ -280,7 +280,15 @@ def enroll(registration_show, show, *, clock=time.monotonic, sleep=time.sleep):
                 "Browser enrollment did not reach WSL. Check Edge's external-app prompt and Windows protocol association, then rerun setup. No callback needs to be copied."
             )
         finally:
-            powershell("Finish", {"id": attempt})
+            try:
+                powershell("Finish", {"id": attempt})
+            except BridgeError:
+                show(
+                    "ACTION REQUIRED",
+                    "Windows enrollment bridge cleanup could not finish. "
+                    "The enrollment result is unchanged; any remaining attempt "
+                    "expires within five minutes.",
+                )
 
 
 if __name__ == "__main__":

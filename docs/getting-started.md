@@ -121,12 +121,36 @@ on macOS and Linux. Direct launches work without a wrapper, Keychain changes,
 or certificate environment variables. Linux system-wide CA installation is
 optional, for other tools such as curl.
 
-After enrollment, setup checks `ground-stable.dphi.space`. If it does not resolve,
-it offers to add `192.168.50.250 ground-stable.dphi.space` to `/etc/hosts` with
-administrator approval. Existing correct mappings are reused; conflicting entries
-require manual review. This supplies name resolution only: WARP still provides
-the private network route. Uninstall offers to remove only the exact unchanged
-installer-owned entry; administrator entries are kept.
+WARP provides **OmniCloud access only**, for customers and staff. The centrally
+managed device profile must use **Traffic only** (`TunnelOnly`) mode, with IP
+routes limited to the ground service and required Cloudflare client infrastructure.
+Existing workstation DNS and unrelated traffic remain under your normal network
+configuration. Setup checks the effective mode and stops if it differs; contact
+DPhi support rather than overriding managed settings.
+
+Before starting or connecting WARP, setup inspects existing IPv4 routes. If a local
+or VPN route includes `192.168.50.250`, it warns that WARP may redirect access to a
+local device. You can explicitly continue or cancel and contact support. Already
+connected WARP clients may also explain an overlap. No response to an IP probe
+would prove that the address is unused. This check cannot guarantee compatibility
+with every VPN or corporate network.
+
+After enrollment, setup queries your configured DNS for `ground.dphispace.com`
+using `dig`, independently of `/etc/hosts`, and requires `192.168.50.250`. On Linux,
+it offers installation of `dnsutils` (Ubuntu/Debian) or `bind` (Arch) if needed;
+macOS includes `dig`. DNS failure or an unexpected address stops setup with a
+support message. There is no hosts-file workaround. Networks that reject DNS
+answers containing private addresses need support review.
+
+A setup rerun offers removal of an exact, unchanged installer-owned legacy hosts
+entry only after DNS succeeds independently. Administrator-owned and modified
+entries are preserved; conflicting mappings require manual review. Setup then
+checks the system hostname resolution, verified TLS and ground readiness.
+Publishing the DNS record does not publish a public HTTPS endpoint: the service
+still requires private WARP connectivity and OmniCloud authentication.
+
+Operators must complete the [access-only rollout](operations/access-only-rollout.md)
+before distributing this setup revision.
 
 On Ubuntu/Debian, setup offers apt installation of missing Python and venv support
 and uses [Cloudflare's signed package repository](https://pkg.cloudflareclient.com/).
@@ -176,7 +200,11 @@ replace another application's `com.cloudflare.warp` handler or an explicit Windo
 default-app selection. If setup reports a conflict, review the association in
 Windows Settings; no existing handler is removed automatically. Only one WSL
 enrollment can be active per Windows user; abandoned attempts expire after five
-minutes. The handler remains installed for future setup attempts and reports an
+minutes. Repeated callbacks during an active attempt are ignored without another
+submission or popup. If bridge cleanup fails, setup preserves the verified
+enrollment result (or original enrollment error) and reports that any remaining
+attempt expires within five minutes. No token copying is needed.
+The handler remains installed for future setup attempts and reports an
 error if opened without an active attempt. Uninstall removes unchanged,
 installer-owned bridge files and registration. WSL-only certificate trust still
 does not install certificates into Windows.
@@ -259,7 +287,7 @@ the instructions below. Your computer must trust the bundled root certificate be
 `omnicloud-cli` can connect.
 
 The bundled certificate currently belongs to the `thor-devkit-stable`
-environment, including `ground-stable.dphi.space`. Other deployments may use a
+environment, including `ground.dphispace.com`. Other deployments may use a
 different CA. Its SHA-256 fingerprint is:
 
 ```text

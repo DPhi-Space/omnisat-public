@@ -4,6 +4,7 @@ import fcntl
 import getpass
 import hashlib
 import importlib.util
+import ipaddress
 import json
 import os
 import platform
@@ -26,7 +27,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 TEAM = "dphispace"
-ENDPOINT = "https://ground-stable.dphi.space"
+ENDPOINT = "https://ground.dphispace.com"
 CA_SHA256 = "ad06e69e53d16a3b3ceab277af69cb48844cd5cb5ba9740a21cc07f8e255a4ff"
 PYTHON_GUIDE = "https://www.python.org/downloads/macos/"
 WARP_GUIDE = "https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/"
@@ -305,7 +306,6 @@ def enroll_headless():
             ("organization", TEAM),
             ("auth_client_id", client_id),
             ("auth_client_secret", secret),
-            ("service_mode", "warp"),
         ):
             ET.SubElement(config, "key").text = key
             ET.SubElement(config, "string").text = value
@@ -522,7 +522,9 @@ def manual_enrollment():
             warnings.simplefilter("error", getpass.GetPassWarning)
             callback = getpass.getpass("Cloudflare callback URL: ").strip()
     except (getpass.GetPassWarning, EOFError):
-        raise SetupError("Callback entry requires a terminal with hidden input.") from None
+        raise SetupError(
+            "Callback entry requires a terminal with hidden input."
+        ) from None
     if not callback:
         raise SetupError("Enrollment cancelled; rerun setup to resume.")
     try:
@@ -533,7 +535,9 @@ def manual_enrollment():
             and parsed.path == "/auth"
             and bool(parsed.query)
             and not parsed.fragment
-            and not any(character.isspace() or ord(character) < 32 for character in callback)
+            and not any(
+                character.isspace() or ord(character) < 32 for character in callback
+            )
         )
     except ValueError:
         valid = False
@@ -560,7 +564,9 @@ def enroll():
         if not ask("Start browser enrollment with the Windows-to-WSL callback bridge?"):
             raise SetupError("Enrollment cancelled; rerun setup to resume.")
         try:
-            registration = bridge.enroll(lambda: warp_json("registration", "show"), show)
+            registration = bridge.enroll(
+                lambda: warp_json("registration", "show"), show
+            )
         except bridge.BridgeError as error:
             raise SetupError(str(error)) from None
     while registration is None:
@@ -576,7 +582,10 @@ def enroll():
             timeout=120,
         )
         for url in bridge.enrollment_urls(result.stdout):
-            show("ACTION REQUIRED", "Click this enrollment URL or copy it into your browser:")
+            show(
+                "ACTION REQUIRED",
+                "Click this enrollment URL or copy it into your browser:",
+            )
             print(url, flush=True)
         end = time.monotonic() + 120
         while time.monotonic() < end:
@@ -599,6 +608,7 @@ def enroll():
             "Cloudflare is registered to another organization. Keep that registration "
             "and contact your administrator."
         )
+    verify_warp_policy()
     run(["warp-cli", "--accept-tos", "connect"], capture=True)
     end = time.monotonic() + 60
     while time.monotonic() < end:
@@ -803,17 +813,22 @@ def check_ground(ca):
 
 
 HOSTS = Path("/etc/hosts")
-ENDPOINT_HOST = "ground-stable.dphi.space"
+ENDPOINT_HOST = "ground.dphispace.com"
 ENDPOINT_IP = "192.168.50.250"
 HOSTS_MARKER = "# omnicloud-cli managed"
 HOSTS_ENTRY = f"{ENDPOINT_IP} {ENDPOINT_HOST} {HOSTS_MARKER}"
+LEGACY_HOSTS_ENTRY = f"{ENDPOINT_IP} ground-stable.dphi.space {HOSTS_MARKER}"
 
 
 def hosts_contents(text, action):
     """Only add/remove our exact line. Preserve all administrator-owned text."""
     lines = text.splitlines(keepends=True)
     if action == "remove":
-        return "".join(line for line in lines if line.rstrip("\r\n") != HOSTS_ENTRY)
+        return "".join(
+            line
+            for line in lines
+            if line.rstrip("\r\n") not in {HOSTS_ENTRY, LEGACY_HOSTS_ENTRY}
+        )
     if action != "add":
         raise SetupError("Invalid hosts action")
     found = False
@@ -825,7 +840,10 @@ def hosts_contents(text, action):
                     f"Conflicting hosts entry for {ENDPOINT_HOST}; review /etc/hosts manually."
                 )
             found = True
-        if HOSTS_MARKER in line and line.rstrip("\r\n") != HOSTS_ENTRY:
+        if HOSTS_MARKER in line and line.rstrip("\r\n") not in {
+            HOSTS_ENTRY,
+            LEGACY_HOSTS_ENTRY,
+        }:
             raise SetupError(
                 "The managed hosts entry was edited; review /etc/hosts manually."
             )
@@ -850,37 +868,143 @@ def edit_hosts(action, path=HOSTS):
             os.fsync(target.fileno())
 
 
-def configure_hostname():
-    original = HOSTS.read_text()
-    hosts_contents(original, "add")  # Refuse conflicting entries even if DNS works.
-    try:
-        socket.getaddrinfo(ENDPOINT_HOST, 443, type=socket.SOCK_STREAM)
-        show("OK", f"Endpoint hostname resolves: {ENDPOINT_HOST}")
+def ensure_dns_tools(name, release):
+    if shutil.which("dig"):
         return
-    except socket.gaierror:
-        pass
+    if name != "Linux":
+        raise SetupError(
+            "dig is unavailable. Ask your administrator to restore the macOS DNS utility and rerun setup."
+        )
+    package = "bind" if is_arch(release) else "dnsutils"
     if not ask(
-        f"Hostname does not resolve. Add {ENDPOINT_IP} {ENDPOINT_HOST} to /etc/hosts using sudo?"
+        f"Install {package} using sudo to verify DNS without editing /etc/hosts?"
     ):
         raise SetupError(
-            "Hostname setup declined; configure endpoint DNS or /etc/hosts and rerun setup."
+            "DNS verification dependency declined; no hosts entry was added."
         )
-    run(
-        [
-            "sudo",
-            sys.executable,
-            str(ROOT / "scripts/setup_client.py"),
-            "--manage-hosts",
-            "add",
-        ]
+    if is_arch(release):
+        run(["sudo", "pacman", "-Syu", "--needed", package], timeout=None)
+    else:
+        run(["sudo", "apt-get", "update"], timeout=None)
+        run(["sudo", "apt-get", "install", package], timeout=None)
+    if not shutil.which("dig"):
+        raise SetupError(
+            "dig is still unavailable after installation; contact support."
+        )
+
+
+def dns_addresses():
+    """Query configured DNS independently of /etc/hosts, without external resolvers."""
+    if not shutil.which("dig"):
+        raise SetupError(
+            "DNS verification requires dig. Install dnsutils on Ubuntu/Debian or bind on Arch; macOS includes dig. Rerun setup afterward."
+        )
+    result = run(
+        ["dig", "+time=3", "+tries=1", "+short", ENDPOINT_HOST, "A"], capture=True
     )
+    addresses = set()
+    for line in result.stdout.splitlines():
+        try:
+            addresses.add(str(ipaddress.IPv4Address(line.strip())))
+        except ValueError:
+            pass  # CNAME text is not an address.
+    if addresses != {ENDPOINT_IP}:
+        raise SetupError(
+            "Ground DNS did not return the expected service address. Your resolver may reject private addresses, or the DPhi DNS record needs correction. Contact software@dphispace.com; setup has not added a hosts entry."
+        )
+    return addresses
+
+
+def configure_hostname():
+    original = HOSTS.read_text()
+    hosts_contents(original, "add")  # Validate conflicts without writing anything.
+    dns_addresses()
+    if hosts_contents(original, "remove") != original:
+        remove_hostname()
     try:
-        socket.getaddrinfo(ENDPOINT_HOST, 443, type=socket.SOCK_STREAM)
+        addresses = {
+            item[4][0]
+            for item in socket.getaddrinfo(ENDPOINT_HOST, 443, type=socket.SOCK_STREAM)
+        }
     except socket.gaierror as error:
         raise SetupError(
-            "Hosts entry installed but resolution still fails. Check resolver caching and rerun setup."
+            "Ground hostname does not resolve. Contact software@dphispace.com; no hosts entry was added."
         ) from error
-    show("OK", "Managed endpoint hosts entry installed")
+    if addresses != {ENDPOINT_IP}:
+        raise SetupError(
+            "Ground hostname resolves to an unexpected address. Ask support to review DNS and local hosts entries."
+        )
+    show("OK", f"Endpoint DNS verified: {ENDPOINT_HOST}")
+
+
+def verify_warp_policy():
+    result = run(["warp-cli", "--accept-tos", "--no-ansi", "settings"], capture=True)
+    modes = re.findall(r"\bMode:\s*(\w+)", result.stdout)
+    if modes != ["TunnelOnly"]:
+        raise SetupError(
+            "WARP must use Traffic only mode (TunnelOnly) to preserve your existing DNS. Ask DPhi support to update the device profile or review existing managed settings. Setup will not override your policy."
+        )
+    show("OK", "WARP Traffic only policy verified; existing DNS preserved")
+
+
+def overlapping_routes(text, *, macos=False):
+    """Find non-default IPv4 routes containing ground; ignore WARP's Linux device."""
+    overlaps = []
+    if macos:
+        routes = []
+        for line in text.splitlines():
+            fields = line.split()
+            if not fields or not re.match(r"^\d", fields[0]):
+                continue
+            destination, separator, prefix = fields[0].partition("/")
+            parts = destination.split(".")
+            if len(parts) > 4:
+                continue
+            cidr = (
+                ".".join(parts + ["0"] * (4 - len(parts)))
+                + "/"
+                + (prefix if separator else str(len(parts) * 8))
+            )
+            routes.append({"dst": cidr})
+    else:
+        routes = json.loads(text)
+        if not isinstance(routes, list):
+            raise ValueError("Unsupported routing response")
+    for route in routes:
+        destination = route.get("dst", "default")
+        if destination == "default" or route.get("dev", "").lower() == "cloudflarewarp":
+            continue
+        try:
+            network = ipaddress.IPv4Network(destination, strict=False)
+        except ValueError:
+            continue
+        if network.prefixlen and ipaddress.IPv4Address(ENDPOINT_IP) in network:
+            overlaps.append(str(network))
+    return sorted(set(overlaps))
+
+
+def check_network_overlap(name):
+    command = (
+        ["netstat", "-rn", "-f", "inet"]
+        if name == "Darwin"
+        else ["ip", "-j", "-4", "route", "show", "table", "all"]
+    )
+    try:
+        result = run(command, capture=True)
+        overlaps = overlapping_routes(result.stdout, macos=name == "Darwin")
+    except (OSError, ValueError, TypeError, AttributeError, SetupError) as error:
+        raise SetupError(
+            "Cannot inspect existing network routes. Contact support before connecting WARP."
+        ) from error
+    if overlaps:
+        show(
+            "ACTION REQUIRED",
+            f"Existing routes ({', '.join(overlaps)}) include OmniCloud's address {ENDPOINT_IP}. WARP may redirect access to a local or VPN device. An existing WARP connection may also explain an overlap.",
+        )
+        if not ask("Continue despite the possible address conflict?"):
+            raise SetupError(
+                "Network overlap not accepted; contact software@dphispace.com."
+            )
 
 
 def remove_hostname():
@@ -1014,7 +1138,9 @@ def uninstall(root, name, release=None):
     if name == "Linux":
         print("  - cloudflare-warp, its enrollment/settings and diagnostic logs")
         if wsl_bridge().is_wsl():
-            print("  - unchanged OmniCloud Windows-to-WSL callback bridge files and protocol registration")
+            print(
+                "  - unchanged OmniCloud Windows-to-WSL callback bridge files and protocol registration"
+            )
         if not arch:
             print("  - the standard Cloudflare apt source and its unshared signing key")
     else:
@@ -1118,6 +1244,8 @@ def main(argv=None):
     step(2, "Verify and configure certificate trust")
     install_ca(ca, name, release)
     show("OK", "Bundled CA fingerprint verified; CLI trust configured")
+    ensure_dns_tools(name, release)
+    check_network_overlap(name)
     step(3, "Check Cloudflare installation")
     open_mac_app = False
     if name == "Darwin":
@@ -1157,6 +1285,7 @@ def main(argv=None):
     )
     show("OK", "OmniCloud CLI installed")
     step(7, "Verify ground HTTPS readiness")
+    verify_warp_policy()
     configure_hostname()
     check_ground(ca)
     show("OK", f"Ground ready: {ENDPOINT}")

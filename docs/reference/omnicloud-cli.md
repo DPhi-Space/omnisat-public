@@ -349,7 +349,7 @@ scoped by Tenant ID and contains identifiers only.
 Default URLs can be overridden for approved development environments with
 `CUSTOMER_CONTROLLER_URL`, `DOWNLINK_SERVICE_URL`, `VLLM_BASE_URL`,
 `BILLING_MANAGER_URL`, `KEYCLOAK_URL`, and related authentication variables. These variables configure onboard access selected with `--direct`. Customer
-commands default to `https://ground-stable.dphi.space`. Override that address
+commands default to `https://ground.dphispace.com`. Override that address
 with `--endpoint` or configuration. `--direct` overrides configuration but cannot
 be combined with an explicit endpoint argument. Direct-only terminal access requires
 `--direct` and an approved onboard network path.
