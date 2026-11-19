@@ -23,6 +23,7 @@ async def test_status_changes_unavailability_and_recovery():
         ]
     )
     status = GSMStatus("http://gsm", "dev", ssl.create_default_context())
+    status.access_token = lambda: "public-token"
     await status.client.aclose()
     status.client = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: next(replies))
@@ -50,6 +51,7 @@ async def test_status_handles_transport_failure():
         raise httpx.ConnectError("private detail", request=request)
 
     status = GSMStatus("http://gsm", "dev", ssl.create_default_context())
+    status.access_token = lambda: "public-token"
     await status.client.aclose()
     status.client = httpx.AsyncClient(transport=httpx.MockTransport(fail))
     try:

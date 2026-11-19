@@ -18,7 +18,6 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.patch_stdout import patch_stdout
 
 from omnicloud_cli.completion import CustomerCompleter
-from omnicloud_cli.credentials import read_password
 from omnicloud_cli.gsm_connection import DevModeForbiddenError
 from omnicloud_cli.keycloak_auth import AuthenticationError
 from omnicloud_cli.presentation import render_record
@@ -536,13 +535,6 @@ class CommandQueue:
                 ):
                     await state.changed.wait()
                     continue
-                if self.needs_credentials or (
-                    self.clients is None and not self.password
-                ):
-                    self.authentication = "credentials required (login)"
-                    self.needs_credentials = True
-                    self.notify()
-                    continue
                 record = dispatchable[0]
                 state.active = record
                 record.state = "active"
@@ -694,7 +686,7 @@ class CommandQueue:
                 record.error = "Authentication could not complete."
             elif auth_error:
                 record.error = (
-                    "Authentication failed. Use login to correct credentials."
+                    "Authentication failed. Use login and resume to sign in again."
                 )
             else:
                 record.error = cli._format_error(error)
@@ -822,13 +814,7 @@ async def inline_queue_prompt(options, status, transport, session_options):
                     elif words == ["login"]:
                         queue.begin_login()
                         try:
-                            password = await read_password(
-                                use_environment=False,
-                                input=session.input,
-                                output=session.output,
-                                bottom_toolbar=queue.formatted_label,
-                            )
-                            await queue.update_credentials(password)
+                            await queue.update_credentials(None)
                         finally:
                             queue.login_pending = False
                             queue.notify()

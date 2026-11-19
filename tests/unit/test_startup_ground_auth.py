@@ -12,7 +12,7 @@ async def test_authentication_precedes_workspace_and_session_is_reused(
     monkeypatch, rejected
 ):
     events = []
-    clients = (object(), object())
+    clients = (SimpleNamespace(access_token="public-access"), object())
 
     @asynccontextmanager
     async def session(*args, **kwargs):
@@ -26,6 +26,7 @@ async def test_authentication_precedes_workspace_and_session_is_reused(
 
     async def prompt(options, status, transport, session_options):
         assert session_options["authenticated_clients"] is clients
+        assert status.access_token() == "public-access"
         assert events == ["login"]
         events.append("workspace")
 
@@ -37,16 +38,16 @@ async def test_authentication_precedes_workspace_and_session_is_reused(
         gsm_url="https://ground.test",
         mode="realistic",
         command=None,
-        username="user",
-        tenant="tenant",
+        username=None,
+        tenant=None,
         insecure=False,
         connection_timeout=None,
         request_timeout=15,
     )
     if rejected:
         with pytest.raises(AuthenticationError):
-            await cli._run_session(args, status=object(), password="dummy")
+            await cli._run_session(args, status=SimpleNamespace())
         assert events == ["login"]
     else:
-        assert await cli._run_session(args, status=object(), password="dummy") == 0
+        assert await cli._run_session(args, status=SimpleNamespace()) == 0
         assert events == ["login", "workspace", "closed"]

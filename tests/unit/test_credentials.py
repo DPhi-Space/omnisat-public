@@ -1,5 +1,6 @@
 """Startup credentials stay masked, in memory, and separate from command output."""
 
+import argparse
 import asyncio
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -104,9 +105,7 @@ async def test_default_prompt_output_is_stderr(monkeypatch):
 
 
 @pytest.mark.parametrize("mode", ["dev", "realistic"])
-async def test_startup_authentication_precedes_shell_and_discards_password(
-    monkeypatch, mode
-):
+async def test_public_sign_in_precedes_shell(monkeypatch, mode):
     events = []
     options = SimpleNamespace(
         gsm_url="http://gsm",
@@ -118,10 +117,6 @@ async def test_startup_authentication_precedes_shell_and_discards_password(
         connection_timeout=1,
         request_timeout=120,
     )
-
-    async def read():
-        events.append("password")
-        return "captured-password"
 
     status = SimpleNamespace(
         connection="disconnected",
@@ -143,39 +138,36 @@ async def test_startup_authentication_precedes_shell_and_discards_password(
         assert "password" not in vars(args)
         assert transport.dispatched == 0
 
-    monkeypatch.setattr(cli, "read_password", read)
     monkeypatch.setattr(cli, "GSMStatus", status_factory)
     monkeypatch.setattr(cq, "queue_prompt", prompt)
     clients = (object(), object())
 
     @asynccontextmanager
     async def session(*args, **kwargs):
-        assert kwargs["password"] == "captured-password"
+        assert "password" not in kwargs
         events.append("login")
         yield clients
         events.append("logout")
 
     monkeypatch.setattr(cli, "_session", session)
     assert await cli._run(options) == 0
-    assert events == ["password", "status", "login", "shell", "logout"]
+    assert events == ["status", "login", "shell", "logout"]
     status.client.aclose.assert_awaited_once()
 
 
-@pytest.mark.parametrize("interruption", [EOFError, KeyboardInterrupt])
-async def test_interrupted_startup_does_not_start_polling(monkeypatch, interruption):
-    async def read():
-        raise interruption
-
-    monkeypatch.setattr(cli, "read_password", read)
-    monkeypatch.setattr(
-        cli, "GSMStatus", lambda *args: pytest.fail("no polling before credentials")
+async def test_interrupted_public_sign_in_closes_status(monkeypatch):
+    status = SimpleNamespace(
+        client=SimpleNamespace(aclose=AsyncMock()), run=AsyncMock()
     )
-    options = SimpleNamespace(gsm_url="http://gsm", command=None)
-    if interruption is EOFError:
-        assert await cli._run(options) == 0
-    else:
-        with pytest.raises(KeyboardInterrupt):
-            await cli._run(options)
+    monkeypatch.setattr(cli, "GSMStatus", lambda *args: status)
+
+    async def interrupted(*args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_run_session", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        await cli._run(SimpleNamespace(gsm_url=cli.GROUND, command=None, mode="dev"))
+    status.client.aclose.assert_awaited_once()
 
 
 @pytest.mark.parametrize("mode", ["dev", "realistic"])
@@ -183,9 +175,6 @@ async def test_startup_credentials_dispatch_without_login_or_resume(monkeypatch,
     from contextlib import asynccontextmanager
 
     monkeypatch.delenv("KEYCLOAK_PASSWORD", raising=False)
-    monkeypatch.setattr(
-        cli, "read_password", AsyncMock(return_value="startup-password")
-    )
     monkeypatch.setattr(cli, "_render", lambda *args, **kwargs: None)
     monkeypatch.setattr(cli, "_remember_run_ids", lambda *args, **kwargs: None)
     monkeypatch.setattr(cli, "_remember_build_ids", lambda *args, **kwargs: None)
@@ -201,7 +190,7 @@ async def test_startup_credentials_dispatch_without_login_or_resume(monkeypatch,
 
     @asynccontextmanager
     async def session(*args, **kwargs):
-        assert kwargs["password"] == "startup-password"
+        assert "password" not in kwargs
         calls.append("authenticate")
         yield object(), object()
 
@@ -212,7 +201,8 @@ async def test_startup_credentials_dispatch_without_login_or_resume(monkeypatch,
     monkeypatch.setattr(cli, "_session", session)
     monkeypatch.setattr(cli, "_execute", execute)
     options = cli._parser().parse_args(
-        ["alice", "team", "--gsm-url", "http://gsm", "--mode", mode]
+        ["--gsm-url", cli.GROUND, "--mode", mode],
+        namespace=argparse.Namespace(username=None, tenant=None, request_timeout=120),
     )
     with create_pipe_input() as pipe:
         terminal = PromptSession(input=pipe, output=DummyOutput())
@@ -229,51 +219,30 @@ async def test_startup_credentials_dispatch_without_login_or_resume(monkeypatch,
             await asyncio.gather(task, return_exceptions=True)
 
 
-async def test_one_shot_json_with_real_password_reader(monkeypatch, capsys):
+async def test_one_shot_json_with_public_sign_in(monkeypatch, capsys):
     import json
-    from contextlib import asynccontextmanager
 
-    monkeypatch.delenv("KEYCLOAK_PASSWORD", raising=False)
-    monkeypatch.setattr(cli, "_remember_run_ids", lambda *args, **kwargs: None)
-    monkeypatch.setattr(cli, "_remember_build_ids", lambda *args, **kwargs: None)
     status = SimpleNamespace(
         label=lambda: "dev", run=AsyncMock(), client=SimpleNamespace(aclose=AsyncMock())
     )
     monkeypatch.setattr(cli, "GSMStatus", lambda *args: status)
 
     @asynccontextmanager
-    async def session(*args, **kwargs):
-        assert kwargs["password"] == "secret"
+    async def session(username, tenant, **kwargs):
+        assert (username, tenant) == (None, None)
+        assert "password" not in kwargs
         yield (
             SimpleNamespace(list_storage_volumes=AsyncMock(return_value={"items": []})),
             object(),
         )
 
     monkeypatch.setattr(cli, "_session", session)
-    with create_pipe_input() as pipe:
-
-        async def read():
-            return await credentials.read_password(input=pipe)
-
-        monkeypatch.setattr(cli, "read_password", read)
-        pipe.send_text("secret\n")
-        options = cli._parser().parse_args(
-            [
-                "alice",
-                "team",
-                "--gsm-url",
-                "http://gsm",
-                "--dev",
-                "--json",
-                "storage",
-                "list",
-            ]
-        )
-        assert await cli._run(options) == 0
-        captured = capsys.readouterr()
-        assert json.loads(captured.out) == {"items": []}
-        assert "Password:" in captured.err
-        assert "secret" not in captured.out + captured.err
+    options = cli._parser().parse_args(
+        ["--endpoint", cli.GROUND, "--dev", "--json", "storage", "list"],
+        namespace=argparse.Namespace(username=None, tenant=None, request_timeout=120),
+    )
+    assert await cli._run(options) == 0
+    assert json.loads(capsys.readouterr().out) == {"items": []}
 
 
 @pytest.mark.parametrize("key", [b"\x03", b"\x04"])

@@ -5,9 +5,9 @@ import QueueModeRefusal from '../_partials/cli-output/_queue-mode-refusal.md';
 
 | Symptom | What to do |
 | --- | --- |
-| DNS failure before sign-in | Confirm that you are using the pilot network path supplied during onboarding. VPN details are still being finalized; do not invent a host mapping. |
-| TLS failure before sign-in | Verify the [platform CA](../getting-started.md#install-the-platform-ca), refresh the trust store, and restart `omnicloud-cli`. Do not use `--insecure` for normal access. |
-| `401` | Sign in again. Controller and storage requests can refresh once; AI requests currently do not. |
+| DNS failure before sign-in | Check that your network can resolve `login.public.dphispace.com` and `ground.public.dphispace.com`. |
+| TLS failure before sign-in | Check your system clock and HTTPS trust store, then restart `omnicloud-cli`. |
+| `401` | Rerun the command and approve device sign-in if the saved session expired. In the shell, use `login` and resume the affected queue. |
 | `403` | The feature is not enabled for your tenant. Preserve the response and contact support. |
 | `409` on an accepting request | Reuse the original idempotency key for the original intent. A key cannot represent changed intent. |
 | `Pending` with `GPUUnavailable` | Capacity is temporarily unavailable. Observe, wait with a bounded timeout, or cancel; changing a retry key does not reserve a GPU. |

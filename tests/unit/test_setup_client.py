@@ -1,7 +1,6 @@
 """Installer fixtures never invoke sudo, change WARP or access the network."""
 
 import importlib.util
-import json
 import os
 import shlex
 import shutil
@@ -268,7 +267,13 @@ def test_browser_enrollment_verifies_callback_then_connects(capsys):
                 {"status": "Connected"},
             ],
         ),
-        patch.object(S, "run", return_value=SimpleNamespace(stdout="Open https://dphispace.cloudflareaccess.com/warp?session=fixture")) as run,
+        patch.object(
+            S,
+            "run",
+            return_value=SimpleNamespace(
+                stdout="Open https://dphispace.cloudflareaccess.com/warp?session=fixture"
+            ),
+        ) as run,
         patch.object(S, "ask", return_value=True),
         patch.object(S.time, "sleep"),
     ):
@@ -277,7 +282,10 @@ def test_browser_enrollment_verifies_callback_then_connects(capsys):
         ["warp-cli", "--accept-tos", "registration", "new", S.TEAM],
         ["warp-cli", "--accept-tos", "connect"],
     ]
-    assert f"https://{S.TEAM}.cloudflareaccess.com/warp?session=fixture\n" in capsys.readouterr().out
+    assert (
+        f"https://{S.TEAM}.cloudflareaccess.com/warp?session=fixture\n"
+        in capsys.readouterr().out
+    )
 
 
 def test_callback_timeout_does_not_connect():
@@ -364,56 +372,24 @@ def test_cli_reuses_environment_without_deleting_it(tmp_path):
     assert not any("venv" in c.args[0] for c in run.call_args_list)
 
 
-def test_repeat_login_quotes_inputs_and_does_not_store_password(capsys, tmp_path):
+def test_setup_reuses_install_without_writing_login_profile(capsys, tmp_path):
+    fixture_cli = tmp_path / "checkout with spaces" / "omnicloud-cli"
     with (
         patch.object(S, "ROOT", tmp_path),
         patch.object(S, "banner"),
-        patch.object(S, "verify_ca"),
         patch.object(S.os, "geteuid", return_value=1000),
         patch.object(S.sys.stdin, "isatty", return_value=True),
         patch.object(S.os, "umask"),
         patch.object(S, "system", return_value=("Darwin", {})),
-        patch.object(S, "ask", return_value=True) as approval,
-        patch.object(S, "install_warp"),
-        patch.object(
-            S,
-            "enroll",
-            side_effect=lambda **kwargs: (
-                approval.assert_called_once_with(
-                    "Do you agree to Cloudflare's terms to configure the client?"
-                ),
-                S.show("OK", "Cloudflare enrollment in dphispace verified; connected."),
-            ),
-        ),
-        patch.object(S, "install_ca"),
-        patch.object(S, "install_cli", return_value=Path("/tmp/a space/omnicloud-cli")),
-        patch.object(S, "check_ground"),
-        patch.object(S, "run"),
-        patch.object(
-            S, "identity", side_effect=["user $(touch nope)", "tenant with space"]
-        ),
+        patch.object(S, "install_cli", return_value=fixture_cli),
         patch.object(S.os, "execve") as launch,
     ):
         S.main([])
-    argv = launch.call_args.args[1]
-    assert argv[1:] == ["--config", str(tmp_path / "config/client.local.json")]
-    profile = json.loads((tmp_path / "config/client.local.json").read_text())
-    assert profile == {
-        "username": "user $(touch nope)",
-        "tenant": "tenant with space",
-        "endpoint": S.ENDPOINT,
-        "mode": "realistic",
-    }
-    assert (tmp_path / "config/client.local.json").stat().st_mode & 0o777 == 0o600
-    assert launch.call_args.args[2] == dict(os.environ)
-    output = capsys.readouterr().out
-    assert str(tmp_path / "run.sh") in output
-    assert "REAL mode" in output
-    assert [
-        line.split(" — ")[0] for line in output.splitlines() if line.startswith("STEP:")
-    ] == [f"STEP: {number}/8" for number in range(1, 9)]
-    assert output.count("verified; connected.") == 1
-    assert "WARP connection verified" not in output
+    launch.assert_called_once_with(
+        str(fixture_cli), [str(fixture_cli), "--endpoint", S.ENDPOINT], dict(os.environ)
+    )
+    assert not (tmp_path / "config/client.local.json").exists()
+    assert "public Keycloak device sign-in" in capsys.readouterr().out
 
 
 def test_command_deadline_and_nonzero_do_not_disclose_output():
@@ -908,22 +884,47 @@ def test_banner_unknown_terminal_width_uses_compact_title(capsys):
 def test_manual_callback_completes_enrollment(capsys):
     callback = f"com.cloudflare.warp://{S.TEAM}.cloudflareaccess.com/auth?token=secret"
     with (
-        patch.object(S, "warp_json", side_effect=[None, {"account": {"organization": S.TEAM}}, {"status": "Connected"}]),
+        patch.object(
+            S,
+            "warp_json",
+            side_effect=[
+                None,
+                {"account": {"organization": S.TEAM}},
+                {"status": "Connected"},
+            ],
+        ),
         patch.object(S, "run") as run,
         patch.object(S, "ask", side_effect=[True, True]),
         patch.object(S.getpass, "getpass", return_value=callback),
         patch.object(S.time, "monotonic", side_effect=[0, 121, 122, 123, 124, 125]),
     ):
         S.enroll()
-    assert run.call_args_list[1].args[0] == ["warp-cli", "--accept-tos", "registration", "token", callback]
+    assert run.call_args_list[1].args[0] == [
+        "warp-cli",
+        "--accept-tos",
+        "registration",
+        "token",
+        callback,
+    ]
     assert run.call_args_list[-1].args[0][-1] == "connect"
     captured = capsys.readouterr()
     assert "secret" not in captured.out + captured.err
 
 
-@pytest.mark.parametrize("callback", ["", "https://dphispace.cloudflareaccess.com/auth?token=secret", "com.cloudflare.warp://other.cloudflareaccess.com/auth?token=secret", "com.cloudflare.warp://dphispace.cloudflareaccess.com/auth"])
+@pytest.mark.parametrize(
+    "callback",
+    [
+        "",
+        "https://dphispace.cloudflareaccess.com/auth?token=secret",
+        "com.cloudflare.warp://other.cloudflareaccess.com/auth?token=secret",
+        "com.cloudflare.warp://dphispace.cloudflareaccess.com/auth",
+    ],
+)
 def test_manual_callback_rejects_invalid_input(callback):
-    with patch.object(S.getpass, "getpass", return_value=callback), patch.object(S, "run") as run:
+    with (
+        patch.object(S.getpass, "getpass", return_value=callback),
+        patch.object(S, "run") as run,
+    ):
         with pytest.raises(S.SetupError):
             S.manual_enrollment()
     run.assert_not_called()
@@ -934,7 +935,9 @@ def test_manual_callback_failure_or_missing_registration(fails, capsys):
     callback = f"com.cloudflare.warp://{S.TEAM}.cloudflareaccess.com/auth?token=secret"
     with (
         patch.object(S.getpass, "getpass", return_value=callback),
-        patch.object(S, "run", side_effect=S.SetupError("warp-cli failed") if fails else None),
+        patch.object(
+            S, "run", side_effect=S.SetupError("warp-cli failed") if fails else None
+        ),
         patch.object(S, "warp_json", return_value=None),
         patch.object(S.time, "monotonic", side_effect=[0, 121]),
     ):
@@ -960,7 +963,9 @@ def test_wsl_enrollment_routes_to_bridge_before_connect():
     ):
         S.enroll()
     bridge.enroll.assert_called_once()
-    assert [call.args[0] for call in run.call_args_list] == [["warp-cli", "--accept-tos", "connect"]]
+    assert [call.args[0] for call in run.call_args_list] == [
+        ["warp-cli", "--accept-tos", "connect"]
+    ]
 
 
 def test_wsl_bridge_failure_does_not_connect_or_enter_manual_fallback():

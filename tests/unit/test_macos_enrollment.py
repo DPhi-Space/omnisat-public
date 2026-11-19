@@ -39,60 +39,23 @@ def config_file(path, data):
     path.write_bytes(data)
 
 
-@pytest.mark.parametrize("arch", ["arm64", "x86_64"])
-def test_fresh_configuration_before_install_and_launch(mac, monkeypatch, arch):
-    events = []
+def test_public_setup_installs_and_launches_cli(mac, monkeypatch):
+    cli = Path("/tmp/fixture cli/omnicloud-cli")
     monkeypatch.setattr(mac, "system", lambda: ("Darwin", {}))
     monkeypatch.setattr(mac.os, "geteuid", lambda: 1000)
     monkeypatch.setattr(mac.sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(mac.os, "umask", Mock())
     monkeypatch.setattr(mac, "banner", Mock())
-    monkeypatch.setattr(mac, "install_ca", Mock())
-    monkeypatch.setattr(mac, "configure_hostname", Mock())
-    monkeypatch.setattr(mac, "check_ground", Mock())
-    monkeypatch.setattr(mac, "ensure_warp_service", Mock())
-    monkeypatch.setattr(
-        mac, "install_cli", Mock(return_value=Path("/tmp/fixture cli/omnicloud-cli"))
-    )
-    monkeypatch.setattr(mac, "identity", Mock(side_effect=["alice", "tenant"]))
+    monkeypatch.setattr(mac, "install_cli", Mock(return_value=cli))
     monkeypatch.setattr(mac.os, "execve", Mock())
-    monkeypatch.setattr(mac.platform, "machine", lambda: arch)
-    mac.ask.side_effect = lambda message: (
-        events.append("terms" if "terms" in message else "approval") or True
-    )
 
-    def command(argv, **kwargs):
-        if "--manage-macos-warp" in argv:
-            events.append("configuration")
-        elif argv[:1] == ["open"]:
-            events.append("launch")
-
-    mac.run.side_effect = command
-    monkeypatch.setattr(mac, "install_warp", lambda *args: events.append("install"))
-    monkeypatch.setattr(mac, "enroll", lambda: events.append("enroll"))
     mac.main([])
-    assert events == [
-        "terms",
-        "approval",
-        "configuration",
-        "install",
-        "launch",
-        "enroll",
-    ]
 
-
-def test_terms_refusal_precedes_configuration_or_install(mac, monkeypatch):
-    monkeypatch.setattr(mac, "system", lambda: ("Darwin", {}))
-    monkeypatch.setattr(mac.os, "geteuid", lambda: 1000)
-    monkeypatch.setattr(mac.sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr(mac.os, "umask", Mock())
-    monkeypatch.setattr(mac, "install_ca", Mock())
-    install = Mock()
-    monkeypatch.setattr(mac, "install_warp", install)
-    mac.ask.return_value = False
-    with pytest.raises(mac.SetupError, match="terms"):
-        mac.main([])
-    install.assert_not_called()
+    mac.os.execve.assert_called_once_with(
+        str(cli), [str(cli), "--endpoint", mac.ENDPOINT], dict(os.environ)
+    )
+    mac.install_cli.assert_called_once_with(mac.ROOT)
+    mac.ask.assert_not_called()
     mac.run.assert_not_called()
 
 

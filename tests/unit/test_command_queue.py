@@ -3,7 +3,7 @@
 import asyncio
 from contextlib import asynccontextmanager, nullcontext
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -13,7 +13,6 @@ from prompt_toolkit.output import DummyOutput
 
 from omnicloud_cli import command_line as cli
 from omnicloud_cli import command_queue as cq
-from omnicloud_cli import credentials
 from omnicloud_cli.gsm_connection import DevModeForbiddenError
 from omnicloud_cli.keycloak_auth import AuthenticationError
 
@@ -602,51 +601,40 @@ async def test_live_output_preserves_input_and_ctrl_c_keeps_execution(
 
 
 @pytest.mark.asyncio
-async def test_login_password_stays_out_of_command_history(setup_queue, monkeypatch):
+async def test_login_works_from_the_command_prompt(setup_queue, monkeypatch):
     queue, _, _ = setup_queue
     queue.status.invalidate = lambda: None
-    sessions = []
+    update = AsyncMock()
+    monkeypatch.setattr(cq.CommandQueue, "update_credentials", update)
     with create_pipe_input() as pipe:
-
-        def session_factory(**kwargs):
-            session = PromptSession(
-                input=kwargs.pop("input", pipe),
-                output=kwargs.pop("output", DummyOutput()),
-                **kwargs,
-            )
-            sessions.append(session)
-            return session
-
-        monkeypatch.setattr(cq, "PromptSession", session_factory)
-        monkeypatch.setattr(credentials, "PromptSession", session_factory)
+        session = PromptSession(input=pipe, output=DummyOutput())
+        monkeypatch.setattr(cq, "PromptSession", lambda **_: session)
         task = asyncio.create_task(
             cq.queue_prompt(queue.options, queue.status, queue.transport, {})
         )
         try:
-            pipe.send_text("login\n")
-            await eventually(lambda: len(sessions) == 2 and sessions[1].app.is_running)
-            pipe.send_text("super-secret-password\n")
-            await eventually(lambda: sessions[0].app.is_running)
-            pipe.send_text("quit\n")
+            pipe.send_text("login\nquit\n")
             await asyncio.wait_for(task, 2)
-            assert "super-secret-password" not in list(
-                sessions[0].history.get_strings()
-            )
-            assert list(sessions[1].history.get_strings()) == []
-            assert "login" in list(sessions[0].history.get_strings())
+            assert "login" in session.history.get_strings()
+            update.assert_awaited_once_with(None)
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
 
 @pytest.mark.asyncio
-async def test_real_session_refresh_partial_command_loss_and_new_budget(monkeypatch):
+async def test_real_session_refresh_partial_command_loss_and_new_budget(
+    monkeypatch, tmp_path
+):
     import base64
     import ssl
 
     from omnicloud_cli.gsm_connection import GSMTransport
+    from omnicloud_cli.public_login import ISSUER, PublicLogin
 
-    monkeypatch.setenv("KEYCLOAK_PASSWORD", "secret")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr(PublicLogin, "read", lambda self: "fixture-refresh")
+    monkeypatch.setattr(PublicLogin, "save", lambda self, token: None)
     monkeypatch.setattr(cli, "_render", lambda *a, **k: None)
     monkeypatch.setattr(cli, "_render_billing", lambda *a, **k: None)
     monkeypatch.setattr(cli, "_remember_run_ids", lambda *a, **k: None)
@@ -673,7 +661,7 @@ async def test_real_session_refresh_partial_command_loss_and_new_budget(monkeypa
         nonlocal rejected
         paths.append(request.url.path)
         budgets.append(transport.remaining)
-        if "/gsm/auth/" in request.url.path:
+        if request.url.host == httpx.URL(ISSUER).host:
             return httpx.Response(
                 200, json={"access_token": token, "refresh_token": "refresh"}
             )
@@ -717,8 +705,10 @@ async def test_real_session_refresh_partial_command_loss_and_new_budget(monkeypa
         await eventually(lambda: second.state == "unknown")
         assert first.state == "completed" and third.state == "pending"
         assert queue.pause_reason == "unknown outcome"
-        assert sum("/gsm/auth/" in path for path in paths) == 2
-        # Login, rejected request, refresh, retry share the first command's budget.
+        assert (
+            sum(path.endswith("/protocol/openid-connect/token") for path in paths) == 2
+        )
+        # Saved sign-in, rejected request, refresh, and retry share the command budget.
         assert budgets[0] >= budgets[1] >= budgets[2] >= budgets[3]
         assert second.context.dispatched == 1
         status.connection = "connected"

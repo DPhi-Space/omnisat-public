@@ -50,3 +50,14 @@ management of the workstation's unrelated network activity.
 **Ground endpoint**:
 The service entry point used by a workstation to communicate with OmniCloud.
 It is distinct from the workstation's own local network services.
+
+**Customer Account**:
+The identity a person uses to sign in to public OmniCloud. Each account belongs
+to exactly one Tenant.
+
+**Tenant User**:
+The human identity under which the onboard system authorizes and audits requests.
+
+**Account Link**:
+An operator-approved association between a Customer Account and its onboard
+Tenant User in the same Tenant.

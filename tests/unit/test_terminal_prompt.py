@@ -299,7 +299,7 @@ from omnicloud_cli.orbit import OrbitClient
 from omnicloud_cli.workspace import Workspace
 
 calls = 0
-async def login(*args):
+async def authenticate(*args):
     pass
 async def snapshot(*args):
     global calls
@@ -311,7 +311,7 @@ async def snapshot(*args):
         observation=dict(run_id='run-1', simulation_time='2026-11-09T12:00:00Z',
         frame='TEME', position_km=dict(x=1,y=2,z=3), velocity_km_s=dict(x=4,y=5,z=6),
         latitude_deg=46, longitude_deg=6, altitude_km=550))
-OrbitClient.login = login
+cli.PublicLogin.authenticate = authenticate
 OrbitClient.snapshot = snapshot
 cli._cached_ids = lambda *args: []
 

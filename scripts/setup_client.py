@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 TEAM = "dphispace"
-ENDPOINT = "https://ground.dphispace.com"
+ENDPOINT = "https://ground.public.dphispace.com"
 CA_SHA256 = "ad06e69e53d16a3b3ceab277af69cb48844cd5cb5ba9740a21cc07f8e255a4ff"
 PYTHON_GUIDE = "https://www.python.org/downloads/macos/"
 WARP_GUIDE = "https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/"
@@ -1228,81 +1228,12 @@ def main(argv=None):
     if arguments == ["--uninstall"]:
         uninstall(ROOT, name, release)
         return
-    headless = arguments == ["--headless"]
-    if arguments and not headless:
-        raise SetupError("Unknown argument. Use bash scripts/setup.sh --help.")
-    if headless and name != "Linux":
-        raise SetupError("Terminal service-token setup currently supports Linux only.")
-    ca = ROOT / "certs/omnicloud-platform-root-ca.crt"
-    verify_ca(ca)
-    print(
-        "OmniCloud setup: Cloudflare network login and OmniCloud application login are separate."
-    )
-    print(
-        "DPhi must approve your enrollment email and supply your OmniCloud username and Tenant ID."
-    )
-    step(2, "Verify and configure certificate trust")
-    install_ca(ca, name, release)
-    show("OK", "Bundled CA fingerprint verified; CLI trust configured")
-    ensure_dns_tools(name, release)
-    check_network_overlap(name)
-    step(3, "Check Cloudflare installation")
-    open_mac_app = False
-    if name == "Darwin":
-        accept_cloudflare_terms()
-        open_mac_app = prepare_macos_warp()
-    install_warp(name, release)
-    show("OK", "Cloudflare command-line client available")
-    step(4, "Check WARP background service")
-    ensure_warp_service(name)
-    if name == "Darwin":
-        if open_mac_app:
-            run(["open", "-a", "Cloudflare WARP"])
-    else:
-        accept_cloudflare_terms()
-    step(5, "Enroll and verify Cloudflare identity")
-    if headless:
-        enroll_headless()
-    else:
-        enroll()
-    step(6, "Install OmniCloud CLI")
+    if arguments:
+        raise SetupError("Unknown setup option.")
+    step(2, "Install OmniCloud CLI")
     cli = install_cli(ROOT)
-    # Verify the same Python/TLS path used by a fresh CLI invocation, without
-    # the scoped SSL_CERT_FILE that previously masked missing runtime trust.
-    run(
-        [
-            str(cli.parent / "python"),
-            "-c",
-            "import os, ssl; os.environ.pop('SSL_CERT_FILE', None); "
-            "from omnicloud_cli.command_line import _tls_context; "
-            "context = _tls_context(False); "
-            "certificate = ssl.PEM_cert_to_DER_cert(open(__import__('sys').argv[1]).read()); "
-            "assert certificate in context.get_ca_certs(binary_form=True), "
-            "'CLI runtime does not trust the installed platform certificate'",
-            str(ca),
-        ],
-        capture=True,
-    )
-    show("OK", "OmniCloud CLI installed")
-    step(7, "Verify ground HTTPS readiness")
-    verify_warp_policy()
-    configure_hostname()
-    check_ground(ca)
-    show("OK", f"Ground ready: {ENDPOINT}")
-    install_clipboard(name, release)
-    step(8, "Launch OmniCloud CLI")
-    username, tenant = identity("OmniCloud username: "), identity("Tenant ID: ")
-    config = save_login(ROOT, username, tenant)
-    command = [str(cli), "--config", str(config)]
-    print(
-        "REAL mode waits for communication windows. Enter your application password only at the CLI's masked prompt."
-    )
-    print(
-        "Repeat login in a new terminal with:\n" + shlex.quote(str(ROOT / "run.sh")),
-        flush=True,
-    )
-    environment = dict(os.environ)
-    os.execve(str(cli), command, environment)
+    print("Your first command opens public Keycloak device sign-in.")
+    os.execve(str(cli), [str(cli), "--endpoint", ENDPOINT], dict(os.environ))
 
 
 if __name__ == "__main__":

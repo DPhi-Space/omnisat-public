@@ -65,15 +65,13 @@ def test_launcher_paths_and_arguments(tmp_path, missing):
         capture_output=True,
         text=True,
     )
-    if missing:
+    if missing == "installation":
         assert result.returncode == 1
-        assert (
-            "Run setup first:" in result.stderr and "setup.sh" in result.stderr
-        )
+        assert "Run setup first:" in result.stderr and "setup.sh" in result.stderr
     else:
         assert result.returncode == 0, result.stderr
         forwarded, secret = json.loads(result.stdout)
-        assert forwarded == ["--config", str(root / "config/client.local.json"), *args]
+        assert forwarded == args
         assert secret == "environment-secret"
     assert not (tmp_path / "nope").exists()
 

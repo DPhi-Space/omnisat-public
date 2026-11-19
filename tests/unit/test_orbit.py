@@ -168,13 +168,13 @@ def test_command_parser_and_queue_boundary():
     assert args.watch and args.json
     with pytest.raises(ValueError, match="foreground read"):
         capture_inputs(args)
-    args = cli._parser().parse_args(["alice", "team-a", "--json", "telemetry", "orbit"])
+    args = cli._parser().parse_args(["--json", "telemetry", "orbit"])
     assert args.json
     assert "telemetry" in cli._COMMANDS
 
 
 @pytest.mark.asyncio
-async def test_direct_command_does_not_create_onboard_session(monkeypatch):
+async def test_orbital_command_uses_public_telemetry_path(monkeypatch):
     called = []
 
     async def run(options, command):
@@ -182,7 +182,7 @@ async def test_direct_command_does_not_create_onboard_session(monkeypatch):
         return 0
 
     monkeypatch.setattr(cli, "_run_orbit", run)
-    args = cli._parser().parse_args(["alice", "team-a", "telemetry", "orbit"])
+    args = cli._parser().parse_args(["telemetry", "orbit"])
     assert await cli._run(args) == 0
     assert called == [args]
 
@@ -193,14 +193,10 @@ async def test_watch_sigint_returns_success_and_restores_handler(monkeypatch):
 
     from omnicloud_cli import orbit
 
-    async def login(*args):
-        return None
-
     async def view(*args, **kwargs):
         signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
         await asyncio.sleep(0)
 
-    monkeypatch.setattr(orbit.OrbitClient, "login", login)
     monkeypatch.setattr(orbit, "orbital_view", view)
     options = SimpleNamespace(
         gsm_url="https://gsm.test",
@@ -212,7 +208,7 @@ async def test_watch_sigint_returns_success_and_restores_handler(monkeypatch):
     previous = signal.getsignal(signal.SIGINT)
     assert (
         await cli._run_orbit(
-            options, SimpleNamespace(watch=True, json=False), password="p"
+            options, SimpleNamespace(watch=True, json=False), authenticator=object()
         )
         == 0
     )
