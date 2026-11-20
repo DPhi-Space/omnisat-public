@@ -34,11 +34,10 @@ from rich.tree import Tree
 from omnicloud_cli import exec_session
 from omnicloud_cli.billing_manager import BillingManagerClient
 from omnicloud_cli.control_display import render_control
-from omnicloud_cli.credentials import read_password
 from omnicloud_cli.customer_controller import CustomerControllerClient
 from omnicloud_cli.gsm_connection import BorrowedTransport, GSMStatus, GSMTransport
-from omnicloud_cli.keycloak_auth import KeycloakAuthenticator
 from omnicloud_cli.presentation import OutputConsole
+from omnicloud_cli.public_login import GROUND, PublicLogin
 from omnicloud_cli.status_display import (
     MODE_COLORS,
     TERMINAL_STYLE,
@@ -50,7 +49,7 @@ from omnicloud_cli.tls import tls_context
 from omnicloud_cli.transfer_progress import TransferCallback
 
 console = OutputConsole()
-_DEFAULT_GSM_URL = "https://ground.dphispace.com"
+_DEFAULT_GSM_URL = "https://ground.public.dphispace.com"
 _DEFAULT_CONTROLLER_URL = "https://api.dphi.space/customer-controller"
 _DEFAULT_DOWNLINK_URL = "https://api.dphi.space/downlink"
 _DEFAULT_BILLING_MANAGER_URL = "https://api.dphi.space/billing-manager"
@@ -1122,8 +1121,6 @@ async def _session(
     password: str | None = None,
     shared_clients=None,
 ):
-    if shared_clients is None:
-        password = password or await read_password()
     controller_url = (
         os.environ.get("CUSTOMER_CONTROLLER_URL", _DEFAULT_CONTROLLER_URL).rstrip("/")
         + "/"
@@ -1132,13 +1129,11 @@ async def _session(
         os.environ.get("BILLING_MANAGER_URL", _DEFAULT_BILLING_MANAGER_URL).rstrip("/")
         + "/"
     )
-    token_url = _keycloak_token_url()
-    headers = {}
+    headers = {"Accept": "application/json"}
     if gsm_url:
         controller_url = gsm_url + "/customer-controller/"
         billing_manager_url = gsm_url + "/billing-manager/"
-        token_url = f"{gsm_url}/gsm/auth/token"
-        headers = {"X-GSM-Mode": mode}
+        headers["X-GSM-Mode"] = mode
     timeout = httpx.Timeout(request_timeout if gsm_url else 15.0)
     transport = command_transport or (
         GSMTransport(
@@ -1190,20 +1185,14 @@ async def _session(
             authenticator = (
                 shared_clients[0]._ground_auth
                 if shared_clients
-                else KeycloakAuthenticator(
-                    keycloak_http, token_url=token_url, tenant_id=tenant
-                )
+                else PublicLogin(keycloak_http)
             )
             client_id = _setting("CLIENT_ID", "customer-cli")
             tokens = (
                 authenticator.tokens
                 if shared_clients
-                else await authenticator.password_grant(
-                    username=username, password=password, client_id=client_id
-                )
+                else await authenticator.authenticate()
             )
-
-            password = None
 
             refresh_lock = asyncio.Lock()
             peers = []
@@ -1230,6 +1219,11 @@ async def _session(
                 refresh_identity = shared_clients[0]._refresh_identity
                 peers = shared_clients[0]._identity_peers
             authenticator._coordinated_refresh = refresh_identity
+            if command_transport is not None:
+                command_transport.access_token = lambda: (
+                    authenticator.tokens.access_token
+                )
+                command_transport.refresh_status_token = refresh_identity
 
             async def refresh_access_token() -> str:
                 return await refresh_identity(controller.access_token)
@@ -1263,6 +1257,20 @@ async def _session(
             controller._identity_peers = peers
             if gsm_url:
                 from omnicloud_cli.transfer_gate import TransferGate
+
+                async def apply_ground_identity(request):
+                    if request.url.copy_with(path="/", query=None) != httpx.URL(
+                        gsm_url + "/"
+                    ):
+                        raise ValueError(
+                            "Ground request destination does not match the configured origin"
+                        )
+                    request.headers["Authorization"] = (
+                        "Bearer " + authenticator.tokens.access_token
+                    )
+                    request.headers["Accept"] = "application/json"
+
+                transfer_http.event_hooks["request"].append(apply_ground_identity)
 
                 controller._transfer_gate = TransferGate(
                     transfer_http, gsm_url, controller
@@ -2619,7 +2627,7 @@ async def _prompt(
             if args.command == "exec":
                 console.print(
                     "run exec must be run directly from a terminal: "
-                    "omnicloud-cli USERNAME TENANT run exec RUN-ID"
+                    "omnicloud-cli run exec RUN-ID"
                 )
                 continue
             _confirm_storage_delete(args)
@@ -2691,6 +2699,10 @@ def _confirm_storage_delete(args: argparse.Namespace) -> None:
 
 
 async def _run(args: argparse.Namespace) -> int:
+    if args.command == "logout":
+        async with httpx.AsyncClient(trust_env=False) as client:
+            await PublicLogin(client).logout()
+        return 0
     if args.command == "telemetry":
         return await _run_orbit(args, args)
     _confirm_storage_delete(args)
@@ -2701,22 +2713,18 @@ async def _run(args: argparse.Namespace) -> int:
             return 0
     if args.command == "exec":
         raise ValueError(
-            "Interactive terminal access is not supported through GSM yet. Use --direct with approved onboard network access."
+            "Interactive terminal access is unavailable through GSM."
         )
-    try:
-        password = await read_password()
-    except EOFError:
-        return 0
-    status = GSMStatus(args.gsm_url, args.mode, _tls_context(args.insecure))
+    status = GSMStatus(args.gsm_url, args.mode, ssl.create_default_context())
 
-    # Start polling only after password entry so status output cannot disrupt it.
+    # Poll once the session makes a public access token available.
     def report():
         print(status.label(), file=sys.stderr)
 
     status.invalidate = report
     task = asyncio.create_task(status.run())
     try:
-        return await _run_session(args, status, password=password)
+        return await _run_session(args, status)
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -2733,8 +2741,6 @@ async def _run_orbit(
         raise ValueError(
             "Orbital telemetry requires a GSM --endpoint (or endpoint configuration)."
         )
-    if authenticator is None:
-        password = password or await read_password()
     stopped = False
     task = asyncio.current_task()
 
@@ -2746,7 +2752,7 @@ async def _run_orbit(
 
     try:
         async with httpx.AsyncClient(
-            verify=_tls_context(getattr(options, "insecure", False)),
+            verify=ssl.create_default_context(),
             trust_env=False,
             follow_redirects=False,
             timeout=getattr(options, "request_timeout", 120.0),
@@ -2756,10 +2762,10 @@ async def _run_orbit(
             )
             with _sigint_handler(stop):
                 if authenticator is None:
-                    await client.login(options.username, password)
+                    client.auth = PublicLogin(http)
+                    await client.auth.authenticate()
                 else:
                     client.auth = authenticator
-                password = None
                 if not command.watch and render_snapshot is not None:
                     render_snapshot(await client.snapshot())
                 else:
@@ -2786,7 +2792,7 @@ async def _run_session(
 ) -> int:
     if getattr(args, "gsm_url", None) and args.command == "exec":
         raise ValueError(
-            "Interactive terminal access is not supported through GSM yet. Use --direct with approved onboard network access."
+            "Interactive terminal access is unavailable through GSM."
         )
     if args.command == "exec":
         exec_session.require_terminal(sys.stdin, sys.stdout)
@@ -2805,7 +2811,7 @@ async def _run_session(
         _check_controller_dns(controller_url)
     if not getattr(args, "gsm_url", None):
         _check_keycloak_dns(_keycloak_token_url())
-    tls_context = _tls_context(args.insecure)
+    tls_context = ssl.create_default_context()
     session_options: dict[str, Any] = {"tls_context": tls_context}
     if password is not None:
         session_options["password"] = password
@@ -2832,6 +2838,8 @@ async def _run_session(
             async with _session(
                 args.username, args.tenant, **session_options
             ) as clients:
+                if status is not None:
+                    status.access_token = lambda: clients[0].access_token
                 password = None
                 session_options.pop("password", None)
                 await queue_prompt(
@@ -2856,6 +2864,8 @@ async def _run_session(
                     access_token=client.access_token,
                     ssl_context=tls_context,
                 )
+            if status is not None:
+                status.access_token = lambda: client.access_token
             # Login has its own wait budget. Idle prompt time consumes none of it.
             if command_transport is not None:
                 command_transport.begin_command()
@@ -2907,14 +2917,14 @@ def _parser() -> argparse.ArgumentParser:
         description="OmniCloud customer command-line client",
         epilog=(
             "Examples:\n"
-            "  omnicloud-cli USERNAME TENANT\n"
-            "  omnicloud-cli USERNAME TENANT --json workload list\n"
-            "  omnicloud-cli USERNAME TENANT billing plan\n"
-            "  omnicloud-cli USERNAME TENANT run logs RUN-ID --limit 100\n"
-            "  omnicloud-cli USERNAME TENANT run exec RUN-ID -- /bin/bash\n\n"
+            "  omnicloud-cli\n"
+            "  omnicloud-cli --json workload list\n"
+            "  omnicloud-cli billing plan\n"
+            "  omnicloud-cli run logs RUN-ID --limit 100\n"
+            "\n"
             "Interactive: omit COMMAND to keep one authenticated session.\n"
             "Interactive shell commands: help [COMMAND], clear, quit, exit.\n"
-            "The client uses https://ground.dphispace.com by default."
+            "The client uses https://ground.public.dphispace.com by default."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -2922,14 +2932,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--endpoint",
         dest="gsm_url",
-        help="OmniCloud service URL (default: https://ground.dphispace.com)",
-    )
-    parser.add_argument(
-        "--direct", action="store_true", help="Use direct onboard access instead of GSM"
+        help="OmniCloud service URL (default: https://ground.public.dphispace.com)",
     )
     parser.add_argument("--gsm-url", dest="gsm_url", help=argparse.SUPPRESS)
-    parser.add_argument("--username", dest="username_option")
-    parser.add_argument("--tenant", dest="tenant_option")
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument("--mode", choices=("dev", "realistic"))
     mode_group.add_argument("--dev", dest="mode", action="store_const", const="dev")
@@ -2937,17 +2942,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--layout", choices=("right",))
     parser.add_argument("--connection-timeout", type=_positive_float)
     parser.add_argument("--request-timeout", type=_positive_float)
-    parser.add_argument("username", help="Keycloak username")
-    parser.add_argument("tenant", help="Expected tenant_id claim")
     parser.add_argument(
         "--json", action="store_true", help="Print one-shot results as JSON"
     )
-    parser.add_argument(
-        "--insecure",
-        action="store_true",
-        help="Disable TLS certificate verification (unsafe; for local/dev gateways only)",
-    )
-    _add_command_parsers(parser, required=False)
+    commands = _add_command_parsers(parser, required=False)
+    commands.add_parser("logout", help="Revoke the saved public sign-in")
     return parser
 
 
@@ -3020,69 +3019,17 @@ def main() -> None:
             or not 0 < request_timeout < float("inf")
         ):
             raise ValueError("Configuration request_timeout must be a positive number.")
-        # Fill positional credentials when the command begins immediately or arguments are absent.
-        command_names = set(_COMMANDS) | {"exec", "list", "inspect", "history", "wait"}
-        positionals = []
-        skip = False
-        for arg in args:
-            if skip:
-                skip = False
-                continue
-            if arg in {
-                "--config",
-                "--layout",
-                "--gsm-url",
-                "--endpoint",
-                "--username",
-                "--tenant",
-                "--mode",
-                "--error-policy",
-                "--connection-timeout",
-                "--request-timeout",
-            }:
-                skip = True
-            elif not arg.startswith("-"):
-                if arg in command_names:
-                    break
-                positionals.append(arg)
-                if len(positionals) == 2:
-                    break
-        option_values = {}
-        for name in ("username", "tenant"):
-            for i, arg in enumerate(args):
-                if arg == "--" + name and i + 1 < len(args):
-                    option_values[name] = args[i + 1]
-                elif arg.startswith("--" + name + "="):
-                    option_values[name] = arg.split("=", 1)[1]
-        missing = [
-            option_values.get(name, config.get(name))
-            for name in ("username", "tenant")[len(positionals) :]
-        ]
-        if any(value is None for value in missing):
-            raise ValueError(
-                "Username and tenant are required (arguments or configuration)."
-            )
-        # Insert immediately after existing positional credentials, or at the beginning.
-        if missing:
-            index = args.index(positionals[-1]) + 1 if positionals else 0
-            args[index:index] = [str(value) for value in missing]
         parsed = parser.parse_args(args)
-        parsed.username = parsed.username_option or parsed.username
-        parsed.tenant = parsed.tenant_option or parsed.tenant
-        if parsed.direct and parsed.gsm_url:
-            raise ValueError(
-                "--direct cannot be combined with --endpoint or --gsm-url."
-            )
-        parsed.gsm_url = (
-            None
-            if parsed.direct
-            else (
-                parsed.gsm_url
-                or config.get("endpoint")
-                or config.get("gsm_url")
-                or _DEFAULT_GSM_URL
-            )
+        parsed.username = parsed.tenant = None
+        parsed.insecure = False
+        endpoint = (
+            parsed.gsm_url or config.get("endpoint") or config.get("gsm_url") or GROUND
         )
+        if not parsed.gsm_url and endpoint == "https://ground.dphispace.com":
+            endpoint = GROUND
+        if endpoint.rstrip("/") != GROUND:
+            raise ValueError("Customer sign-in requires " + GROUND)
+        parsed.gsm_url = GROUND
         parsed.mode = parsed.mode or config.get("mode", "realistic")
         parsed.layout = parsed.layout or config.get("layout", "right")
         parsed.error_policy = parsed.error_policy or config.get(

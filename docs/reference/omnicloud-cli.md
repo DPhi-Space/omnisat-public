@@ -1,23 +1,16 @@
 # `omnicloud-cli` reference
 
 `omnicloud-cli` is the command-line client for customer-facing OmniCloud operations.
-Supply a username and Tenant ID through positional arguments, named options,
-or the JSON configuration file:
+The CLI uses the public Ground endpoint. On the first authenticated command,
+open the verification URL and enter the device code shown by the CLI. Use
+`omnicloud-cli logout` to revoke the saved session and switch accounts.
 
 ```text
-omnicloud-cli USERNAME TENANT [--json] [--insecure] [COMMAND]
-omnicloud-cli --username USERNAME --tenant TENANT [COMMAND]
-omnicloud-cli --config CONFIG_FILE [COMMAND]
+omnicloud-cli [--json] [COMMAND]
+omnicloud-cli --dev workload list
+omnicloud-cli logout
 ```
 
-Named credential options override positional values; positional values override
-configuration values. Both username and Tenant ID must resolve before startup.
-See [Connection settings](#connection-settings) for configuration location
-and gateway options.
-
-Customer workstation connections use service, configured for you during onboarding.
-You do not need to enter a server address. See
-[Connection settings](#connection-settings) for connection behavior.
 Omit `COMMAND` to enter the interactive queue workspace. Authentication uses Ground
 independently of onboard connectivity; REALISTIC operations wait for their required
 communication channels. DEV mode also uses service and requires operator permission.
@@ -26,9 +19,6 @@ Use a complete one-shot command for automation. `--json` then writes the final
 JSON result to stdout; wait progress is written to stderr.
 
 The [wait-progress example](cli-output.md#wait-progress) shows those two outputs.
-
-`--insecure` disables certificate verification. It is unsafe for normal pilot
-use and should be reserved for intentional local development.
 
 ## Commands
 
@@ -47,7 +37,7 @@ Run `help RESOURCE ACTION` in the interactive shell or this command without
 authenticating:
 
 ```bash
-omnicloud-cli USERNAME TENANT RESOURCE ACTION --help
+omnicloud-cli RESOURCE ACTION --help
 ```
 
 ## Orbital telemetry
@@ -98,12 +88,12 @@ as `registry.dphi.space/tenant-a/demo/hello:v1`, for use in workload YAML.
 ## Storage volumes
 
 ```bash
-omnicloud-cli USERNAME TENANT storage create results 1Gi
-omnicloud-cli USERNAME TENANT storage get results
-omnicloud-cli USERNAME TENANT storage list --limit 10
-omnicloud-cli USERNAME TENANT storage list --limit 10 --cursor YOUR_NEXT_CURSOR
-omnicloud-cli USERNAME TENANT storage summary
-omnicloud-cli USERNAME TENANT storage delete results --yes
+omnicloud-cli storage create results 1Gi
+omnicloud-cli storage get results
+omnicloud-cli storage list --limit 10
+omnicloud-cli storage list --limit 10 --cursor YOUR_NEXT_CURSOR
+omnicloud-cli storage summary
+omnicloud-cli storage delete results --yes
 ```
 
 `create NAME SIZE` takes a storage quantity such as `1Gi`. Inspect
@@ -164,16 +154,16 @@ Billing reads use the signed-in Tenant from your token. The commands do not take
 a Tenant ID:
 
 ```bash
-omnicloud-cli USERNAME TENANT billing control get
-omnicloud-cli USERNAME TENANT billing plan
-omnicloud-cli USERNAME TENANT billing usage
-omnicloud-cli USERNAME TENANT bl usage --compute --phase active
-omnicloud-cli USERNAME TENANT bl usage --storage --enrollment
-omnicloud-cli USERNAME TENANT billing statement current
-omnicloud-cli USERNAME TENANT billing statement list --limit 25
-omnicloud-cli USERNAME TENANT billing statement get STATEMENT-ID
-omnicloud-cli USERNAME TENANT billing statement history --statement-id STATEMENT-ID --limit 25
-omnicloud-cli USERNAME TENANT billing statement history --statement-id STATEMENT-ID --cursor NEXT-CURSOR
+omnicloud-cli billing control get
+omnicloud-cli billing plan
+omnicloud-cli billing usage
+omnicloud-cli bl usage --compute --phase active
+omnicloud-cli bl usage --storage --enrollment
+omnicloud-cli billing statement current
+omnicloud-cli billing statement list --limit 25
+omnicloud-cli billing statement get STATEMENT-ID
+omnicloud-cli billing statement history --statement-id STATEMENT-ID --limit 25
+omnicloud-cli billing statement history --statement-id STATEMENT-ID --cursor NEXT-CURSOR
 ```
 
 `bl plan` shows the effective capacity limits, including administrator increases.
@@ -283,8 +273,8 @@ standard customer connection workflow. Support is tracked in
 The following syntax applies only to existing developer access that uses a separate developer connection:
 
 ```bash
-omnicloud-cli USERNAME TENANT run exec RUN-ID
-omnicloud-cli USERNAME TENANT run exec RUN-ID --component NAME -- /bin/bash
+omnicloud-cli run exec RUN-ID
+omnicloud-cli run exec RUN-ID --component NAME -- /bin/bash
 ```
 
 `--component` is required when the Run has more than one component. The command
@@ -334,25 +324,16 @@ itself succeeds. Use the returned phase when writing automation.
 
 ## Credentials and local state
 
-At startup, the client uses a nonempty `KEYCLOAK_PASSWORD` when available;
-otherwise it prompts automatically, showing `*` characters as you type. This
-applies to direct access, dev and realistic modes, and one-shot commands.
-Empty passwords prompt again. Without interactive stdin, set `KEYCLOAK_PASSWORD`.
-Passwords never enter command history, and the client never persists passwords
-or tokens. Password prompts go to stderr so one-shot JSON stdout stays clean.
+The CLI signs in through public Keycloak. On first use, open the verification
+URL shown on stderr and approve the device code. The CLI saves the offline
+refresh token in the system keyring when available. Otherwise it stores the
+token in a mode-0600 file under `$XDG_STATE_HOME/omnicloud` (default
+`~/.local/state/omnicloud`). Later invocations refresh the saved session.
+Run `omnicloud-cli logout` to revoke it and remove the local copy.
 
 Observed Run and Build IDs are stored for completion in
 `${XDG_CACHE_HOME}/omnicloud-cli/ids.json`, or
-`~/.cache/omnicloud-cli/ids.json` when `XDG_CACHE_HOME` is unset. The cache is
-scoped by Tenant ID and contains identifiers only.
-
-Default URLs can be overridden for approved development environments with
-`CUSTOMER_CONTROLLER_URL`, `DOWNLINK_SERVICE_URL`, `VLLM_BASE_URL`,
-`BILLING_MANAGER_URL`, `KEYCLOAK_URL`, and related authentication variables. These variables configure onboard access selected with `--direct`. Customer
-commands default to `https://ground.dphispace.com`. Override that address
-with `--endpoint` or configuration. `--direct` overrides configuration but cannot
-be combined with an explicit endpoint argument. Direct-only terminal access requires
-`--direct` and an approved onboard network path.
+`~/.cache/omnicloud-cli/ids.json` when `XDG_CACHE_HOME` is unset.
 
 ## Command shorthands
 
@@ -383,24 +364,17 @@ Interactive builtins also accept `h` (help), `c` (clear), and `q`
 
 ### Connection settings
 
-The service address is configured for you during onboarding. Run
-`omnicloud-cli USERNAME TENANT --json workload list`. Use `--dev` only when the operator
-permits it; it still connects through the service.
+The CLI sends authentication requests to `https://login.public.dphispace.com`
+and command requests to `https://ground.public.dphispace.com`. Realistic mode
+is the default and waits for fresh IDRS connectivity. Use `--dev` when the
+operator has enabled DEV.
 
-Operator settings are stored in `$XDG_CONFIG_HOME/omnisat/config.json`
-(or `~/.config/omnisat/config.json`). The `endpoint` key selects the service
-URL; customers do not need to edit it.
-
-Advanced/operator configuration: `--endpoint`, `--username`, `--tenant`,
-`--mode` and `--dev` override configuration; the original `USERNAME TENANT`
-positionals remain supported. Set `KEYCLOAK_PASSWORD` or enter the password at
-an interactive prompt. Never put passwords in the configuration file.
-
-The client routes authentication and API requests through the configured endpoint. Realistic mode
-is the default and waits for fresh IDRS connectivity;
-dev mode must be enabled by the operator. Error policy controls the interactive queue. Connection
-timeout bounds pre-dispatch waiting as described below. Interactive exec over WebSocket
-is not yet supported through this gateway.
+Set default mode, error policy, and timeouts in
+`$XDG_CONFIG_HOME/omnisat/config.json` (default
+`~/.config/omnisat/config.json`). Command-line flags override those defaults.
+The error policy controls the interactive queue, and the connection timeout
+bounds pre-dispatch waiting. Interactive exec over WebSocket is unavailable
+through GSM.
 
 Interactive gateway sessions show a live IDRS status below the prompt.
 The status reflects observed connectivity: connected, disconnected, unknown, or
@@ -499,7 +473,7 @@ panel and retains usage, arguments, options, and defaults. `j`/`k` scroll help
 down/up, alongside arrow keys, Page Up/Down, and Home/End. Escape closes help,
 and Ctrl+/ or F1 toggle it. Closing
 restores prior focus, input, and transcript scroll positions. Background work
-continues while help is open. Help shortcuts are disabled during password entry.
+continues while help is open.
 See the [rendered storage help](cli-output.md#command-help) for a text example.
 
 Inline mode prints the same styled help content without an overlay. `NO_COLOR`
@@ -511,7 +485,6 @@ Arrow keys select suggestions; Escape dismisses the popup without submitting.
 Aliases share one suggestion, such as `storage (s)` or `workload (wl, w)`.
 Matching an alias and selecting the suggestion inserts the canonical command;
 manually entered aliases remain valid. Inline prompts use the same grouping.
-Masked password input never offers completions.
 `clear` (or `c`) and Ctrl+L clear only the command transcript, returning its
 prompt to the top. Ctrl+L preserves typed input and history. Response contents
 and scroll position, queue records, and execution are preserved. Inline mode
@@ -526,7 +499,7 @@ restores the terminal before any warning about interrupted remote work is printe
 
 Drag to select text within Commands or Responses and release to copy plain
 text, including displayed line breaks and table content. Selection is clamped to
-the starting pane and excludes outer pane borders, the footer and password input.
+the starting pane and excludes outer pane borders and the footer.
 Only that pane's content freezes during the drag: new output is collected and
 reconciled on release, while operations and the footer keep updating. The wheel
 scrolls the selected pane; holding a drag at an edge scrolls at a bounded rate.
@@ -574,7 +547,7 @@ Use `queue cancel ID` for dispatch-safety checks and refusal explanations.
 | `queue resume [TARGET]` | Acknowledge pauses without replaying uncertain operations. |
 | `queue cancel ID` | Cancel pending work or active work before any service send begins. |
 | `queue clear [TARGET]` | Cancel pending operations; leave active operations alone. |
-| `login` | Enter a corrected password in a masked prompt, then use `queue resume`. |
+| `login` | Reset the failed sign-in, then use `queue resume` to continue with device approval. |
 | `help`, `clear`, `quit` | Remain available while disconnected or executing. |
 
 `TARGET` is `commands`, `uplink`, or `downlink`; omitting it selects all three
@@ -594,18 +567,14 @@ or automatic cross-queue dependencies are provided.
 `login` is global and requires all active operations to finish or be safely
 canceled first. It preserves queued work and existing pause reasons. Corrected
 credentials do not resume dispatch; explicitly resume the desired mode, or use
-`queue resume --mode all`. The old `queue login` command is removed.
+`queue resume --mode all`.
 
-Startup obtains credentials automatically from `KEYCLOAK_PASSWORD` or the masked
-password prompt, before communication polling starts. `login` is for
-explicit credential correction; it prompts even if an environment password is
-set and requires `queue resume` afterward. Credentials and tokens stay in memory
-and are excluded from queue listings. Authentication failures block new dispatch globally across both modes, while active
-operations resolve normally. They do not overwrite unknown-outcome pauses
-and require explicit credential
-correction before resuming. A failed initial login leaves its service command
-pending because execution has not started. A refresh failure during an active
-service command fails that command; resume does not replay it.
+At startup the CLI refreshes a saved session or waits for device approval
+before opening the shell. Authentication failures block new dispatch in both
+modes while active operations settle. Running `login` preserves existing
+unknown-outcome pauses. A failed initial login leaves its service command
+pending. A refresh failure during an active service command fails that
+command. Resuming the queue dispatches pending work.
 
 If the service refuses DEV mode, the CLI reports that mode is disabled and
 pauses that queue without discarding credentials. To use REALISTIC, cancel the

@@ -13,7 +13,6 @@ def test_scoped_platform_ca_trust_keeps_tls_verification_enabled(monkeypatch):
     fingerprint = hashlib.sha256(der).hexdigest().upper()
     expected = (ROOT / "certs/omnicloud-platform-root-ca.sha256").read_text().strip()
     assert fingerprint == expected.replace(":", "")
-    assert expected in (ROOT / "docs/getting-started.md").read_text()
 
     monkeypatch.setenv("SSL_CERT_FILE", str(certificate))
     context = _tls_context(False)

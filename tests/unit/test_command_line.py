@@ -1,3 +1,4 @@
+import argparse
 import asyncio
 import io
 import json
@@ -654,9 +655,7 @@ def test_one_shot_interrupt_exits_quietly(monkeypatch):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(command_line, "_run", interrupted)
-    monkeypatch.setattr(
-        "sys.argv", ["omnicloud-cli", "user", "tenant", "run", "wait", "r"]
-    )
+    monkeypatch.setattr("sys.argv", ["omnicloud-cli", "run", "wait", "r"])
 
     with pytest.raises(SystemExit) as exit_info:
         command_line.main()
@@ -665,13 +664,13 @@ def test_one_shot_interrupt_exits_quietly(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("downlink_override", [None, "https://files.example/downlink"])
-async def test_cli_session_uses_public_gateway_defaults(monkeypatch, downlink_override):
-    clients: list[str | None] = []
+async def test_cli_session_uses_public_gateway_defaults(monkeypatch):
+    clients = []
 
     class HttpClient:
         def __init__(self, *, base_url=None, **_):
             clients.append(base_url)
+            self.event_hooks = {"request": []}
 
         async def __aenter__(self):
             return self
@@ -680,39 +679,21 @@ async def test_cli_session_uses_public_gateway_defaults(monkeypatch, downlink_ov
             pass
 
     class Authenticator:
-        def __init__(self, *_args, token_url: str, **_kwargs):
-            assert token_url == (
-                "https://keycloak.dphi.space/realms/omnisat/protocol/openid-connect/token"
-            )
+        def __init__(self, http):
+            self.tokens = SimpleNamespace(access_token="public-token")
 
-        async def password_grant(self, **kwargs):
-            assert kwargs["client_id"] == "customer-cli"
-            return SimpleNamespace(access_token="token")
+        async def authenticate(self):
+            return self.tokens
 
-        async def refresh(self, **_):
-            return SimpleNamespace(access_token="refreshed")
-
-    monkeypatch.delenv("DOWNLINK_SERVICE_URL", raising=False)
-    if downlink_override:
-        monkeypatch.setenv("DOWNLINK_SERVICE_URL", downlink_override)
-    monkeypatch.delenv("CUSTOMER_CONTROLLER_URL", raising=False)
-    monkeypatch.delenv("KEYCLOAK_URL", raising=False)
-    monkeypatch.setenv("KEYCLOAK_PASSWORD", "password")
     monkeypatch.setattr(command_line.httpx, "AsyncClient", HttpClient)
-    monkeypatch.setattr(command_line, "KeycloakAuthenticator", Authenticator)
+    monkeypatch.setattr(command_line, "PublicLogin", Authenticator)
+    ground = command_line.GROUND
+    async with command_line._session(None, None, gsm_url=ground) as (client, billing):
+        assert client._access_token == billing._access_token == "public-token"
+        assert client._downlink_base_url == ground + "/downlink"
 
-    async with command_line._session("alice", "tenant-a") as (client, billing):
-        assert client._access_token == "token"
-        assert client._downlink_base_url == (
-            downlink_override or "https://api.dphi.space/downlink"
-        )
-        assert billing._access_token == "token"
-
-    assert clients == [
-        "https://api.dphi.space/customer-controller/",
-        "https://api.dphi.space/billing-manager/",
-        None,
-    ]
+    assert ground + "/customer-controller/" in clients
+    assert ground + "/billing-manager/" in clients
 
 
 def test_storage_and_lifecycle_commands_parse_customer_inputs():
@@ -1360,9 +1341,7 @@ async def test_delete_refusal_precedes_dns_auth_and_dispatch(monkeypatch, answer
             name,
             lambda *a, **k: pytest.fail("refusal must precede DNS/auth/dispatch"),
         )
-    args = command_line._parser().parse_args(
-        ["alice", "tenant-a", "storage", "delete", "datasets"]
-    )
+    args = command_line._parser().parse_args(["storage", "delete", "datasets"])
     with pytest.raises(
         RuntimeError,
         match="requires --yes" if answer == "nonTTY" else "Deletion cancelled",
@@ -1418,6 +1397,19 @@ def test_confirmation_bypass_does_not_inspect_or_read_stdin(monkeypatch, capsys,
     assert captured.out == captured.err == ""
 
 
+def public_args(words):
+    return command_line._parser().parse_args(
+        words,
+        namespace=argparse.Namespace(
+            username=None,
+            tenant=None,
+            gsm_url=command_line.GROUND,
+            mode="realistic",
+            request_timeout=120.0,
+        ),
+    )
+
+
 @pytest.fixture
 def offline_session(monkeypatch, storage_client):
     events = []
@@ -1429,8 +1421,9 @@ def offline_session(monkeypatch, storage_client):
     )
 
     @asynccontextmanager
-    async def session(username, tenant, *, tls_context):
-        assert (username, tenant) == ("alice", "tenant-a")
+    async def session(username, tenant, *, tls_context, gsm_url, **_):
+        assert (username, tenant) == (None, None)
+        assert gsm_url == command_line.GROUND
         assert tls_context is not None
         events.append("session")
         yield storage_client, object()
@@ -1463,11 +1456,9 @@ async def test_one_shot_storage_commands_offline(
         "builtins.input", lambda prompt="": pytest.fail("--yes must not read stdin")
     )
     words = [*words, "--yes"] if action == "delete" else words
-    args = command_line._parser().parse_args(
-        ["alice", "tenant-a", *(["--json"] if as_json else []), "storage", *words]
-    )
+    args = public_args([*(["--json"] if as_json else []), "storage", *words])
     assert await command_line._run(args) == 0
-    assert offline_session == ["controller DNS", "auth DNS", "session"]
+    assert offline_session == ["session"]
     assert storage_client.calls == [(action, positional, keywords)]
     if as_json:
         assert json.loads(output.getvalue()) == storage_results[action]
@@ -1476,7 +1467,7 @@ async def test_one_shot_storage_commands_offline(
         assert (
             "Tenant Storage Summary" if action == "summary" else "datasets"
         ) in output.getvalue()
-    assert capsys.readouterr().err == ""
+    assert "REAL" in capsys.readouterr().err
 
 
 @pytest.mark.asyncio
@@ -1489,19 +1480,17 @@ async def test_one_shot_summary_without_policy(
     result["namespaceMaximumSize"] = None
     output = io.StringIO()
     monkeypatch.setattr(command_line, "console", Console(file=output, width=160))
-    args = command_line._parser().parse_args(
-        ["alice", "tenant-a", "storage", "summary", *(["--json"] if as_json else [])]
-    )
+    args = public_args(["storage", "summary", *(["--json"] if as_json else [])])
 
     assert await command_line._run(args) == 0
 
-    assert offline_session == ["controller DNS", "auth DNS", "session"]
+    assert offline_session == ["session"]
     assert storage_client.calls == [("summary", (), {})]
     if as_json:
         assert json.loads(output.getvalue()) == result
     else:
         assert output.getvalue().count("Unavailable") == 2
-    assert capsys.readouterr().err == ""
+    assert "REAL" in capsys.readouterr().err
 
 
 @pytest.mark.asyncio
@@ -1518,9 +1507,7 @@ async def test_confirmed_one_shot_delete_keeps_json_clean(
         return "yes"
 
     monkeypatch.setattr("builtins.input", read)
-    args = command_line._parser().parse_args(
-        ["alice", "tenant-a", "storage", "delete", "datasets", "--json"]
-    )
+    args = public_args(["storage", "delete", "datasets", "--json"])
     assert await command_line._run(args) == 0
     assert json.loads(output.getvalue()) == storage_results["delete"]
     assert "Confirm deletion" in capsys.readouterr().err
@@ -1620,10 +1607,8 @@ async def test_one_shot_workload_get_offline(
         return result
 
     monkeypatch.setattr(storage_client, "get_definition", get_definition, raising=False)
-    args = command_line._parser().parse_args(
+    args = public_args(
         [
-            "alice",
-            "tenant-a",
             "workload",
             "get",
             "example",
@@ -1632,7 +1617,7 @@ async def test_one_shot_workload_get_offline(
     )
     assert await command_line._run(args) == 0
     assert calls == ["example"]
-    assert offline_session == ["controller DNS", "auth DNS", "session"]
+    assert offline_session == ["session"]
     if as_json:
         assert json.loads(output.getvalue()) == result
     else:
@@ -1661,9 +1646,6 @@ def test_main_delete_exit_codes(
     monkeypatch.setattr("builtins.input", read)
     words = [
         "omnicloud-cli",
-        "alice",
-        "tenant-a",
-        "--direct",
         "storage",
         "delete",
         "datasets",
@@ -1689,7 +1671,7 @@ def test_main_delete_exit_codes(
     assert "Traceback" not in text
     if failure == "http":
         assert "Volume is protected" in text and "409" in text
-        assert offline_session == ["controller DNS", "auth DNS", "session"]
+        assert offline_session == ["session"]
     else:
         assert offline_session == []
         assert storage_client.calls == []
@@ -1958,16 +1940,8 @@ def test_default_usage_shows_separate_storage_summary_and_keeps_volume_details_o
     )
 
 
-@pytest.mark.parametrize(
-    "flags,expected",
-    [
-        ([], "https://ground.dphispace.com"),
-        (["--endpoint", "https://custom.example"], "https://custom.example"),
-        (["--gsm-url", "https://alias.example"], "https://alias.example"),
-        (["--direct"], None),
-    ],
-)
-def test_default_ground_endpoint(monkeypatch, tmp_path, flags, expected):
+@pytest.mark.parametrize("flags", [[], ["--endpoint", command_line.GROUND]])
+def test_default_ground_endpoint(monkeypatch, tmp_path, flags):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     seen = []
 
@@ -1976,24 +1950,16 @@ def test_default_ground_endpoint(monkeypatch, tmp_path, flags, expected):
         return 0
 
     monkeypatch.setattr(command_line, "_run", run)
-    monkeypatch.setattr("sys.argv", ["omnicloud-cli", "user", "tenant", *flags])
+    monkeypatch.setattr("sys.argv", ["omnicloud-cli", *flags])
     command_line.main()
-    assert seen[0].gsm_url == expected
+    assert seen[0].gsm_url == command_line.GROUND
     assert seen[0].mode == "realistic"
 
 
-def test_direct_rejects_explicit_endpoint(monkeypatch, tmp_path):
+def test_public_sign_in_rejects_another_endpoint(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setattr(
-        "sys.argv",
-        [
-            "omnicloud-cli",
-            "user",
-            "tenant",
-            "--direct",
-            "--endpoint",
-            "https://custom.example",
-        ],
+        "sys.argv", ["omnicloud-cli", "--endpoint", "https://custom.example"]
     )
     with pytest.raises(SystemExit) as error:
         command_line.main()
@@ -2009,7 +1975,7 @@ def test_saved_login_starts_real_and_does_not_persist_runtime_mode(
     profile = {
         "username": "saved-user",
         "tenant": "saved-tenant",
-        "endpoint": "https://ground.example",
+        "endpoint": command_line.GROUND,
         "mode": "realistic",
     }
     config.write_text(json.dumps(profile))
@@ -2024,5 +1990,5 @@ def test_saved_login_starts_real_and_does_not_persist_runtime_mode(
     for _ in range(2):
         monkeypatch.setattr("sys.argv", ["omnicloud-cli", "--config", str(config)])
         command_line.main()
-    assert seen == [("saved-user", "saved-tenant", "realistic")] * 2
+    assert seen == [(None, None, "realistic")] * 2
     assert json.loads(config.read_text()) == profile

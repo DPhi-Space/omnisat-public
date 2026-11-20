@@ -104,7 +104,6 @@ async def test_interrupted_wait_returns_to_prompt_with_new_budget(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_realistic_shell_reuses_startup_login_and_cleans_status(monkeypatch):
-    monkeypatch.setenv("KEYCLOAK_PASSWORD", "startup-password")
     events = []
     status = SimpleNamespace(
         run=AsyncMock(),
@@ -117,7 +116,7 @@ async def test_realistic_shell_reuses_startup_login_and_cleans_status(monkeypatc
 
     @asynccontextmanager
     async def session(*args, **kwargs):
-        assert kwargs["password"] == "startup-password"
+        assert "password" not in kwargs
         events.append("login")
         yield clients
         events.append("logout")

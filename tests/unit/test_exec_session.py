@@ -347,9 +347,9 @@ def test_run_exec_command_grammar():
     )
     assert parser.parse_args(["run", "exec", "run-1"]).exec_command == []
     top_level = command_line._parser().parse_args(
-        ["alice", "tenant-a", "run", "exec", "run-1", "--", "ls", "-la"]
+        ["run", "exec", "run-1", "--", "ls", "-la"]
     )
-    assert (top_level.tenant, top_level.exec_command) == ("tenant-a", ["ls", "-la"])
+    assert top_level.exec_command == ["ls", "-la"]
     assert command_line._completion_candidates("run e", "e", set()) == ["exec", "e"]
 
 

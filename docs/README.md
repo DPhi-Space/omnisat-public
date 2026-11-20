@@ -36,7 +36,7 @@ omnicloud-cli --help
 ```
 
 The client requires Python 3.12 or newer and is not published to PyPI. See the
-[complete installation instructions](getting-started.md#install-omnicloud-cli) before
+[complete installation instructions](getting-started.md#install-and-sign-in) before
 connecting.
 
 ## Provisioned storage reporting

@@ -13,7 +13,7 @@ is required.
 From the repository root, using your assigned username and Tenant ID:
 
 ```bash
-  omnicloud-cli USERNAME TENANT --endpoint https://ground.dphispace.com \
+  omnicloud-cli --endpoint https://ground.public.dphispace.com \
   telemetry orbit
 ```
 

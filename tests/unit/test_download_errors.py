@@ -35,8 +35,10 @@ class Stream(httpx.AsyncByteStream):
 def download_client(monkeypatch):
     from omnicloud_cli.pass_predictions import PassPredictions
     from omnicloud_cli.simulation_clock import SimulationClock
+
     async def idle(self):
         await asyncio.Event().wait()
+
     monkeypatch.setattr(PassPredictions, "run", idle)
     monkeypatch.setattr(SimulationClock, "run", idle)
     streams = []
@@ -156,7 +158,9 @@ def test_error_formatter_handles_unread_response(closed):
     assert "Correlation ID: test-correlation" in formatted
 
 
-async def test_successful_download_stays_streamed_and_refreshes_once(tmp_path, monkeypatch):
+async def test_successful_download_stays_streamed_and_refreshes_once(
+    tmp_path, monkeypatch
+):
     count = 0
     streams = []
     chunks = [b"a" * (1024 * 1024), b"b" * (1024 * 1024)]
@@ -268,7 +272,10 @@ async def test_workspace_reports_download_error_and_accepts_input(
             assert "File not found" in view.queue.records[0].error
             pipe.send_text("queue list\n")
             await eventually(
-                lambda: any("#1 failed" in line and "downlink" in line for line in view.command_lines)
+                lambda: any(
+                    "#1 failed" in line and "downlink" in line
+                    for line in view.command_lines
+                )
             )
             pipe.send_text("queue resume\n")
             await eventually(lambda: view.queue.pause_reason is None)
@@ -297,8 +304,6 @@ def test_one_shot_download_error_exits_cleanly(
         "sys.argv",
         [
             "omnicloud-cli",
-            "test",
-            "test",
             "s",
             "downlink",
             "default",

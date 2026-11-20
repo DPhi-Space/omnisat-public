@@ -11,6 +11,7 @@ import pytest
 from omnicloud_cli import command_line as cli
 from omnicloud_cli.command_queue import CommandQueue
 from omnicloud_cli.gsm_connection import GSMTransport
+from omnicloud_cli.public_login import PublicLogin
 
 
 async def eventually(predicate):
@@ -20,7 +21,7 @@ async def eventually(predicate):
 
 
 @pytest.fixture
-async def peer():
+async def peer(monkeypatch, tmp_path):
     requests = []
     tasks = set()
     state = SimpleNamespace(connection="connected", handler=None)
@@ -66,7 +67,7 @@ async def peer():
                     },
                     {},
                 )
-            elif "/gsm/auth/" in path:
+            elif "/public-oidc/" in path:
                 status, payload, extra = (
                     200,
                     {"access_token": token, "refresh_token": "refresh"},
@@ -97,6 +98,29 @@ async def peer():
     server = await asyncio.start_server(accept, "127.0.0.1", 0)
     state.url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
     state.requests = requests
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(
+        PublicLogin,
+        "read",
+        lambda self: self.path.read_text() if self.path.exists() else None,
+    )
+    monkeypatch.setattr(
+        PublicLogin, "save", lambda self, token: self.path.write_text(token)
+    )
+
+    async def post(self, path, **fields):
+        response = await self.http.post(state.url + "/public-oidc" + path, data=fields)
+        if response.status_code != 400:
+            response.raise_for_status()
+        return response.json()
+
+    async def device_grant(self):
+        return await self.post(
+            "/token", grant_type="urn:ietf:params:oauth:grant-type:device_code"
+        )
+
+    monkeypatch.setattr(PublicLogin, "post", post)
+    monkeypatch.setattr(PublicLogin, "device_grant", device_grant)
     try:
         yield state
     finally:
@@ -109,7 +133,6 @@ async def peer():
 
 @pytest.fixture
 async def queue_factory(peer, monkeypatch):
-    monkeypatch.setenv("KEYCLOAK_PASSWORD", "secret")
     monkeypatch.setattr(cli, "_remember_run_ids", lambda *a, **k: None)
     monkeypatch.setattr(cli, "_remember_build_ids", lambda *a, **k: None)
     queues = []
@@ -120,7 +143,7 @@ async def queue_factory(peer, monkeypatch):
         status = SimpleNamespace(mode=mode, connection=peer.connection)
         output = []
         queue = CommandQueue(
-            SimpleNamespace(username="alice", tenant="team"),
+            SimpleNamespace(username=None, tenant=None),
             status,
             transport,
             {"gsm_url": peer.url, "command_transport": transport, "tls_context": tls},
@@ -160,7 +183,7 @@ async def test_mode_clients_share_identity_and_cancel_safe_refresh(peer):
     refreshing, release = asyncio.Event(), asyncio.Event()
 
     async def handler(request):
-        if "/gsm/auth/" in request.path:
+        if "/public-oidc/" in request.path:
             token_calls.append(request.body)
             if b"refresh_token" in request.body:
                 refreshing.set()
@@ -186,11 +209,11 @@ async def test_mode_clients_share_identity_and_cancel_safe_refresh(peer):
 
     peer.handler = handler
     transport = GSMTransport(peer.url, "dev", None, ssl.create_default_context())
-    options = dict(gsm_url=peer.url, command_transport=transport, password="secret")
+    options = dict(gsm_url=peer.url, command_transport=transport)
     try:
-        async with cli._session("alice", "team", mode="dev", **options) as dev:
+        async with cli._session(None, None, mode="dev", **options) as dev:
             async with cli._session(
-                "alice", "team", mode="realistic", shared_clients=dev, **options
+                None, None, mode="realistic", shared_clients=dev, **options
             ) as real:
 
                 async def read(pair, mode):
@@ -230,7 +253,7 @@ async def test_captured_mode_across_real_http_work(
 
     async def handler(request):
         nonlocal rejected
-        is_token = "/gsm/auth/" in request.path
+        is_token = "/public-oidc/" in request.path
         refresh = is_token and b"grant_type=refresh_token" in request.body
         service = not is_token
         if stage == "transfer" and request.path.endswith("/content"):
@@ -282,7 +305,7 @@ async def test_captured_mode_across_real_http_work(
     assert requests[-1].headers["x-gsm-mode"] == "realistic"
     assert boundary >= 1
     if stage == "refresh":
-        assert sum("/gsm/auth/" in r.path for r in requests) == 2
+        assert sum("/public-oidc/" in r.path for r in requests) == 2
     if stage == "retry":
         assert len(requests) == 4
     if stage == "multi":
@@ -319,7 +342,7 @@ async def test_cancel_unlimited_connectivity_wait_advances_once(
     queue.toggle_mode()
     await asyncio.sleep(0.03)
     assert first.mode == "realistic"
-    assert all(r.path == "/gsm/auth/token" for r in routed(peer))
+    assert all(r.path == "/public-oidc/token" for r in routed(peer))
     if pause:
         queue.control(["pause", "--mode", "real"])
     queue.control(["cancel", str(first.id)])
@@ -335,7 +358,7 @@ async def test_cancel_unlimited_connectivity_wait_advances_once(
     assert all(
         r.headers["x-gsm-mode"] == "realistic"
         for r in routed(peer)
-        if r.path != "/gsm/auth/token"
+        if r.path != "/public-oidc/token"
     )
 
 
@@ -352,7 +375,7 @@ async def test_explicit_offline_timeout_and_default_continue(peer, queue_factory
     assert all(
         r.headers["x-gsm-mode"] == "dev"
         for r in routed(peer)
-        if r.path != "/gsm/auth/token"
+        if r.path != "/public-oidc/token"
     )
 
 
@@ -404,7 +427,7 @@ async def test_cancel_authentication_is_local_only(peer, queue_factory):
     entered, release = asyncio.Event(), asyncio.Event()
 
     async def handler(request):
-        if "/gsm/auth/" in request.path and not entered.is_set():
+        if "/public-oidc/" in request.path and not entered.is_set():
             entered.set()
             await release.wait()
         return None
@@ -430,7 +453,7 @@ async def test_refused_send_and_unknown_outcome_cannot_be_canceled_or_replayed(
     entered, release = asyncio.Event(), asyncio.Event()
 
     async def handler(request):
-        if "/gsm/auth/" not in request.path:
+        if "/public-oidc/" not in request.path:
             entered.set()
             await release.wait()
             return 502, {}, {"X-GSM-Dispatch": "outcome-unknown"}
@@ -478,8 +501,8 @@ async def test_real_authentication_requires_credential_correction(peer, queue_fa
     queue, _ = queue_factory(mode="dev")
 
     async def handler(request):
-        if "/gsm/auth/" in request.path and b"password=secret" in request.body:
-            return 400, {}, {}
+        if "/public-oidc/" in request.path:
+            return 400, {"error": "access_denied"}, {}
         return None
 
     peer.handler = handler
@@ -489,8 +512,10 @@ async def test_real_authentication_requires_credential_correction(peer, queue_fa
     assert not any("/customer-controller/" in r.path for r in routed(peer))
     with pytest.raises(ValueError, match="Correct credentials"):
         queue.control(["resume"])
-    queue.password = "corrected"
-    queue.needs_credentials = False
+    peer.handler = None
+    queue.begin_login()
+    await queue.update_credentials(None)
+    queue.login_pending = False
     queue.control(["resume"])
     await eventually(lambda: second.state == "completed")
     assert first.state == "completed" and len(routed(peer)) == 4
@@ -514,7 +539,7 @@ async def test_dev_command_bypasses_real_wait_with_independent_budget(
     assert dev.state == "completed"
     assert real.context.remaining <= 0
     assert dev.context.remaining == 0.3
-    assert sum("/gsm/auth/" in r.path for r in routed(peer)) == 1
+    assert sum("/public-oidc/" in r.path for r in routed(peer)) == 1
 
 
 async def test_cancel_real_wait_does_not_cancel_active_dev_command(peer, queue_factory):

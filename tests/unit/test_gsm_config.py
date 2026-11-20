@@ -14,7 +14,7 @@ def test_config_and_explicit_precedence(tmp_path, monkeypatch, capsys, endpoint_
             {
                 "username": "alice",
                 "tenant": "team",
-                endpoint_key: "http://gsm",
+                endpoint_key: command_line.GROUND,
                 "mode": "realistic",
                 "connection_timeout": 4,
             }
@@ -35,24 +35,30 @@ def test_config_and_explicit_precedence(tmp_path, monkeypatch, capsys, endpoint_
             "--config",
             str(config),
             "--dev",
-            "--username",
-            "bob",
             "--json",
             "workload",
             "list",
         ],
     )
     command_line.main()
-    assert (seen[0].username, seen[0].tenant, seen[0].mode) == ("bob", "team", "dev")
-    assert seen[0].gsm_url == "http://gsm" and seen[0].connection_timeout == 4
+    assert (seen[0].username, seen[0].tenant, seen[0].mode) == (None, None, "dev")
+    assert seen[0].gsm_url == command_line.GROUND and seen[0].connection_timeout == 4
 
 
-def test_missing_credentials_fail_clearly(monkeypatch, tmp_path, capsys):
+def test_command_without_credentials_reaches_sign_in(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setattr(sys, "argv", ["omnicloud-cli", "workload", "list"])
-    with pytest.raises(SystemExit):
-        command_line.main()
-    assert "Username and tenant are required" in capsys.readouterr().err
+
+    async def run(args):
+        assert (args.username, args.tenant, args.gsm_url) == (
+            None,
+            None,
+            command_line.GROUND,
+        )
+        return 0
+
+    monkeypatch.setattr(command_line, "_run", run)
+    command_line.main()
 
 
 @pytest.mark.parametrize("value", ["stop", "", None, 1])
@@ -77,11 +83,11 @@ def test_default_and_explicit_error_policy(tmp_path, monkeypatch):
 
     monkeypatch.setattr(command_line, "_run", run)
     for options in ([], ["--error-policy", "fail"]):
-        monkeypatch.setattr(sys, "argv", ["omnicloud-cli", "alice", "team", *options])
+        monkeypatch.setattr(sys, "argv", ["omnicloud-cli", *options])
         command_line.main()
     assert seen == ["continue", "fail"]
     with pytest.raises(SystemExit):
-        command_line._parser().parse_args(["alice", "team", "--error-policy", "stop"])
+        command_line._parser().parse_args(["--error-policy", "stop"])
 
 
 @pytest.mark.parametrize("configured", ["right"])
@@ -98,7 +104,9 @@ def test_layout_config_precedence(configured, tmp_path, monkeypatch):
 
     monkeypatch.setattr(command_line, "_run", run)
     for extra in ([], ["--layout", "right"]):
-        monkeypatch.setattr(sys, "argv", ["omnicloud-cli", "--config", str(config), *extra])
+        monkeypatch.setattr(
+            sys, "argv", ["omnicloud-cli", "--config", str(config), *extra]
+        )
         command_line.main()
     assert seen == [configured, "right"]
 

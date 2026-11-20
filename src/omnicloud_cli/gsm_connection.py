@@ -38,6 +38,7 @@ class GSMStatus:
         self.connection = "GSM unreachable"
         self.client = httpx.AsyncClient(verify=verify, timeout=5, trust_env=False)
         self.invalidate = lambda: None
+        self.access_token = lambda: None
 
     def label(self):
         return fragment_list_to_text(self.formatted_label())
@@ -47,7 +48,16 @@ class GSMStatus:
 
     async def poll_once(self):
         try:
-            response = await self.client.get(self.url + "/gsm/status")
+            token = self.access_token()
+            if not token:
+                return
+            response = await self.client.get(
+                self.url + "/gsm/status",
+                headers={
+                    "Authorization": "Bearer " + token,
+                    "Accept": "application/json",
+                },
+            )
             response.raise_for_status()
             value = response.json().get("connection")
             if value not in {"connected", "disconnected", "unknown"}:
@@ -100,6 +110,7 @@ class GSMTransport(httpx.AsyncBaseTransport):
         self.remaining = wait_timeout
         self.request_timeout = request_timeout
         self.transport = httpx.AsyncHTTPTransport(verify=verify, retries=0)
+        self.refresh_status_token = None
         self.status_client = httpx.AsyncClient(
             verify=verify, timeout=5, trust_env=False
         )
@@ -108,6 +119,7 @@ class GSMTransport(httpx.AsyncBaseTransport):
         self.command_canceled = False
         self.waiting = False
         self.invalidate = lambda: None
+        self.access_token = lambda: None
 
     mode = _operation_field("mode")
     remaining = _operation_field("remaining")
@@ -170,10 +182,19 @@ class GSMTransport(httpx.AsyncBaseTransport):
                 raise self.unsent()
             started = time.monotonic()
             try:
+                token = self.access_token()
                 response = await self.status_client.get(
                     self.url + "/gsm/status",
+                    headers={
+                        "Accept": "application/json",
+                        **({"Authorization": "Bearer " + token} if token else {}),
+                    },
                     timeout=min(5, self.remaining) if self.remaining is not None else 5,
                 )
+                if response.status_code == 401 and token and self.refresh_status_token:
+                    await self.refresh_status_token(token)
+                if response.status_code == 403:
+                    raise RuntimeError("Ground access denied")
                 if (
                     response.status_code == 200
                     and response.json().get("connection") == "connected"
@@ -195,9 +216,14 @@ class GSMTransport(httpx.AsyncBaseTransport):
                 self.remaining -= time.monotonic() - started
 
     async def handle_async_request(self, request):
+        if request.url.copy_with(path="/", query=None) != httpx.URL(self.url + "/"):
+            raise ValueError(
+                "Ground request destination does not match the configured origin"
+            )
         while True:
             await self.wait()
             request.headers["X-GSM-Mode"] = self.mode
+            request.headers["Accept"] = "application/json"
             timeouts = request.extensions.setdefault("timeout", {})
             for key in ("connect", "read", "write"):
                 current = timeouts.get(key)

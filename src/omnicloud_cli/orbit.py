@@ -60,7 +60,10 @@ class OrbitClient:
         for attempt in range(2):
             response = await self.http.get(
                 self.endpoint + "/gsm/telemetry/orbit",
-                headers={"Authorization": "Bearer " + self.auth.tokens.access_token},
+                headers={
+                    "Authorization": "Bearer " + self.auth.tokens.access_token,
+                    "Accept": "application/json",
+                },
             )
             self.check_support(response)
             if response.status_code == 401 and attempt == 0:
