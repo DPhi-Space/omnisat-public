@@ -70,6 +70,10 @@ calls the onboard API as the linked user.
 To run a DEV command, use `omnicloud-cli --dev workload list`. To revoke your
 saved session or switch accounts, run `omnicloud-cli logout`.
 
+To remove the CLI installed by setup, run `bash scripts/setup.sh --uninstall`
+and confirm. This removes the checkout's `.venv` only. Run `./run.sh logout`
+first if you also want to revoke your saved public sign-in.
+
 ## Run your first workload
 
 In the interactive client, submit the included example:
