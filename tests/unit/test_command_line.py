@@ -1992,3 +1992,28 @@ def test_saved_login_starts_real_and_does_not_persist_runtime_mode(
         command_line.main()
     assert seen == [(None, None, "realistic")] * 2
     assert json.loads(config.read_text()) == profile
+
+
+@pytest.mark.parametrize("flag", ["--spacecraft", "--endpoint"])
+def test_select_reviewed_devkit_01(monkeypatch, tmp_path, flag):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    host = "https://ground-devkit-01.public.dphispace.com"
+    seen = []
+
+    async def run(args):
+        seen.append(args.gsm_url)
+        return 0
+
+    monkeypatch.setattr(command_line, "_run", run)
+    target = "thor-devkit-01" if flag == "--spacecraft" else host
+    monkeypatch.setattr("sys.argv", ["omnicloud-cli", flag, target])
+    command_line.main()
+    assert seen == [host]
+
+
+def test_unknown_spacecraft_rejected(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("sys.argv", ["omnicloud-cli", "--spacecraft", "unknown"])
+    with pytest.raises(SystemExit) as error:
+        command_line.main()
+    assert error.value.code == 2
