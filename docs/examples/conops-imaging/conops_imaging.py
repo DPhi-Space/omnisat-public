@@ -635,6 +635,60 @@ def fetch_product(
     return path, metadata
 
 
+def as_eight_bit_png(image_path: Path) -> Path:
+    """Turn a single-band TIFF capture into an 8-bit RGB PNG for SAM and the VLM.
+
+    Softsat products arrive as 16-bit single-band TIFFs whose DN values sit far below
+    the full uint16 range. OpenCV's default 8-bit load truncates them to near-black, and
+    the vision endpoint's Pillow decoder rejects the raw TIFF outright. Stretch the band
+    to uint8, expand to RGB, and write a PNG next to the original. Non-TIFF inputs are
+    left alone.
+    """
+    if image_path.suffix.lower() not in {".tif", ".tiff"}:
+        return image_path
+
+    cv2 = import_module("cv2")
+    numpy = import_module("numpy")
+
+    band = cv2.imread(str(image_path), cv2.IMREAD_UNCHANGED)
+    if band is None:
+        raise ConopsAborted(
+            f"could not read the capture at {image_path} as a TIFF"
+        )
+    # One band: a 2-D array, or a trailing singleton channel from some writers.
+    if band.ndim == 3:
+        band = band[:, :, 0]
+    if band.ndim != 2:
+        raise ConopsAborted(
+            f"expected a single-band TIFF at {image_path}, got shape {band.shape}"
+        )
+
+    if band.dtype == numpy.uint8:
+        scaled = band
+    else:
+        pixels = band.astype(numpy.float32)
+        low, high = numpy.percentile(pixels, (2.0, 98.0))
+        if not high > low:
+            low, high = float(pixels.min()), float(pixels.max())
+        if not high > low:
+            scaled = numpy.zeros(band.shape, dtype=numpy.uint8)
+        else:
+            scaled = numpy.clip(
+                (pixels - low) * (255.0 / (high - low)), 0, 255
+            ).astype(numpy.uint8)
+
+    png_path = image_path.with_suffix(".png")
+    rgb = cv2.cvtColor(scaled, cv2.COLOR_GRAY2BGR)
+    if not cv2.imwrite(str(png_path), rgb):
+        raise ConopsAborted(f"could not write the 8-bit PNG at {png_path}")
+    print(
+        f"wrote 8-bit PNG {png_path} from single-band {image_path.name} "
+        f"({band.dtype}, {band.shape[1]}x{band.shape[0]})",
+        flush=True,
+    )
+    return png_path
+
+
 def segment(image_path: Path, output_path: Path) -> Any:
     """Phase 4: run MobileSAM over the capture, and report what it found.
 
@@ -647,21 +701,22 @@ def segment(image_path: Path, output_path: Path) -> Any:
 
     if not SAM_WEIGHTS.is_file():
         raise ConopsAborted(f"SAM weights not found: {SAM_WEIGHTS}")
+    sam_input = as_eight_bit_png(image_path)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"segmenting {image_path} on {device}", flush=True)
+    print(f"segmenting {sam_input} on {device}", flush=True)
     predictions = SAM(str(SAM_WEIGHTS)).predict(
-        str(image_path), imgsz=640, device=device, verbose=True
+        str(sam_input), imgsz=640, device=device, verbose=True
     )
-    size = image_path.stat().st_size if image_path.is_file() else 0
+    size = sam_input.stat().st_size if sam_input.is_file() else 0
     if not predictions:
         raise ConopsAborted(
-            f"the capture at {image_path} ({size} bytes) is not an image the segmenter "
+            f"the capture at {sam_input} ({size} bytes) is not an image the segmenter "
             "could read"
         )
     results = predictions[0]
     if results.masks is None:
         raise ConopsAborted(
-            f"MobileSAM found no masks in {image_path} ({size} bytes); a frame without "
+            f"MobileSAM found no masks in {sam_input} ({size} bytes); a frame without "
             "scene content, such as an all-black simulated capture, has nothing to segment"
         )
     masks = results.masks.data  # (N, H, W)
@@ -727,10 +782,13 @@ def analyse(
 ) -> str:
     """Phase 6: ask for a short description of the captured image.
 
-    The request carries the image and the target location's name. A model that is
-    unreachable, unauthorised or slow must not discard the captured results: the failure is
-    logged and a placeholder report is saved instead.
+    The request carries the image and the target location's name. Single-band TIFFs are
+    converted to an 8-bit PNG first: the vision endpoint's decoder rejects the raw
+    product the same way MobileSAM's loader does. A model that is unreachable,
+    unauthorised or slow must not discard the captured results: the failure is logged
+    and a placeholder report is saved instead.
     """
+    image_path = as_eight_bit_png(image_path)
     mime = mimetypes.guess_type(image_path.name)[0] or "application/octet-stream"
     encoded = base64.b64encode(image_path.read_bytes()).decode("ascii")
     prompt = (
@@ -825,16 +883,19 @@ def run_driver() -> None:
     )
     print(f"[fetch] saved {image_path} ({product['byte_size']} bytes)", flush=True)
 
+    # Softsat TIFFs need an 8-bit PNG before both MobileSAM and the vision model.
+    viewable_path = as_eight_bit_png(image_path)
+
     phase(4, "segment", "MobileSAM over the capture")
     segmented_path, facts = segment(
-        image_path, RUN_DIRECTORY / f"{image_name}-segmented.png"
+        viewable_path, RUN_DIRECTORY / f"{image_name}-segmented.png"
     )
     print(f"[segment] saved {segmented_path}: {json.dumps(facts)}", flush=True)
 
     pass_path = characterise(image_name, plan, delivered)
 
     phase(6, "analyse", f"{VLLM_MODEL} describing the capture of {plan['name']}")
-    report = analyse(http_json, image_path, plan["name"])
+    report = analyse(http_json, viewable_path, plan["name"])
     report_path = RUN_DIRECTORY / f"{image_name}-report.txt"
     report_path.write_text(report + "\n")
     print(f"[analyse] {report}", flush=True)
