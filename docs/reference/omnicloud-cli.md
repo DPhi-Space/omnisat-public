@@ -20,6 +20,11 @@ JSON result to stdout; wait progress is written to stderr.
 
 The [wait-progress example](cli-output.md#wait-progress) shows those two outputs.
 
+Use `omnicloud-cli --spacecraft thor-devkit-01 --dev storage get default`
+to select the staff devkit. Omitting the spacecraft keeps Thor Stable as the
+default. The selected endpoint stays fixed for the CLI session. Access requires
+the matching spacecraft role issued by the public sign-in service.
+
 ## Commands
 
 | Resource | Alias | Actions |

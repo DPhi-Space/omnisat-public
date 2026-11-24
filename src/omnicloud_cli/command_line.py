@@ -2912,6 +2912,12 @@ async def _run_session(
             await command_transport.aclose()
 
 
+_SPACECRAFT_ENDPOINTS = {
+    "thor-devkit-stable": GROUND,
+    "thor-devkit-01": "https://ground-devkit-01.public.dphispace.com",
+}
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="OmniCloud customer command-line client",
@@ -2929,12 +2935,14 @@ def _parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--config", help="JSON configuration file")
-    parser.add_argument(
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--spacecraft", choices=tuple(_SPACECRAFT_ENDPOINTS))
+    target.add_argument(
         "--endpoint",
         dest="gsm_url",
         help="OmniCloud service URL (default: https://ground.public.dphispace.com)",
     )
-    parser.add_argument("--gsm-url", dest="gsm_url", help=argparse.SUPPRESS)
+    target.add_argument("--gsm-url", dest="gsm_url", help=argparse.SUPPRESS)
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument("--mode", choices=("dev", "realistic"))
     mode_group.add_argument("--dev", dest="mode", action="store_const", const="dev")
@@ -3027,9 +3035,16 @@ def main() -> None:
         )
         if not parsed.gsm_url and endpoint == "https://ground.dphispace.com":
             endpoint = GROUND
-        if endpoint.rstrip("/") != GROUND:
-            raise ValueError("Customer sign-in requires " + GROUND)
-        parsed.gsm_url = GROUND
+        if parsed.spacecraft:
+            endpoint = _SPACECRAFT_ENDPOINTS[parsed.spacecraft]
+        endpoint = endpoint.rstrip("/")
+        if endpoint not in _SPACECRAFT_ENDPOINTS.values():
+            raise ValueError(
+                "Customer sign-in requires "
+                + GROUND
+                + " or another reviewed spacecraft endpoint."
+            )
+        parsed.gsm_url = endpoint
         parsed.mode = parsed.mode or config.get("mode", "realistic")
         parsed.layout = parsed.layout or config.get("layout", "right")
         parsed.error_policy = parsed.error_policy or config.get(
