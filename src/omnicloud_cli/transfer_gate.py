@@ -31,6 +31,19 @@ class TransferGate:
             )
         return value
 
+    async def ticket_request(self, method, url, headers):
+        response = await self.http.request(method, url, headers=headers)
+        if response.status_code == 401 and self.client._refresh_access_token:
+            self.client._access_token = await refresh_after_response(
+                self.client._refresh_access_token, response
+            )
+            response = await self.http.request(
+                method,
+                url,
+                headers={**headers, "Authorization": f"Bearer {self.client.access_token}"},
+            )
+        return response
+
     @asynccontextmanager
     async def ticket(self, direction, payload, progress):
         base = self.endpoint + "/gsm/transfers"
@@ -61,7 +74,7 @@ class TransferGate:
         async def heartbeat():
             while True:
                 await asyncio.sleep(value.get("heartbeat_seconds", 5))
-                self.check(await self.http.post(url + "/keepalive", headers=headers))
+                self.check(await self.ticket_request("POST", url + "/keepalive", headers))
 
         try:
             async with asyncio.TaskGroup() as tasks:
@@ -80,7 +93,7 @@ class TransferGate:
                             queue_position=value["queue_position"],
                         )
                         await asyncio.sleep(1)
-                        value = self.check(await self.http.get(url, headers=headers))
+                        value = self.check(await self.ticket_request("GET", url, headers))
                     yield url, headers, value
                 finally:
                     keepalive.cancel()

@@ -15,9 +15,9 @@ spec:
   components:
     - name: conops-driver
       mode: job
-      image: registry.dphi.space/tenant-a/conops/imaging:v2
+      image: registry.dphi.space/tenant-a/conops/imaging:v3
       gpuRequest: true
-      memory: "2"
+      memory: "8"
       command: ["python", "/app/conops_imaging.py"]
       env:
         # The job adds its unique runtime name to this prefix for its files and requests.

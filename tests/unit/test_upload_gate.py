@@ -181,3 +181,38 @@ async def test_older_endpoint_does_not_fall_back_to_raw_upload(tmp_path):
         with pytest.raises(RuntimeError, match="upgrade"):
             await client.uplink_file("pvc", source, "file")
     assert methods == ["POST"]
+
+
+@pytest.mark.parametrize("expired_request", ["poll", "heartbeat"])
+async def test_waiting_ticket_refresh_preserves_receipt(expired_request):
+    refreshed = []
+    accepted = []
+
+    async def refresh():
+        refreshed.append(True)
+        return "fresh"
+
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/uplink"):
+            accepted.append(path)
+            return httpx.Response(200, json=status("waiting_channel"))
+        assert request.headers["X-Transfer-Receipt"] == "secret"
+        kind = "heartbeat" if path.endswith("/keepalive") else "poll"
+        if request.method != "DELETE" and kind == expired_request:
+            if request.headers["Authorization"] == "Bearer expired":
+                return httpx.Response(401)
+        return httpx.Response(200, json=status())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        client = CustomerControllerClient(http, access_token="expired", refresh_access_token=refresh)
+
+        async def apply_ground_identity(request):
+            request.headers["Authorization"] = f"Bearer {client.access_token}"
+
+        http.event_hooks["request"].append(apply_ground_identity)
+        gate = UploadGate(http, "https://ground", client)
+        async with gate.ticket("uplink", {"size": 3}, lambda _: None) as (url, _, ready):
+            assert url.endswith("/ticket")
+            assert ready["queue_position"] == 1
+    assert len(accepted) == len(refreshed) == 1
