@@ -40,8 +40,9 @@ Other terminal failures stop the job with the service reason.
 
 Set both `TARGET_LAT` and `TARGET_LON` to pin one target; `TARGET_NAME` names it.
 `ACCESS_HORIZON_SECONDS` defaults to 7200; `CAPTURE_TIMEOUT_SECONDS` defaults to
-86400. The job refreshes its workload token as needed. Cancellation attempts to
-withdraw the outstanding Capture Request.
+86400. `MIN_WINDOW_SECONDS` sets `duration_s` (default 2); the reserved pointing
+window is longer by about two seconds of margin. The job refreshes its workload
+token as needed. Cancellation attempts to withdraw the outstanding Capture Request.
 
 ## Retrieve results
 
@@ -51,15 +52,26 @@ After `Succeeded`, inspect the exact paths printed in the logs:
 dphi> storage files default results/imaging
 dphi> storage downlink default results/imaging/access-plan.json ./access-plan.json
 dphi> storage downlink default results/imaging/capture.json ./capture.json
-dphi> storage downlink default results/imaging/capture.png ./capture.png
+dphi> storage downlink default results/imaging/capture.tif ./capture.tif
 ```
 
-The image extension follows the Product content type; use the listed filename.
+The product is a 16-bit TIFF (`image/tiff`); the saved extension follows
+`content_type` (typically `.tif`). Use the filename printed in the logs.
 `access-plan.json` contains the latest orbit prediction response or fallback
 explanation. `capture.json` records the selected target, final Capture Request
-status, and Product metadata. Image size and SHA-256 must match before the image
-is saved atomically. A blank simulated frame can still be a valid Product;
+status, and Product metadata (including `acquired_at` in mission time and
+`delivered_at` in wall-clock time). Image size and SHA-256 must match before the
+image is saved atomically. A blank simulated frame can still be a valid Product;
 success does not prove live imagery was acquired.
+
+Pixel content is simulated from **Sentinel-2 L2A** (stitched tiles may not be
+temporally consistent; high-resolution PAN uses super-resolution and is not
+scientifically valid). See
+[Simulated image data](../../guides/imaging.md#simulated-image-data).
+
+See [Use the imaging capability](../../guides/imaging.md) for the Capture Request
+API, download path (`asset/read?download=true`), and how `duration_s` relates to
+the reserved pointing window.
 
 Use the example only in an operator-approved flatsat environment. Retrieve results
 promptly: the flatsat is a [volatile test environment](../../concepts/space-environment.md).

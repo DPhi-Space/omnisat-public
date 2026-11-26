@@ -58,7 +58,39 @@ internal execution claims, not the published image.
 
 ## Imaging
 
-Imaging does not expose the same durable phase model as runs and builds. The
-status response contains one in-memory current task plus captured-image records.
-A new capture can replace a pending task, and a restart clears this state.
-Treat access windows as predictions and callbacks as best effort.
+Each Capture Request has its own durable lifecycle. Poll
+`GET /camera/api/v1/capture/status` for progress; there is no customer callback.
+Multiple captures can be outstanding at once.
+
+```mermaid
+flowchart LR
+    Q[queued] --> C[committed]
+    C --> E[executing]
+    E --> P[processing]
+    P --> D[delivered]
+    Q --> X[rejected / expired / cancelled]
+    C --> X
+    E --> F[failed]
+    P --> F
+```
+
+**Diagram in words:** a capture is queued, then committed to a pass window,
+executes and processes into a product, and ends delivered; it can instead end
+rejected, expired, cancelled, or failed.
+
+| Status | Terminal | Meaning |
+| --- | --- | --- |
+| `queued` | No | Accepted; waiting for scheduling. |
+| `committed` | No | Reserved to a pass `window`. |
+| `executing` | No | Instrument acquiring. |
+| `processing` | No | Product being assembled. |
+| `delivered` | Yes | Product ready; `assets` lists product IDs. |
+| `rejected` | Yes | Not admitted. |
+| `failed` | Yes | Acquisition or delivery failed. |
+| `expired` | Yes | Deadline passed before delivery. |
+| `cancelled` | Yes | Withdrawn with `POST /capture/cancel`. |
+
+Cancel while `queued` or `committed` (before instrument prep). After commit,
+`window` is the reserved pointing interval (longer than requested `duration_s`;
+see [imaging](../guides/imaging.md)). Orbit predictions are not a guarantee of
+admission or delivery.

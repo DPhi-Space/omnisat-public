@@ -154,27 +154,29 @@ You can add these environment variables to the `conops-driver` component:
 | --- | --- |
 | `TARGET_NAME`, `TARGET_LAT`, `TARGET_LON` | Use one target instead of choosing from the catalog. Set both coordinates together. |
 | `ACCESS_HORIZON_SECONDS` | Set how far ahead, in mission time, the capture may be scheduled. camera-service never searches more than two hours ahead. |
-| `MIN_WINDOW_SECONDS` | Set the capture duration, which is also the shortest pass window camera-service accepts. |
+| `MIN_WINDOW_SECONDS` | Set `duration_s` (image-line time). The reserved pointing window is longer by about two seconds of margin. High-resolution caps at 5 s. |
 | `POLL_SECONDS` | Set how often the job checks capture status. |
 | `WAIT_SLACK`, `WAIT_MARGIN_SECONDS` | Increase the delivery deadline when mission time is running slowly. |
 | `VLLM_URL`, `VLLM_MODEL` | Select the AI endpoint and vision model used to describe the image. |
 
 ## 4. Retrieve the result
 
-After the run reaches `Succeeded`, retrieve the four files from tenant storage.
-Use the image name printed in the run logs:
+After the run reaches `Succeeded`, retrieve the files from tenant storage.
+Camera-service delivers a 16-bit TIFF; the job also writes an 8-bit PNG derived
+from it for segmentation and the vision model. Use the names printed in the logs:
 
 ```text
 dphi> storage files default conops-imaging-run
+dphi> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME.tif ./capture.tif
 dphi> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME.png ./capture.png
 dphi> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-segmented.png ./segmented.png
 dphi> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-report.txt ./report.txt
 dphi> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-pass.json ./pass.json
 ```
 
-The job always writes `<image-name>-pass.json` to tenant storage alongside
-the other results. The file contains the target name,
-coordinates, the capture start and end from camera-service, and `duration_s`.
+The job always writes `<image-name>-pass.json` alongside the other results. The
+file contains the target name, coordinates, the committed capture window from
+camera-service, and the requested `duration_s`.
 
 ## Before you rerun it
 
@@ -240,13 +242,24 @@ discard an image that was already captured.
 
 ## The capture needs scene content
 
-Phases 4-6 need an image with something in it. The product is a PNG decoded from
-the flatsat's simulated MultiScape200. If the simulated camera returns a blank
-frame, MobileSAM finds nothing to segment and the job stops in phase 4 with a
-clear error. Ask the platform operator to confirm the camera produces scene
-content before running this example.
+Phases 4–6 need an image with something in it. Camera-service delivers a 16-bit
+single-band TIFF from the flatsat's simulated MultiScape200; the job stretches
+it to an 8-bit PNG for MobileSAM and the vision model. If the simulated camera
+returns a blank frame, MobileSAM finds nothing to segment and the job stops in
+phase 4 with a clear error. Ask the platform operator to confirm the camera
+produces scene content before running this example.
 
 A blank simulated frame can still be a valid delivered product with a correct
 size and checksum. This example's segmentation stage needs scene content; its
 failure to find masks does not establish that product delivery failed. A valid
 simulated product does not establish physical image acquisition.
+
+Pixel content is simulated from **Sentinel-2 L2A**. High-resolution PAN is
+super-resolved demo imagery (about 1.5 m GSD), not scientifically valid data;
+low-resolution bands are on a 10 m grid with coarser Sentinel bands upsampled.
+Products are not UTM-orthorectified, and footprints that cross Sentinel tiles
+may stitch acquisitions that are not temporally consistent. Full disclaimer:
+[Simulated image data](../../guides/imaging.md#simulated-image-data).
+
+For the Capture Request API, product clocks, and download path, see
+[Use the imaging capability](../../guides/imaging.md).

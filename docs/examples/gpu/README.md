@@ -18,7 +18,7 @@ approved single-tenant imaging environment.
 | `cuda-multi.yaml` | Approval required | Starts four concurrent one-GPU jobs. |
 | `cuda-burst.yaml` | Approval required | Starts ten short one-GPU jobs. |
 | `cuda-service.yaml` | Validation pending | Starts a long-running service with one GPU. |
-| `vllm-camera.yaml` | Single-tenant experimental | Checks one GPU, AI inference, and camera command acceptance. |
+| `vllm-camera.yaml` | Single-tenant experimental | Checks one GPU, AI inference, and Capture Request create/cancel acceptance. |
 
 Each GPU component requests one shared access token with `gpuRequest: true`.
 The Standard Plan template permits 16 concurrent GPU accesses and 16 CPUs per

@@ -18,7 +18,7 @@ interface.
 | Storage downlink | List and retrieve workload results | Available |
 | AI inference | List models and invoke chat inference | Available through `omnicloud-cli`; workload integration pending |
 | GPU workloads | Request GPU capacity for a workload component | Runnable example published; execution validation pending |
-| Imaging | Plan access, request capture, and observe camera state | Flatsat example available; concurrent multi-tenant validation pending |
+| Imaging | Submit Capture Requests, poll status, and download TIFF products | Flatsat example available; concurrent multi-tenant validation pending |
 | Current orbital state | Read simulator position, velocity and ground location through GSM | CLI and ground support; requires upgraded GSM with ground authentication |
 | Historical telemetry | Query retained metrics and logs | Experimental workload example validated on the flatsat |
 | Full-pipeline imaging CONOPS | Compose imaging, GPU processing, a capture-window record, inference, and stored results | Advanced flatsat example; current validation pending |

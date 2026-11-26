@@ -2,6 +2,7 @@
 
 import json
 import os
+import uuid
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -9,6 +10,7 @@ from urllib.request import Request, urlopen
 import torch
 
 GATEWAY = "https://api.dphi.space"
+CAMERA_API = f"{GATEWAY}/camera/api/v1"
 RESULT_PATH = Path("/data/results/gpu-vllm-camera.json")
 
 
@@ -79,19 +81,34 @@ if not vllm_reply:
 print(f"vLLM reply: {vllm_reply}", flush=True)
 
 print("phase=camera-request", flush=True)
+# Smoke-test Capture Request admission only; full delivery is covered by the imaging examples.
+idempotency_key = f"gpu-vllm-camera-{uuid.uuid4()}"
 camera_status, camera_response = post_json(
-    f"{GATEWAY}/camera/api/v1/command",
+    f"{CAMERA_API}/capture/create",
     {
-        "command": "capture_image",
-        "image_name": "customer-controller-gpu-vllm-camera",
-        "target_lon": 12.5,
-        "target_lat": 41.9,
-        "max_error_deg": 0.1,
+        "target": {"type": "point", "coordinates": [12.5, 41.9]},
+        "imaging": {"resolution": "high", "bands": ["PAN"]},
+        "timing": {"kind": "asap"},
+        "delivery": "offline",
+        "duration_s": 2.0,
     },
-    authorization,
+    {**authorization, "Idempotency-Key": idempotency_key},
 )
-if camera_status != 200 or camera_response != {"status": "ok"}:
-    raise RuntimeError(f"camera command was not accepted: {camera_response}")
+if camera_status != 202 or camera_response.get("status") != "queued":
+    raise RuntimeError(f"camera create was not accepted: {camera_response}")
+capture_id = camera_response["capture_id"]
+print(f"camera capture_id={capture_id} status={camera_response['status']}", flush=True)
+
+# Withdraw the smoke-test request so it does not consume a later pass.
+cancel_status, cancel_response = post_json(
+    f"{CAMERA_API}/capture/cancel",
+    {"capture_id": capture_id},
+    {**authorization, "Idempotency-Key": f"cancel-{idempotency_key}"},
+)
+print(
+    f"camera cancel status={cancel_status} response={cancel_response}",
+    flush=True,
+)
 
 result = {
     "gpu": {"device": device_name, "tensor_sum": tensor_sum},
@@ -100,7 +117,12 @@ result = {
         "reply": vllm_reply,
         "status": vllm_status,
     },
-    "camera": {"response": camera_response, "status": camera_status},
+    "camera": {
+        "create_status": camera_status,
+        "create_response": camera_response,
+        "cancel_status": cancel_status,
+        "cancel_response": cancel_response,
+    },
 }
 RESULT_PATH.parent.mkdir(parents=True, exist_ok=True)
 RESULT_PATH.write_text(json.dumps(result, indent=2) + "\n")

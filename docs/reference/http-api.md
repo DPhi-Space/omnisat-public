@@ -16,8 +16,8 @@ code and filtered to approved customer routes:
 - [Historical telemetry](pathname:///openapi/telemetry.json)
 
 Regenerate them from adjacent `omnisat-public` and `omnicloud-services`
-checkouts with `npm run api:generate`. Imaging and stored results are excluded
-until their tenant isolation and customer contracts pass validation.
+checkouts with `npm run api:generate`. Camera routes are documented below; they
+are not yet in the generated OpenAPI downloads.
 
 ## Customer route map
 
@@ -42,13 +42,25 @@ until their tenant isolation and customer contracts pass validation.
 | Downlink file | `GET /downlink/api/v1/files/{volume}/{relativePath}` |
 | Uplink file | `PUT /downlink/api/v1/files/{volume}/{relativePath}` |
 | Telemetry | `GET /telemetry/api/v1/telemetry/...` |
+| Create capture | `POST /camera/api/v1/capture/create` |
+| Capture status | `GET /camera/api/v1/capture/status?capture_id=` |
+| Cancel capture | `POST /camera/api/v1/capture/cancel` |
+| Product metadata or bytes | `GET /camera/api/v1/asset/read?product_id=` (`download=true` for bytes) |
 
 AI uses the OpenAI-compatible routes `GET /vllm/v1/models` and
 `POST /vllm/v1/chat/completions`; use `omnicloud-cli ai` until its public API contract
 is validated.
 
-Imaging routes are intentionally omitted until their tenant
-isolation and customer contracts pass validation.
+## Imaging
+
+Workloads call the Capture Request API under `/camera/api/v1`. Create and cancel
+require `Idempotency-Key` and write scope; status and asset reads use the matching
+read scopes. Create returns `202` with a `capture_id`; poll status until
+`delivered` (or a terminal failure), then read the product. The metadata `url`
+field is not fetchable from a workload — use `asset/read?download=true` for
+bytes. Product `content_type` is `image/tiff` (16-bit). See
+[Use the imaging capability](../guides/imaging.md) and
+[Imaging lifecycle](lifecycles.md#imaging).
 
 ## Billing reads
 

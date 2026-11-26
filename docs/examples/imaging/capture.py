@@ -32,12 +32,11 @@ REQUEST_TIMEOUT_SECONDS = 30
 # searches more than two hours ahead, so a larger value only lengthens the deadline.
 ACCESS_HORIZON_SECONDS = float(os.getenv("ACCESS_HORIZON_SECONDS", "7200"))
 
-# The capture's `duration_s`: how long the camera images, and the shortest pass window
-# camera-service will accept. MultiScape200 passes at its 30 deg off-nadir limit last about
+# The capture's `duration_s`: how long the camera images (line time). The reserved pointing
+# window is longer: camera-service adds ~2 s pointing/command margin (plus any band stagger).
+# High-resolution caps at 5 s; MultiScape200 passes at the 30 deg off-nadir limit last about
 # 90 s at most, so a value near that is refused as `unsatisfiable_geometry` for every target.
-# Keep it at 1 s on Softsat: longer strips exceed its Sentinel Hub request limit and come
-# back black.
-MIN_WINDOW_SECONDS = float(os.getenv("MIN_WINDOW_SECONDS", "1"))
+MIN_WINDOW_SECONDS = float(os.getenv("MIN_WINDOW_SECONDS", "2"))
 
 # satellite-manager commits an admitted capture to its window within seconds; this only
 # bounds a scheduler that never answers.
@@ -630,8 +629,9 @@ def fetch_product(
 ) -> Any:
     """Phase 3: fetch the product, verify it against its metadata, and save it.
 
-    The metadata's `url` is not fetchable from a Workload; the bytes come from the same
-    endpoint with `download=true`. Returns `(path, metadata)`.
+    The metadata `url` (often `memory://…`) is not fetchable from a Workload; the bytes
+    come from the same endpoint with `download=true`. Products are 16-bit TIFF
+    (`image/tiff`). Returns `(path, metadata)`.
     """
     url = f"{camera_api}/asset/read?{urlencode({'product_id': product_id})}"
     metadata = http("GET", url)
@@ -642,7 +642,12 @@ def fetch_product(
             f"product {product_id} arrived as {len(content)} bytes {checksum}, but "
             f"camera-service catalogued {metadata['byte_size']} bytes {metadata['checksum']}"
         )
-    suffix = mimetypes.guess_extension(metadata["content_type"]) or ".bin"
+    # Prefer .tif for image/tiff; guess_extension can return .tiff depending on Python.
+    content_type = metadata["content_type"]
+    if content_type == "image/tiff":
+        suffix = ".tif"
+    else:
+        suffix = mimetypes.guess_extension(content_type) or ".bin"
     path = directory / f"{image_name}{suffix}"
     write_file(path, content)
     return path, metadata

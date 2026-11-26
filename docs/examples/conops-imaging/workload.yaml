@@ -29,3 +29,6 @@ spec:
         #   value: "45.4408"
         # - name: TARGET_LON
         #   value: "12.3155"
+        # Image-line duration (seconds). Reserved pointing window is longer (~+2 s margin).
+        - name: MIN_WINDOW_SECONDS
+          value: "5"

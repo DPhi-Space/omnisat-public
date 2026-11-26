@@ -550,8 +550,9 @@ def _asset_service(content):
             "product_id": "p1",
             "byte_size": len(PNG),
             "checksum": f"sha256:{hashlib.sha256(PNG).hexdigest()}",
-            "content_type": "image/png",
+            "content_type": "image/tiff",
             "acquired_at": "2026-05-26T10:10:01+00:00",
+            "delivered_at": "2026-05-26T12:10:05+00:00",
             # Not fetchable from a Workload; the bytes come from `download=true`.
             "url": "memory://camera-products/p1",
         }
@@ -564,9 +565,10 @@ def test_a_verified_product_is_saved_under_its_content_type(tmp_path):
         _asset_service(PNG), CAMERA_API, "p1", tmp_path, "run-1"
     )
 
-    assert path == tmp_path / "run-1.png"
+    assert path == tmp_path / "run-1.tif"
     assert path.read_bytes() == PNG
     assert metadata["acquired_at"] == "2026-05-26T10:10:01+00:00"
+    assert metadata["delivered_at"] == "2026-05-26T12:10:05+00:00"
     assert sorted(tmp_path.iterdir()) == [path]
 
 

@@ -1,4 +1,4 @@
-# Single-tenant experimental check of AI inference and read-only camera status.
+# Single-tenant experimental check of AI inference and camera health.
 spec:
   components:
     - name: vllm-client
@@ -80,8 +80,8 @@ spec:
 
           auth = {"Authorization": f"Bearer {token}"}
 
-          status = request_json(
-              f"{CAMERA_API}/status",
+          health = request_json(
+              f"{CAMERA_API}/health/read",
               headers=auth,
           )
-          print("camera status:", status)
+          print("camera health:", health)
