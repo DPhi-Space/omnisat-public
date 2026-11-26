@@ -233,12 +233,12 @@ two displayed values can occasionally differ from another displayed value by
    modes, and concurrent limits. A finite CPU example allows 100 included
    CPU-hours plus 20 additional CPU-hours; unlimited overage has an explicit null
    limit. Included and finite overage allowances are prorated for the first month.
-2. Read `bl control` before submitting a Run or Build. Every requested compute
+2. Read `bl control get` before submitting a Run or Build. Every requested compute
    resource must be eligible; CPU-only work can remain eligible after GPU exhaustion.
 3. Read `bl usage` and `bl usage --storage`. Existing provisioned volumes report
    GiB-hours even when no workload is attached. Compute accrual begins at scheduling.
 4. If a finite allowance is exhausted, an administrator can approve an audited
-   current-month resource grant. Read `bl control` again after projections refresh.
+   current-month resource grant. Read `bl control get` again after projections refresh.
    Grants expire at UTC month-end; monthly Plan allowances renew without rollover.
 5. Read `bl statement current` for attribution and evidence gaps. After an audited
    correction, compare reservation provenance and corrected quantities. Read

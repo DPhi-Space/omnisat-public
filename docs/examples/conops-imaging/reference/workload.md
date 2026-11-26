@@ -27,6 +27,9 @@ spec:
         # searches.
         - name: ACCESS_HORIZON_SECONDS
           value: "7200"
+        # One-second exposure tested with the Stable Thor simulated camera.
+        - name: MIN_WINDOW_SECONDS
+          value: "1"
         # Phase 6 sends the captured image and the target name to this vision model.
         # If AI inference is unavailable, the job writes a placeholder report and continues.
         - name: VLLM_MODEL

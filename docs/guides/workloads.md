@@ -22,7 +22,7 @@ Submit a YAML specification directly:
 dphi> run create docs/examples/minimal-workload.yaml --idempotency-key ad-hoc-001
 ```
 
-Keep the returned Run ID. The acceptance response has this shape (the sample uses `first-run-001` as its
+Keep the returned Run ID. The acceptance receipt has this shape (the sample uses `first-run-001` as its
 idempotency key):
 
 <RunAccepted />
@@ -107,17 +107,18 @@ the record expires.
 
 ## Cancel a run
 
-Cancellation is asynchronous. Ask OmniCloud to stop the run, then continue
-observing until it becomes `Canceled`:
+Cancellation is asynchronous. Ask OmniCloud to stop the run, then observe its
+terminal state.
 
 ```text
 dphi> run cancel YOUR_RUN_ID
 dphi> run wait YOUR_RUN_ID
 ```
 
-The [cancellation response](../reference/cli-output.md#cancellation-acceptance)
-shows `Canceling`; the [wait result](../reference/cli-output.md#wait-result)
-shows the terminal state actually observed.
+The immediate reply can still show `Pending`. The
+[cancellation example](../reference/cli-output.md#cancellation-acceptance) shows
+`Canceling`, another possible phase. A later `Canceled` confirms cancellation.
+`run wait` exits with status `1` when it observes `Canceled`.
 
 Partial files may remain in `/data`. Inspect them before deciding whether they
 are safe to use.
@@ -127,6 +128,10 @@ are safe to use.
 An idempotency key represents one request intent. If a create or start command
 has an uncertain network result, repeat the exact command with the same key.
 Never reuse that key for changed YAML or for a later run.
+
+Within the retention window, a same-key retry can return the original acceptance
+receipt. Its phase can be `Pending` after the run has finished. Use `run get`
+with the returned Run ID to read the current state.
 
 Deduplication is not permanent. Current internal request claims are removed
 seven days after terminal completion, so an old key can eventually create new

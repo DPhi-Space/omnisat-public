@@ -66,6 +66,7 @@ SAM_WEIGHTS = Path(os.getenv("SAM_WEIGHTS", "/app/mobile_sam.pt"))
 POLL_SECONDS = float(os.getenv("POLL_SECONDS", "5"))
 REQUEST_TIMEOUT_SECONDS = 30
 VLLM_TIMEOUT_SECONDS = float(os.getenv("VLLM_TIMEOUT_SECONDS", "120"))
+VISION_IMAGE_LONG_EDGE = 1024
 
 # How far ahead, in mission seconds, a capture may be scheduled. camera-service never
 # searches more than two hours ahead, so a larger value only lengthens the deadline.
@@ -776,6 +777,27 @@ def characterise(image_name: str, plan: dict[str, Any], status: dict[str, Any]) 
     return pass_path
 
 
+def vision_image_payload(image_path: Path) -> tuple[str, bytes]:
+    """Bound the vision prompt's image tokens while preserving the saved artifact."""
+    image_path = as_eight_bit_png(image_path)
+    cv2 = import_module("cv2")
+    image = cv2.imread(str(image_path))
+    if image is None:
+        raise ValueError(f"could not read vision input {image_path}")
+    height, width = image.shape[:2]
+    long_edge = max(height, width)
+    if long_edge <= VISION_IMAGE_LONG_EDGE:
+        mime = mimetypes.guess_type(image_path.name)[0] or "application/octet-stream"
+        return mime, image_path.read_bytes()
+    scale = VISION_IMAGE_LONG_EDGE / long_edge
+    dimensions = (max(1, round(width * scale)), max(1, round(height * scale)))
+    resized = cv2.resize(image, dimensions, interpolation=cv2.INTER_AREA)
+    written, encoded = cv2.imencode(".png", resized)
+    if not written:
+        raise ValueError(f"could not encode resized vision input {image_path}")
+    return "image/png", encoded.tobytes()
+
+
 def analyse(
     http: Any,
     image_path: Path,
@@ -793,14 +815,13 @@ def analyse(
     unauthorised or slow must not discard the captured results: the failure is logged
     and a placeholder report is saved instead.
     """
-    image_path = as_eight_bit_png(image_path)
-    mime = mimetypes.guess_type(image_path.name)[0] or "application/octet-stream"
-    encoded = base64.b64encode(image_path.read_bytes()).decode("ascii")
     prompt = (
         f"The target location is {target_name}. "
         "Describe this image in at most five sentences."
     )
     try:
+        mime, image_bytes = vision_image_payload(image_path)
+        encoded = base64.b64encode(image_bytes).decode("ascii")
         body = http(
             "POST",
             url,

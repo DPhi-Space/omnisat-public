@@ -190,8 +190,9 @@ The selected Statement's history is paginated independently of the Statement lis
 
 ## Run acceptance
 
-`Pending` means accepted, not already running. Reuse the shown Run ID for status
-and logs; the idempotency key identifies the submission intent.
+`Pending` in the acceptance receipt is the phase at submission. A same-key
+retry can return this receipt after the run has finished. Reuse the Run ID with
+`run get` to read the current state, or with `run logs` to retrieve output.
 
 <RunAccepted />
 
@@ -230,7 +231,9 @@ observations of the same phase do not add another progress line.
 
 ## Cancellation acceptance
 
-The Run is stopping, not yet confirmed canceled. Observe its ID until terminal.
+This reply shows `Canceling`. An immediate reply can still show `Pending`.
+Use `run wait` with the Run ID to observe the terminal state and confirm whether
+the run reached `Canceled`.
 
 <RunCancel />
 

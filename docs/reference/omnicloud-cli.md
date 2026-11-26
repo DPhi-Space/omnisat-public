@@ -59,6 +59,11 @@ See the rendered [run acceptance](cli-output.md#run-acceptance) and
 [build acceptance](cli-output.md#build-acceptance) examples for the IDs, phases,
 and idempotency keys returned by submission commands.
 
+An [acceptance receipt](../concepts/glossary.md) records the phase at submission.
+Within the idempotency retention window, a same-key retry can return the original
+ID and phase, including `Pending` after the work has finished. Use `run get` or
+`build get` with the returned ID to read the current state.
+
 These actions accept `--idempotency-key`:
 
 - `workload create`
@@ -307,6 +312,9 @@ default. Change these with `--interval` and `--timeout`.
 A wait observes only. A timeout, Ctrl-C, or closed terminal does not cancel the
 remote resource. Use `run cancel` or `build cancel` separately.
 
+A `run cancel` reply can still show `Pending` or can show `Canceling`. Use
+`run wait` to observe a terminal state. `Canceled` confirms cancellation.
+
 In the direct interactive shell, Ctrl-C stops the running command and returns to the
 `dphi>` prompt. A command that changes state, such as `run create`, may
 already have taken effect. At the prompt, Ctrl-C discards the current line; use
@@ -422,16 +430,14 @@ one-shot JSON stdout.
 
 ### Saved launch
 
-Guided setup writes one username/tenant pair, the configured endpoint, and
-`mode: realistic` in owner-only, gitignored `config/client.local.json`.
-`./run.sh` starts `.venv/bin/omnicloud-cli` with that configuration, resolving
-paths relative to the launcher and forwarding arguments unchanged. It also works
-when invoked by path from another directory. Missing installation or saved login
-reports the setup command. CLI flags and authentication environment variables
-retain their normal behavior; passwords and tokens are never stored in this file.
-Rerunning setup replaces the pair. Uninstall retains the file; delete it manually
-to remove the saved login. Setup and later launches start in REAL unless an
-explicit launch flag overrides the saved mode.
+Run `./run.sh` to start the CLI installed by setup. The launcher resolves the
+installation relative to its own path and forwards CLI arguments. New
+interactive sessions start in REAL unless a launch option selects DEV.
+
+The CLI can reuse the session you approved in your browser. It saves the
+refresh token in the system keyring when available and in its user state
+directory otherwise. Use `./run.sh logout` to revoke the saved session or switch
+accounts.
 
 ### Interactive workspace
 
@@ -512,8 +518,8 @@ Escape or resize cancels without copying. A click alone does not copy. Brief
 footer feedback reports copy success or an actionable failure.
 
 Clipboard transport uses `pbcopy` on macOS, `wl-copy` on Wayland, and `xclip`
-on X11, sending text through stdin. Linux setup offers installation of missing
-utilities after package-manager approval. A desktop clipboard service is needed;
+on X11, sending text through stdin. On Ubuntu, Debian, and WSLg, setup offers to install a missing helper. On Arch,
+setup reports which package to install. A desktop clipboard service is needed;
 selection remains usable in unsupported/headless environments. This pane-managed
 selection replaces native terminal dragging in the full-screen workspace; inline
 sessions retain the terminal's selection behavior.

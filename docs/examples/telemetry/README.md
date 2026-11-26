@@ -12,14 +12,22 @@ Controller logs from the previous 15 minutes. It writes the unmodified API
 responses, query strings, and log time bounds to
 `/data/results/telemetry-query.json`.
 
-From the repository root, uplink the application before starting `omnicloud-cli`:
+Use a Tenant account with DEV access, permission to uplink and downlink files
+on `default`, and permission to submit Workload Runs. The workload identity
+also needs read access to historical metrics and logs.
+
+From the repository root, uplink the application. If the CLI shows a device
+code, open the verification URL and complete the browser sign-in described in
+[Getting started](../../getting-started.md#install-and-sign-in).
 
 ```bash
-omnicloud-cli YOUR_USERNAME YOUR_TENANT_ID storage uplink default \
+omnicloud-cli --dev storage uplink default \
   docs/examples/telemetry/query.py examples/telemetry/query.py
 ```
 
-Alternatively, uplink it from an existing interactive session:
+For the remaining steps, open an interactive session with `omnicloud-cli --dev`.
+You can also use that session to uplink the application instead of the one-shot
+command above.
 
 ```text
 dphi> storage uplink default docs/examples/telemetry/query.py examples/telemetry/query.py

@@ -588,13 +588,17 @@ def test_a_product_that_does_not_match_its_checksum_is_not_kept(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_a_vllm_failure_still_produces_a_report(tmp_path):
+def test_a_vllm_failure_still_produces_a_report(tmp_path, monkeypatch):
     image = tmp_path / "capture.png"
     image.write_bytes(b"png-bytes")
 
     def failing(method, url, body=None, timeout=None):
         raise HTTPError(url, 403, "Forbidden", None, None)
 
+    monkeypatch.setattr(
+        conops_imaging, "vision_image_payload",
+        lambda path: ("image/png", path.read_bytes()),
+    )
     report = conops_imaging.analyse(failing, image, "Rome", log=_quiet)
 
     # The frame is already captured by the time this runs, so an unreachable, unauthorised
@@ -603,9 +607,13 @@ def test_a_vllm_failure_still_produces_a_report(tmp_path):
     assert "RECOMMENDATION" not in report
 
 
-def test_the_analysis_prompt_sends_the_image_and_the_target_name(tmp_path):
+def test_the_analysis_prompt_sends_the_image_and_the_target_name(tmp_path, monkeypatch):
     image = tmp_path / "capture.png"
     image.write_bytes(b"png-bytes")
+    monkeypatch.setattr(
+        conops_imaging, "vision_image_payload",
+        lambda path: ("image/png", path.read_bytes()),
+    )
     sent = {}
 
     def http(method, url, body=None, timeout=None):

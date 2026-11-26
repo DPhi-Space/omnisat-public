@@ -56,6 +56,7 @@ const config = {
       {
         docs: {
           routeBasePath: "docs",
+          exclude: ["**/_*.{js,jsx,ts,tsx,md,mdx}", "**/_*/**", "**/*.test.{js,jsx,ts,tsx}", "**/__tests__/**", "adr/**"],
           sidebarPath: require.resolve("./sidebars.js"),
           editUrl: "https://github.com/DPhi-Space/omnisat-public/tree/main/"
         },
