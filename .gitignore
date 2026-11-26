@@ -13,3 +13,5 @@ build/
 /.archive/
 
 /config/client.local.json
+
+/tmp/
