@@ -3,21 +3,12 @@
 This repository contains the customer documentation and `omnicloud-cli` command-line
 client for the OmniCloud controlled pilot.
 
-The client also exposes Tenant Billing Manager reads. Start with
-[Understand billing usage](billing/usage.md), then see the
-[`omnicloud-cli` reference](reference/omnicloud-cli.md#billing-manager) for commands and
-availability requirements.
+Today you use a **flatsat**: ground-based hardware and services that simulate
+the satellite environment, including the orbit and communication links.
 
-For Storage Volume lifecycle commands, capacity semantics, and deletion safety,
-see [Storage](concepts/storage.md). The
-[named mount example](examples/workloads/storage/README.md) complements the
-[default-volume build workflow](guides/image-builds-storage.md).
-
-OmniSat is DPhi Space's satellite platform. OmniCloud is the application
-platform used to build and run containerized workloads on OmniSat-compatible
-compute. The current flatsat is a ground-based environment for developing and
-testing space applications. Learn how it models the spacecraft and shared
-resources in [Space environment and simulation](concepts/space-environment.md).
+**OmniSat** is DPhi Space’s satellite platform. **OmniCloud** lets you run
+containerized software on OmniSat-compatible compute. You describe what to run,
+send it, follow its progress, and retrieve the results.
 
 If you have received pilot access, begin with [Getting started](getting-started.md).
 It explains how to install the client, connect, run a small workload, and read
@@ -38,6 +29,18 @@ omnicloud-cli --help
 The client requires Python 3.12 or newer and is not published to PyPI. See the
 [complete installation instructions](getting-started.md#install-and-sign-in) before
 connecting.
+
+## Billing and storage
+
+The client also exposes Tenant Billing Manager reads. Start with
+[Understand billing usage](billing/usage.md), then see the
+[`omnicloud-cli` reference](reference/omnicloud-cli.md#billing-manager) for commands and
+availability requirements.
+
+For Storage Volume lifecycle commands, capacity semantics, and deletion safety,
+see [Storage](concepts/storage.md). The
+[named mount example](examples/workloads/storage/README.md) complements the
+[default-volume build workflow](guides/image-builds-storage.md).
 
 ## Provisioned storage reporting
 

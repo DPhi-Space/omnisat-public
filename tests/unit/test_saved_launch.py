@@ -79,7 +79,7 @@ def test_launcher_paths_and_arguments(tmp_path, missing):
 @pytest.mark.parametrize(
     "environment,release,package,manager",
     [
-        ({"WAYLAND_DISPLAY": "wayland-1"}, {"ID": "arch"}, "wl-clipboard", "pacman"),
+        ({"WAYLAND_DISPLAY": "wayland-1"}, {"ID": "debian"}, "wl-clipboard", "apt-get"),
         ({"DISPLAY": ":0"}, {"ID": "ubuntu"}, "xclip", "apt-get"),
     ],
 )
@@ -101,4 +101,25 @@ def test_clipboard_package_approval(
         assert run.call_args.args[0][:2] == ["sudo", manager]
         assert package in run.call_args.args[0]
     else:
+        run.assert_not_called()
+
+
+@pytest.mark.parametrize("case", ["installed", "headless", "arch", "failure"])
+def test_optional_clipboard_setup_keeps_launch_available(monkeypatch, case):
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    if case != "headless":
+        monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
+    helper_path = "/usr/bin/wl-copy" if case == "installed" else None
+    monkeypatch.setattr(setup.shutil, "which", lambda _: helper_path)
+    ask = Mock(return_value=True)
+    run = Mock(side_effect=setup.SetupError("Package installation failed."))
+    monkeypatch.setattr(setup, "ask", ask)
+    monkeypatch.setattr(setup, "run", run)
+    setup.install_clipboard("Linux", {"ID": "arch" if case == "arch" else "debian"})
+    if case == "failure":
+        ask.assert_called_once()
+        run.assert_called_once()
+    else:
+        ask.assert_not_called()
         run.assert_not_called()

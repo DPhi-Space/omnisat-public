@@ -21,8 +21,7 @@ of flight conditions as the system develops.
 Current values are not flight-performance guarantees.
 :::
 
-**DEV** mode is for development when your onboarding instructions permit it; it does not make the flatsat a flight
-environment.
+**DEV** mode is available to pilot users for developing on the flatsat.
 
 ## Shared pointing and scheduling
 

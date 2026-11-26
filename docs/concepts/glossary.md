@@ -12,9 +12,8 @@ CLI session. Changing it does not alter previously submitted operations.
 **Captured mode**: The mode an operation keeps from submission through completion,
 including waiting, cancellation, or a safe retry.
 
-**Saved login**: One username and Tenant ID, with an endpoint, retained for later
-launches from a checkout. It contains no password or authentication token. The
-saved launch starts in REAL; session mode changes are temporary.
+**Saved session**: A browser-approved sign-in the CLI can reuse on a later
+launch. Use logout to revoke it.
 
 **Command queue**: FIFO for eligible operations other than storage transfers.
 

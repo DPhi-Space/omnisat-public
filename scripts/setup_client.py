@@ -121,19 +121,17 @@ def install_clipboard(name, release):
         return
     if shutil.which(utility):
         return
-    action = (
-        f"sudo pacman -Syu --needed {package} (includes a system upgrade)"
-        if is_arch(release)
-        else f"sudo apt-get update and sudo apt-get install {package}"
-    )
-    if not ask(f"Install {package} for copy-on-release using {action}?"):
+    if is_arch(release):
+        show("ACTION REQUIRED", f"Install {package} to enable clipboard copying.")
+        return
+    if not ask(f"Install {package} for copy-on-release using apt-get?"):
         show("ACTION REQUIRED", f"Install {package} later to enable clipboard copying.")
         return
-    if is_arch(release):
-        run(["sudo", "pacman", "-Syu", "--needed", package], timeout=None)
-    else:
+    try:
         run(["sudo", "apt-get", "update"], timeout=None)
         run(["sudo", "apt-get", "install", package], timeout=None)
+    except (SetupError, OSError) as error:
+        show("ACTION REQUIRED", f"Clipboard setup failed: {error} Install {package} later.")
 
 
 def save_login(root, username, tenant):
@@ -212,7 +210,7 @@ def main(argv=None):
     os.umask(0o077)
     banner(uninstall=arguments == ["--uninstall"])
     step(1, "Check platform")
-    name, _ = system()
+    name, release = system()
     show("OK", f"{name} platform supported")
     if arguments == ["--uninstall"]:
         uninstall(ROOT)
@@ -221,6 +219,7 @@ def main(argv=None):
         raise SetupError("Unknown setup option.")
     step(2, "Install OmniCloud CLI")
     cli = install_cli(ROOT)
+    install_clipboard(name, release)
     print("Your first command opens public Keycloak device sign-in.")
     os.execve(str(cli), [str(cli), "--endpoint", ENDPOINT], dict(os.environ))
 
