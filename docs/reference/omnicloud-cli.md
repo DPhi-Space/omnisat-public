@@ -59,6 +59,11 @@ See the rendered [run acceptance](cli-output.md#run-acceptance) and
 [build acceptance](cli-output.md#build-acceptance) examples for the IDs, phases,
 and idempotency keys returned by submission commands.
 
+An [acceptance receipt](../concepts/glossary.md) records the phase at submission.
+Within the idempotency retention window, a same-key retry can return the original
+ID and phase, including `Pending` after the work has finished. Use `run get` or
+`build get` with the returned ID to read the current state.
+
 These actions accept `--idempotency-key`:
 
 - `workload create`
@@ -306,6 +311,9 @@ default. Change these with `--interval` and `--timeout`.
 
 A wait observes only. A timeout, Ctrl-C, or closed terminal does not cancel the
 remote resource. Use `run cancel` or `build cancel` separately.
+
+A `run cancel` reply can still show `Pending` or can show `Canceling`. Use
+`run wait` to observe a terminal state. `Canceled` confirms cancellation.
 
 In the direct interactive shell, Ctrl-C stops the running command and returns to the
 `dphi>` prompt. A command that changes state, such as `run create`, may

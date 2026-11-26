@@ -83,18 +83,20 @@ dphi> run create docs/examples/minimal-workload.yaml --idempotency-key first-run
 ```
 
 An **idempotency key** identifies this request. If the connection fails before
-you receive a result, repeat the same command with the same key. This allows
-OmniCloud to return the original request instead of starting duplicate work.
+you receive a result, repeat the same command with the same key. Within the
+idempotency retention window, a retry can return the original acceptance receipt
+with the same Run ID, even if the run has already finished.
 
-The response contains a **Run ID**, an identifier similar to
-`01J...`. OmniCloud has accepted the run, but the program might not have started
-yet. Copy that ID into the next command:
+The acceptance receipt contains a **Run ID**. Its phase can still show `Pending`
+on a retry after the run has finished. Copy the ID to check the current state
+or wait for the run to finish.
 
 <RunAccepted />
 
 The values above are fictional. Use the Run ID from your own response:
 
 ```text
+dphi> run get YOUR_RUN_ID
 dphi> run wait YOUR_RUN_ID
 ```
 

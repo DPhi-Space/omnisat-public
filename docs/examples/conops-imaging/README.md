@@ -161,8 +161,8 @@ You can add these environment variables to the `conops-driver` component:
 
 ## 4. Retrieve the result
 
-After the run reaches `Succeeded`, retrieve the four files from tenant storage.
-Use the image name printed in the run logs:
+After the run reaches `Succeeded`, use the image name printed in the run logs
+to retrieve the results from tenant storage:
 
 ```text
 dphi> storage files default conops-imaging-run
@@ -171,6 +171,9 @@ dphi> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-segmented.png 
 dphi> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-report.txt ./report.txt
 dphi> storage downlink default conops-imaging-run/YOUR_IMAGE_NAME-pass.json ./pass.json
 ```
+
+When camera-service delivers a TIFF, the workload also retains the raw product.
+Use the exact TIFF filename returned by `storage files` to downlink it.
 
 The job always writes `<image-name>-pass.json` to tenant storage alongside
 the other results. The file contains the target name,
@@ -236,14 +239,18 @@ Phase 6 sends the captured image to the vision model, together with the target
 name, and asks for a description of at most five sentences. The request does
 not include telemetry or a recommendation. If the model cannot be reached, the
 job writes a placeholder report and continues: a failed description does not
-discard an image that was already captured.
+discard an image that was already captured. The vision request uses an
+aspect-preserving copy with a maximum edge of 1,024 pixels to fit the model
+context. The stored images keep their full resolution.
 
 ## The capture needs scene content
 
-Phases 4-6 need an image with something in it. The product is a PNG decoded from
-the flatsat's simulated MultiScape200. If the simulated camera returns a blank
-frame, MobileSAM finds nothing to segment and the job stops in phase 4 with a
-clear error. Ask the platform operator to confirm the camera produces scene
+Phases 4–6 need scene content. The workload converts the simulated
+MultiScape200 TIFF to an 8-bit PNG. The manifest uses a one-second exposure,
+verified on Stable Thor in DEV. If the simulated camera returns a blank frame,
+MobileSAM can find no masks and stop the job in phase 4. When MobileSAM returns
+masks but the size filter excludes all of them, the job can still finish. Check
+`mask_count` in the run logs to verify that segmentation found usable regions. Ask the platform operator to confirm the camera produces scene
 content before running this example.
 
 A blank simulated frame can still be a valid delivered product with a correct

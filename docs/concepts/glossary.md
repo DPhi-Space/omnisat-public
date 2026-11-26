@@ -1,5 +1,8 @@
 # Glossary
 
+**Acceptance receipt**: The response confirming that a Run or Image Build
+submission was accepted. Its phase describes the accepted request at that time.
+
 **Operation**: One CLI submission, with a unique session-local ID and a mode
 captured at submission.
 
@@ -36,6 +39,9 @@ dependencies.
 
 **Current state**: The latest state used by the service that owns an operation.
 It is distinct from historical telemetry.
+
+**Delivered product**: An imaging result available to retrieve, with a reported
+size and checksum for verifying the retrieved bytes.
 
 **Digest**: A content-derived identifier for an exact container image, normally
 written as `sha256:...`.
