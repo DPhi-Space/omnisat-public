@@ -92,3 +92,29 @@ def test_driver_saves_four_results_without_callback(monkeypatch, tmp_path, capsy
     example.run_driver()
     assert len(list(tmp_path.iterdir())) == 4
     assert 'phase=done' in capsys.readouterr().out
+
+
+def test_vision_input_downscales_the_live_capture_shape(monkeypatch, tmp_path):
+    example = _load_example_module()
+    image = tmp_path / "capture.png"
+    image.write_bytes(b"full-resolution")
+    frame = types.SimpleNamespace(shape=(4717, 1024, 3))
+    resized = object()
+
+    def resize(value, dimensions, *, interpolation):
+        assert value is frame
+        assert dimensions == (222, 1024)
+        assert interpolation == 3
+        return resized
+
+    def encode(extension, value):
+        assert extension == ".png"
+        assert value is resized
+        return True, types.SimpleNamespace(tobytes=lambda: b"bounded")
+
+    cv2 = types.SimpleNamespace(
+        imread=lambda path: frame, resize=resize, imencode=encode, INTER_AREA=3
+    )
+    monkeypatch.setitem(sys.modules, "cv2", cv2)
+    assert example.vision_image_payload(image) == ("image/png", b"bounded")
+    assert image.read_bytes() == b"full-resolution"
