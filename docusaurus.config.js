@@ -1,5 +1,7 @@
 // @ts-check
 
+const { themes: prismThemes } = require("prism-react-renderer");
+
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: "OmniCloud",
@@ -71,7 +73,7 @@ const config = {
     image: "img/social-card.svg",
     colorMode: {
       defaultMode: "dark",
-      disableSwitch: true,
+      disableSwitch: false,
       respectPrefersColorScheme: false
     },
     navbar: {
@@ -122,11 +124,13 @@ const config = {
       copyright: `Copyright ${new Date().getFullYear()} DPhi-Space.`
     },
     prism: {
+      theme: prismThemes.github,
+      darkTheme: prismThemes.dracula,
       additionalLanguages: ["bash", "yaml"]
     },
     mermaid: {
       theme: {
-        light: "dark",
+        light: "default",
         dark: "dark"
       }
     }

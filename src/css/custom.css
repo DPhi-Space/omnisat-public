@@ -1,36 +1,29 @@
 :root {
-  --ifm-color-primary: #f3c450;
-  --ifm-color-primary-dark: #d8a62f;
-  --ifm-color-primary-darker: #c49424;
-  --ifm-color-primary-darkest: #936d17;
-  --ifm-color-primary-light: #f7d276;
-  --ifm-color-primary-lighter: #fae19e;
-  --ifm-color-primary-lightest: #fff3ce;
-  --ifm-font-family-base: Inter, ui-sans-serif, system-ui, sans-serif;
-  --ifm-heading-font-family: "Arial Narrow", Inter, ui-sans-serif, sans-serif;
-  --ifm-heading-font-weight: 700;
-  --ifm-code-font-size: 92%;
-  --ifm-background-color: #000;
-  --ifm-background-surface-color: #0b0b0b;
-  --ifm-font-color-base: #f3f3f3;
-  --ifm-navbar-background-color: #000;
-  --ifm-navbar-link-color: #e9edf0;
-  --ifm-navbar-link-hover-color: #f2c65a;
-  --ifm-footer-background-color: #000;
-  --ifm-toc-border-color: #2a2a2a;
-  --ifm-hr-border-color: #2a2a2a;
-  --ifm-table-border-color: #2a2a2a;
+  --ifm-color-primary: #2e8555;
+  --ifm-color-primary-dark: #29784c;
+  --ifm-color-primary-darker: #277148;
+  --ifm-color-primary-darkest: #205d3b;
+  --ifm-color-primary-light: #33925d;
+  --ifm-color-primary-lighter: #359962;
+  --ifm-color-primary-lightest: #3cad6e;
+  --ifm-code-font-size: 95%;
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.1);
 }
 
-html {
-  background: #000;
+/* For readability concerns, you should choose a lighter palette in dark mode. */
+[data-theme='dark'] {
+  --ifm-color-primary: #25c2a0;
+  --ifm-color-primary-dark: #21af90;
+  --ifm-color-primary-darker: #1fa588;
+  --ifm-color-primary-darkest: #1a8870;
+  --ifm-color-primary-light: #29d5b0;
+  --ifm-color-primary-lighter: #32d8b4;
+  --ifm-color-primary-lightest: #4fddbf;
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
 }
 
-body,
-.main-wrapper,
-.navbar-sidebar,
-.footer {
-  background: #000;
+[data-theme='light'] .navbar__logo img {
+  filter: brightness(0.2);
 }
 
 .navbar__logo img {
@@ -39,8 +32,8 @@ body,
 }
 
 .hero {
-  background: radial-gradient(circle at 78% 15%, #352b12 0, transparent 32%), #000;
-  color: #f8fafc;
+  background: radial-gradient(circle at 78% 15%, var(--ifm-color-emphasis-200) 0, transparent 38%), var(--ifm-background-surface-color);
+  color: var(--ifm-font-color-base);
   overflow: hidden;
 }
 
@@ -52,7 +45,7 @@ body,
 
 .eyebrow,
 .path-card__number {
-  color: #f2c65a;
+  color: var(--ifm-color-primary);
   font-size: 0.75rem;
   font-weight: 800;
   letter-spacing: 0.16em;
@@ -67,7 +60,7 @@ body,
 }
 
 .hero__copy {
-  color: #c4d2da;
+  color: var(--ifm-color-emphasis-800);
   font-size: 1.25rem;
   line-height: 1.55;
   max-width: 570px;
@@ -81,7 +74,7 @@ body,
 }
 
 .why {
-  border-bottom: 1px solid #282828;
+  border-bottom: 1px solid var(--ifm-color-emphasis-300);
   padding-bottom: 3rem;
   padding-top: 4rem;
 }
@@ -93,24 +86,24 @@ body,
 }
 
 .why p:not(.eyebrow) {
-  color: #b7b7b7;
+  color: var(--ifm-color-emphasis-800);
   font-size: 1.05rem;
   line-height: 1.6;
   max-width: 720px;
 }
 
 .hero__actions .button--outline {
-  border-color: #9bb4c2;
+  border-color: var(--ifm-color-emphasis-700);
   background-color: transparent;
-  color: #f8fafc;
+  color: var(--ifm-font-color-base);
 }
 
 .hero__actions .button--outline:hover,
 .hero__actions .button--outline:focus-visible,
 .hero__actions .button--outline:active {
-  border-color: #9bb4c2;
-  background-color: #9bb4c2;
-  color: #000;
+  border-color: var(--ifm-color-emphasis-700);
+  background-color: var(--ifm-color-emphasis-700);
+  color: var(--ifm-background-surface-color);
 }
 
 .paths {
@@ -122,8 +115,8 @@ body,
 }
 
 .path-card {
-  background: #0b0b0b;
-  border: 1px solid #282828;
+  background: var(--ifm-background-surface-color);
+  border: 1px solid var(--ifm-color-emphasis-300);
   color: inherit;
   min-height: 230px;
   padding: 1.5rem;
@@ -132,8 +125,8 @@ body,
 }
 
 .path-card:hover {
-  background: #15120a;
-  border-color: #f3c450;
+  background: var(--ifm-color-emphasis-100);
+  border-color: var(--ifm-color-primary);
   color: inherit;
   transform: translateY(-3px);
 }
@@ -144,12 +137,12 @@ body,
 }
 
 .path-card p {
-  color: #b7b7b7;
+  color: var(--ifm-color-emphasis-800);
   line-height: 1.5;
 }
 
 .path-card__link {
-  color: #f3c450;
+  color: var(--ifm-color-primary);
   display: block;
   font-weight: 700;
   margin-top: 1.5rem;
