@@ -24,7 +24,7 @@ async def test_concurrent_operation_contexts_keep_routes_and_cancellation_isolat
 
     result.transport = httpx.MockTransport(respond)
     first = OperationContext("dev", 10)
-    second = OperationContext("realistic", 20)
+    second = OperationContext("real", 20)
 
     async def send():
         with result.operation(first):
@@ -45,14 +45,14 @@ async def test_concurrent_operation_contexts_keep_routes_and_cancellation_isolat
         await task
         assert routes == ["dev"]
         assert first.dispatched == 1 and second.dispatched == 0
-        assert result.mode == "realistic"
+        assert result.mode == "real"
     finally:
         release.set()
         await asyncio.gather(task, return_exceptions=True)
         await result.aclose()
 
 
-async def transport(mode="realistic", timeout=0.01, state="unknown"):
+async def transport(mode="real", timeout=0.01, state="unknown"):
     result = GSMTransport("http://gsm", mode, timeout, ssl.create_default_context())
     await result.status_client.aclose()
     result.status_client = httpx.AsyncClient(
@@ -72,7 +72,7 @@ async def test_concurrent_wait_budgets_do_not_block_dev_operation():
         return httpx.Response(200, content=b"ok")
 
     result.transport = httpx.MockTransport(respond)
-    waiting = OperationContext("realistic", 0.01)
+    waiting = OperationContext("real", 0.01)
     ready = OperationContext("dev", 20)
 
     async def send(context):
@@ -235,20 +235,20 @@ async def test_mode_switch_overrides_existing_session_headers_without_replay():
 
     result.transport = httpx.MockTransport(dispatch)
     try:
-        for mode in ("dev", "realistic", "dev"):
+        for mode in ("dev", "real", "dev"):
             result.mode = mode
             for path in ("/keycloak/token", "/customer-controller/workloads"):
                 response = await result.handle_async_request(
                     httpx.Request(
-                        "GET", "http://gsm" + path, headers={"X-GSM-Mode": "realistic"}
+                        "GET", "http://gsm" + path, headers={"X-GSM-Mode": "real"}
                     )
                 )
                 await response.aclose()
         assert [mode for _, mode in calls] == [
             "dev",
             "dev",
-            "realistic",
-            "realistic",
+            "real",
+            "real",
             "dev",
             "dev",
         ]

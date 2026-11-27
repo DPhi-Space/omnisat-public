@@ -183,7 +183,7 @@ Request a missing package, version, or special requirement through
 [software@dphispace.com](mailto:software@dphispace.com). No package-cache URL
 or installation command is required for the current customer workflow.
 
-### REALISTIC downlinks on the Thor pilot
+### REAL downlinks on the Thor pilot
 
 Thor attempts X-band service during ground-station passes. Downloads can wait between
 passes or continue across several passes. Safety and scheduled spacecraft Activities

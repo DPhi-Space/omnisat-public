@@ -5,7 +5,7 @@
 Use `telemetry orbit` to read the latest complete simulated orbital observation.
 No workload is required. All requests go through your configured GSM endpoint;
 this ground-only feature remains available outside satellite contact in both
-REALISTIC and DEV modes. It does not use DEV permission to bypass onboard gates.
+REAL and DEV modes. It does not use DEV permission to bypass onboard gates.
 The GSM deployment must support orbital telemetry and have ground authentication
 configured. Otherwise the CLI reports that an operator upgrade or configuration
 is required.
@@ -126,7 +126,7 @@ with the next S-band and X-band visibility windows in **simulation time (UTC)**.
 Predictions refresh automatically after sign-in, including while operations wait for
 connectivity or transfer capacity. Forecast requests reuse the session token-refresh
 handler. Unavailable forecasts show a reason beside the band queue.
-In REALISTIC mode, fetching a new forecast requires an IDRS connection and your
+In REAL mode, fetching a new forecast requires an IDRS connection and your
 existing pass-prediction permission. Cached forecasts remain readable outside contact.
 If a forecast is missing, expired, or unavailable to your account, the line shows
 “estimate unavailable”. Narrow terminals shorten the details.

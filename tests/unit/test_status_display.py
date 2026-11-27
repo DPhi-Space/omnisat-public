@@ -21,7 +21,7 @@ from omnicloud_cli.status_display import (
 )
 
 
-@pytest.mark.parametrize("mode,badge", [("dev", "DEV "), ("realistic", "REAL")])
+@pytest.mark.parametrize("mode,badge", [("dev", "DEV "), ("real", "REAL")])
 @pytest.mark.parametrize(
     "state,indicator,color",
     [
@@ -40,7 +40,7 @@ def test_mode_and_connection_are_independent(mode, badge, state, indicator, colo
     assert "\x1b" not in fragment_list_to_text(fragments)
 
 
-@pytest.mark.parametrize("mode", ["dev", "realistic"])
+@pytest.mark.parametrize("mode", ["dev", "real"])
 def test_prompt_matches_mode_badge(mode):
     assert mode_fragments(mode)[0][0] == prompt_fragments(mode)[0][0]
     assert fragment_list_to_text(prompt_fragments(mode)) == "dphi> "
@@ -79,7 +79,7 @@ def test_queue_idle_active_and_pause_display():
 
 def test_waiting_uses_the_same_compact_footer_as_execution():
     assert (
-        fragment_list_to_text(queue_fragments("realistic", "disconnected", 0, active=2))
+        fragment_list_to_text(queue_fragments("real", "disconnected", 0, active=2))
         == "REAL | IDRS  ○ | ≡ 0 | ▶ #2"
     )
 
@@ -87,14 +87,14 @@ def test_waiting_uses_the_same_compact_footer_as_execution():
 def test_active_captured_mode_is_only_shown_after_a_mode_switch():
     assert (
         fragment_list_to_text(
-            queue_fragments("dev", "disconnected", 0, active=2, active_mode="realistic")
+            queue_fragments("dev", "disconnected", 0, active=2, active_mode="real")
         )
         == "DEV  | IDRS  ○ · next | ≡ 0 | ▶ #2 REAL"
     )
     assert (
         fragment_list_to_text(
             queue_fragments(
-                "realistic", "connected", 0, active=2, active_mode="realistic"
+                "real", "connected", 0, active=2, active_mode="real"
             )
         )
         == "REAL | IDRS  ● | ≡ 0 | ▶ #2"
@@ -104,11 +104,11 @@ def test_active_captured_mode_is_only_shown_after_a_mode_switch():
 def test_authentication_text_is_preserved_without_wait_or_cancellation_labels():
     footer = fragment_list_to_text(
         queue_fragments(
-            "realistic",
+            "real",
             "unknown",
             0,
             active=2,
-            active_mode="realistic",
+            active_mode="real",
             authentication="authenticating",
         )
     )
@@ -129,7 +129,7 @@ def test_authentication_text_is_preserved_without_wait_or_cancellation_labels():
 )
 def test_pause_reason_stays_actionable(reason):
     assert fragment_list_to_text(
-        queue_fragments("realistic", "unknown", 2, pause_reason=reason)
+        queue_fragments("real", "unknown", 2, pause_reason=reason)
     ).endswith("⏸ " + reason)
 
 

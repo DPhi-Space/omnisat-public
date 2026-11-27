@@ -36,7 +36,7 @@ async def test_authentication_precedes_workspace_and_session_is_reused(
     monkeypatch.setattr(queue, "queue_prompt", prompt)
     args = SimpleNamespace(
         gsm_url="https://ground.test",
-        mode="realistic",
+        mode="real",
         command=None,
         username=None,
         tenant=None,

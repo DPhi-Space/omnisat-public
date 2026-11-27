@@ -3,8 +3,8 @@
 from prompt_toolkit.formatted_text import FormattedText
 from prompt_toolkit.styles import Style
 
-MODE_COLORS = {"dev": "brightcyan", "realistic": "brightmagenta"}
-BORDER_COLORS = {"dev": "#00E5FF", "realistic": "#FF4FD8"}
+MODE_COLORS = {"dev": "brightcyan", "real": "brightmagenta"}
+BORDER_COLORS = {"dev": "#00E5FF", "real": "#FF4FD8"}
 HELP_STYLES = {
     "command": "ansicyan bold",
     "key": "ansiyellow",

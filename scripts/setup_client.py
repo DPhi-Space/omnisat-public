@@ -147,7 +147,7 @@ def save_login(root, username, tenant):
                     "username": username,
                     "tenant": tenant,
                     "endpoint": ENDPOINT,
-                    "mode": "realistic",
+                    "mode": "real",
                 },
                 output,
                 indent=2,

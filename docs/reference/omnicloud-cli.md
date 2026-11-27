@@ -12,7 +12,7 @@ omnicloud-cli logout
 ```
 
 Omit `COMMAND` to enter the interactive queue workspace. Authentication uses Ground
-independently of onboard connectivity; REALISTIC operations wait for their required
+independently of onboard connectivity; REAL operations wait for their required
 communication channels. DEV mode also uses service and requires operator permission.
 
 Use a complete one-shot command for automation. `--json` then writes the final
@@ -269,7 +269,7 @@ progress. Conflicting file paths are not detected automatically.
 
 Use `queue list|pause|resume|clear [commands|uplink|downlink]`; omitting the target
 selects all three queues in the selected mode. Add `--mode dev|real|all` to
-target a different mode (`realistic` is also accepted). List defaults to both
+target a different mode (`real` is also accepted). List defaults to both
 modes. Pause stops new dispatch, and clear cancels pending work.
 `queue cancel ID` cancels pending or safely undispatched active work. An unknown
 outcome pauses its queue; inspect remote state before resuming. Resume does not
@@ -441,13 +441,13 @@ accounts.
 
 ### Interactive workspace
 
-Queued gateway sessions in both DEV and REALISTIC use independent command/input
+Queued gateway sessions in both DEV and REAL use independent command/input
 and response panes in a fixed vertical split: commands occupy the left quarter,
 and responses the remaining three quarters. Only `--layout right` (also the
 JSON `layout` default) is supported. Unsuitable terminals retain a line-oriented
 fallback; direct sessions and one-shot/JSON commands keep their existing presentation.
 
-`mode` displays the selected mode. `mode real` (or `mode realistic`) and
+`mode` displays the selected mode. `mode real` (or `mode real`) and
 `mode dev` set it in both full-screen and inline sessions. Use these portable
 commands on macOS as well. Ctrl-Space is an optional Linux convenience using
 the same mode setter. Mode changes update the prompt, borders and status for
@@ -463,7 +463,7 @@ DEV still requires operator permission. `layout right` retains the fixed split.
 F6 switches between input and responses; Escape returns to input. Page Up/Down,
 Ctrl-Home/End, and the mouse wheel navigate responses. Panes and Help use thin,
 bold borders and titles in electric cyan (`#00E5FF`) for DEV or vivid magenta
-(`#FF4FD8`) for REALISTIC, with terminal color-depth fallback. Command and response contents
+(`#FF4FD8`) for REAL, with terminal color-depth fallback. Command and response contents
 remain neutral. Help highlights headings in the mode color, command names in
 cyan, shortcuts in amber, and aliases in dim text. Only the compact status row
 stays at the bottom. New output follows only while at the bottom; returning to
@@ -563,7 +563,7 @@ Use `queue cancel ID` for dispatch-safety checks and refusal explanations.
 
 `TARGET` is `commands`, `uplink`, or `downlink`; omitting it selects all three
 queues in the selected mode for pause, resume, and clear. These commands and list
-accept `--mode dev|real|all` (`realistic` aliases `real`). List defaults to both
+accept `--mode dev|real|all` (`real` aliases `real`). List defaults to both
 modes, retains submission order, and includes captured mode and queue type.
 Cancel uses a session-wide operation ID regardless of the selected mode.
 
@@ -588,7 +588,7 @@ pending. A refresh failure during an active service command fails that
 command. Resuming the queue dispatches pending work.
 
 If the service refuses DEV mode, the CLI reports that mode is disabled and
-pauses that queue without discarding credentials. To use REALISTIC, cancel the
+pauses that queue without discarding credentials. To use REAL, cancel the
 pending DEV operation and submit it again after switching mode. Alternatively,
 have the operator enable DEV and use `queue resume`. A mode
 refusal after earlier requests completed leaves an unknown outcome; inspect
@@ -659,7 +659,7 @@ the bottom resumes following. Appending output formats only new entries, and
 scrolling or status updates do not reformat results. Resizing reformats for the
 new width and preserves the viewed response block where possible.
 
-### REALISTIC uploads
+### REAL uploads
 
 `storage uplink` waits in a shared S-band FIFO before sending the file. The initial
 total file limit is **500 MB (500,000,000 bytes)**; your environment may configure
@@ -683,17 +683,17 @@ keep-alive by default. Service restart loses tickets; simulation restart fails
 waiting uploads. Explicitly resubmit to restart simulated progress.
 
 Once the ticket is ready, GSM authorizes the upload and streams the file to
-the onboard gateway over its direct service path. GEO ISL (reported as IDRS
-in the CLI) may be offline. REALISTIC commands still wait for that relay.
+the onboard gateway over its direct service path. IDRS (reported as IDRS
+in the CLI) may be offline. REAL commands still wait for that relay.
 A failed final upload requires an explicit retry with a new simulated wait.
 If the outcome is uncertain, inspect the destination before retrying.
 Cancellation is refused once the final upload starts.
 
-### REALISTIC downloads
+### REAL downloads
 
 `storage downlink PVC PATH LOCAL-PATH` first fetches the file into a temporary,
 private ground cache, then waits in the shared X-band FIFO before receiving it.
-GSM can authorize and stage the file while GEO ISL and X-band are offline.
+GSM can authorize and stage the file while IDRS and X-band are offline.
 Directories use Downlink Service's existing tar archive behavior. The total
 limit is **1,000,000,000 bytes**, including a generated archive. No listing is
 needed to start a download. DEV keeps its existing direct behavior.
@@ -724,7 +724,7 @@ wait; it leaves an existing local destination intact and removes local partials.
 A receipt permits status, keep-alive, and cancellation only. Receiving bytes
 also requires a valid customer token matching the original tenant and subject.
 A valid token can retrieve a ready cached copy without IDRS contact. Login and
-refresh still use the normal REALISTIC IDRS path. Cached delivery makes no
+refresh still use the normal REAL IDRS path. Cached delivery makes no
 further onboard request and does not occupy the simulated radio FIFO.
 
 ### Ground login and forecasts
@@ -741,3 +741,9 @@ The right side of the footer shows `SIM MM-DD HH:MM UTC`, sampled at login
 and once per minute from ground orbital telemetry. It does not tick locally.
 `SIM —` means no current sample is available; the clock yields to command status
 and transfer progress when the terminal is too narrow.
+
+## Upgrade mode settings
+
+Upgrade the CLI when your operator switches GSM to the new mode contract. In
+existing CLI configuration files, change the old mode value `realistic` to
+`real`. Use `--mode real` in scripts and `mode real` in the interactive CLI.

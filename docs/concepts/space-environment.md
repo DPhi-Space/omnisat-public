@@ -19,9 +19,9 @@ The rate describes how fast the clock advances. The simulator's starting
 timestamp determines where mission time begins, and mission time stops
 advancing while the simulator is paused.
 
-## Communication in REALISTIC mode
+## Communication in REAL mode
 
-In **REALISTIC** mode, the client follows simulated communication availability.
+In **REAL** mode, the client follows simulated communication availability.
 Communication windows, timing, and data rates will become more representative
 of flight conditions as the system develops.
 

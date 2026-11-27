@@ -19,7 +19,7 @@ class TransferGate:
     def check(response, *, submission=False):
         if response.status_code in {404, 405}:
             raise RuntimeError(
-                "This endpoint requires an upgrade for REALISTIC transfers."
+                "This endpoint requires an upgrade for REAL transfers."
                 if submission
                 else "Transfer ticket unavailable; the service may have restarted. Explicitly resubmit."
             )
@@ -53,7 +53,7 @@ class TransferGate:
                 base + "/" + direction,
                 headers={
                     "Authorization": "Bearer " + self.client.access_token,
-                    "X-GSM-Mode": "realistic",
+                    "X-GSM-Mode": "real",
                 },
                 json=payload,
             )
@@ -69,7 +69,7 @@ class TransferGate:
             break
         value = self.check(response, submission=True)
         url = base + "/" + value["id"]
-        headers = {"X-Transfer-Receipt": value["receipt"], "X-GSM-Mode": "realistic"}
+        headers = {"X-Transfer-Receipt": value["receipt"], "X-GSM-Mode": "real"}
 
         async def heartbeat():
             while True:

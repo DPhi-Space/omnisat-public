@@ -134,7 +134,7 @@ async def test_realistic_shell_reuses_startup_login_and_cleans_status(monkeypatc
     monkeypatch.setattr(command_queue, "queue_prompt", prompt)
     args = SimpleNamespace(
         gsm_url="http://gsm",
-        mode="realistic",
+        mode="real",
         insecure=False,
         command=None,
         username="test",

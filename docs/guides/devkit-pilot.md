@@ -14,10 +14,10 @@ CA certificate. For this devkit the explicit endpoint is:
 
 ```bash
 SSL_CERT_FILE=/path/to/devkit-01-ca.crt omnicloud-cli \
-  --endpoint https://ground.dphi.space --mode realistic USERNAME TENANT
+  --endpoint https://ground.dphi.space --mode real USERNAME TENANT
 ```
 
-The operator-provided `run-devkit-01 USERNAME TENANT --mode realistic` launcher
+The operator-provided `run-devkit-01 USERNAME TENANT --mode real` launcher
 sets this endpoint and CA. It does not change your existing CLI defaults. Enter
 your password in the masked prompt; do not put it in commands, screenshots or
 support logs. New accounts, tenant roles and credentials are provisioned through
@@ -26,7 +26,7 @@ pilot onboarding, not by this guide.
 ## Three queues and manual dependencies
 
 Commands, uplinks and downlinks have independent FIFO queues, with at most one
-active operation each. Each operation captures DEV or REALISTIC mode at submission.
+active operation each. Each operation captures DEV or REAL mode at submission.
 The IDRS, S-band and X-band rows show their queue, wait/progress state and forecasts.
 A prediction is an opportunity, not proof that a radio is usable. Capacity requires
 fresh native telemetry. Changing modes affects later submissions only.

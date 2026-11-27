@@ -45,7 +45,7 @@ satellite feels, and it is better to discover it here than in orbit.
 
 The client works in one of two modes:
 
-| | **REAL** (realistic) | **DEV** (development) |
+| | **REAL** (real) | **DEV** (development) |
 | --- | --- | --- |
 | What it simulates | The whole chain above, including link availability and delays | A shortcut that skips most of the link simulation |
 | Typical response time | Varies with link availability | Much faster |

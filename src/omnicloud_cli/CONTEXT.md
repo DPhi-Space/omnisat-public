@@ -14,13 +14,13 @@ The FIFO for one operation type in one captured mode. DEV and REAL queues progre
 A mode queue for service operations other than storage transfers.
 
 **Uplink queue**:
-A mode queue for storage uploads. In REALISTIC mode it waits for usable S-band capacity.
+A mode queue for storage uploads. In REAL mode it waits for usable S-band capacity.
 
 **Downlink queue**:
-A mode queue for storage downloads. In REALISTIC mode it waits for usable X-band capacity.
+A mode queue for storage downloads. In REAL mode it waits for usable X-band capacity.
 
-**GEO ISL**:
-The geostationary intersatellite link used for REALISTIC commands. Storage transfers use their own radio capacity.
+**IDRS**:
+The geostationary intersatellite link used for REAL commands. Storage transfers use their own radio capacity.
 
 **Active operation**:
 The operation authenticating, waiting, or executing in one queue. Up to six operations may be active, one per mode queue.

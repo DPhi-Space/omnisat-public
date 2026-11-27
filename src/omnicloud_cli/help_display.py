@@ -90,7 +90,7 @@ def _overview(parser):
             ]
         )
     row("help (h) [COMMAND]", "Open this reference or a command's help.")
-    row("mode [real|dev]", "Show or set the selected mode; realistic aliases real.")
+    row("mode [real|dev]", "Show or set the selected mode; real aliases real.")
     row("clear (c)", "Clear the command transcript.")
     row("quit (q), exit", "Exit; pending commands are discarded.")
     lines.append([("muted", "  Example: help storage uplink")])
@@ -162,7 +162,7 @@ def help_document(parser, words=()):
     if words[0] == "mode":
         return HelpDocument(
             [
-                [("heading", "Usage: mode [real|realistic|dev]")],
+                [("heading", "Usage: mode [real|dev]")],
                 [
                     (
                         "",

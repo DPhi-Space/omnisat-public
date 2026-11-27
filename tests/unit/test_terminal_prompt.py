@@ -53,7 +53,7 @@ cli._cached_ids = lambda *a: []
 
 async def main():
     view = Workspace(NS(layout=os.environ["TEST_LAYOUT"], username="test", tenant="test", error_policy="fail"),
-        NS(mode="realistic", connection="connected", invalidate=lambda: None), NS(operation=lambda context: nullcontext()),
+        NS(mode="real", connection="connected", invalidate=lambda: None), NS(operation=lambda context: nullcontext()),
         {"password": "test"})
     task = asyncio.create_task(view.run())
     while not (view.app and view.app.is_running and view.app.renderer._last_screen):
@@ -318,7 +318,7 @@ cli._cached_ids = lambda *args: []
 async def main():
     view = Workspace(NS(layout='right', username='test', tenant='test',
         gsm_url='https://gsm.test', error_policy='fail'),
-        NS(mode='realistic', connection='disconnected', invalidate=lambda: None),
+        NS(mode='real', connection='disconnected', invalidate=lambda: None),
         NS(begin_command=lambda **kwargs: None), {'password':'test'})
     task = asyncio.create_task(view.run())
     while not (view.app and view.app.is_running and view.app.renderer._last_screen):
