@@ -379,7 +379,7 @@ Interactive builtins also accept `h` (help), `c` (clear), and `q`
 
 The CLI sends authentication requests to `https://login.public.dphispace.com`
 and command requests to `https://ground.public.dphispace.com`. Realistic mode
-is the default and waits for fresh IDRS connectivity. Use `--dev` when the
+is the default and waits for fresh GEO ISL connectivity. Use `--dev` when the
 operator has enabled DEV.
 
 Set default mode, error policy, and timeouts in
@@ -389,7 +389,7 @@ The error policy controls the interactive queue, and the connection timeout
 bounds pre-dispatch waiting. Interactive exec over WebSocket is unavailable
 through GSM.
 
-Interactive gateway sessions show a live IDRS status below the prompt.
+Interactive gateway sessions show a live GEO ISL status below the prompt.
 The status reflects observed connectivity: connected, disconnected, unknown, or
 status unavailable. In dev mode, direct access remains available independently of
 the observed communication status. The CLI does not currently predict the next
@@ -403,20 +403,20 @@ with colors removed.
 
 DEV is bright cyan and REAL is bright magenta. The `dphi>` prompt uses the same
 mode color. Connection colors are independent of mode: dev access can execute
-while IDRS is disconnected, unknown, or unavailable.
+while GEO ISL is disconnected, unknown, or unavailable.
 
 ```text
 REAL                                         SIM 05-27 12:12 UTC
-IDRS  ● | ≡ 2 | ▶ #4 commands
+GEO ISL  ● | ≡ 2 | ▶ #4 commands
 SBand ○ | ≡ 0 | ▶ — uplink
 XBand ○ | ≡ 0 | ▶ — downlink
 ```
 
 | Indicator | Meaning |
 | --- | --- |
-| Green `●` | IDRS is confirmed connected. |
-| Red `○` | IDRS is confirmed disconnected. |
-| Amber `◌` | Telemetry cannot establish IDRS connectivity. |
+| Green `●` | GEO ISL is confirmed connected. |
+| Red `○` | GEO ISL is confirmed disconnected. |
+| Amber `◌` | Telemetry cannot establish GEO ISL connectivity. |
 | Amber `◌` | The status endpoint is unreachable or returned invalid data. |
 | `≡ N` | Pending command count, including zero. |
 | `▶ #ID` / `▶ —` | Active command ID / idle. |
@@ -545,7 +545,7 @@ connectivity or completion blocks only its mode queue. DEV operations can start
 even while REAL operations of the same type are active and waiting.
 Each operation uses its submission-time mode; DEV bypasses the connectivity wait.
 Three compact rows show the selected mode’s active IDs, progress or waits, pending counts, and
-pause reasons. Commands appear on the IDRS row, uplinks on the SBand row, and
+pause reasons. Commands appear on the GEO ISL row, uplinks on the SBand row, and
 downlinks on the XBand row alongside their predicted windows. Band indicators
 describe predicted visibility, not guaranteed radio capacity. The simulation clock
 remains shared.
@@ -683,7 +683,7 @@ keep-alive by default. Service restart loses tickets; simulation restart fails
 waiting uploads. Explicitly resubmit to restart simulated progress.
 
 Once the ticket is ready, GSM authorizes the upload and streams the file to
-the onboard gateway over its direct service path. IDRS (reported as IDRS
+the onboard gateway over its direct service path. GEO ISL (reported as GEO ISL
 in the CLI) may be offline. REAL commands still wait for that relay.
 A failed final upload requires an explicit retry with a new simulated wait.
 If the outcome is uncertain, inspect the destination before retrying.
@@ -693,7 +693,7 @@ Cancellation is refused once the final upload starts.
 
 `storage downlink PVC PATH LOCAL-PATH` first fetches the file into a temporary,
 private ground cache, then waits in the shared X-band FIFO before receiving it.
-GSM can authorize and stage the file while IDRS and X-band are offline.
+GSM can authorize and stage the file while GEO ISL and X-band are offline.
 Directories use Downlink Service's existing tar archive behavior. The total
 limit is **1,000,000,000 bytes**, including a generated archive. No listing is
 needed to start a download. DEV keeps its existing direct behavior.
@@ -723,8 +723,8 @@ wait; it leaves an existing local destination intact and removes local partials.
 
 A receipt permits status, keep-alive, and cancellation only. Receiving bytes
 also requires a valid customer token matching the original tenant and subject.
-A valid token can retrieve a ready cached copy without IDRS contact. Login and
-refresh still use the normal REAL IDRS path. Cached delivery makes no
+A valid token can retrieve a ready cached copy without GEO ISL contact. Login and
+refresh still use the normal REAL GEO ISL path. Cached delivery makes no
 further onboard request and does not occupy the simulated radio FIFO.
 
 ### Ground login and forecasts
@@ -732,7 +732,7 @@ further onboard request and does not occupy the simulated radio FIFO.
 With a GSM endpoint, the CLI validates credentials and tenant through ground
 login before opening the workspace. A rejected login exits without opening it.
 The in-memory session is reused for commands, refresh and orbital reads.
-REAL service requests still wait for IDRS contact; login and pass forecasts do
+REAL service requests still wait for GEO ISL contact; login and pass forecasts do
 not. Forecast refresh uses the onboard Orbit Service through GSM's direct gateway
 access, while geometric visibility remains distinct from usable radio contact.
 The footer uses fixed-width `REAL` and `DEV` labels.
@@ -742,8 +742,13 @@ and once per minute from ground orbital telemetry. It does not tick locally.
 `SIM —` means no current sample is available; the clock yields to command status
 and transfer progress when the terminal is too narrow.
 
-## Upgrade mode settings
+## Upgrade mode settings and relay telemetry queries
 
 Upgrade the CLI when your operator switches GSM to the new mode contract. In
 existing CLI configuration files, change the old mode value `realistic` to
 `real`. Use `--mode real` in scripts and `mode real` in the interactive CLI.
+
+GEO ISL is the geostationary intersatellite link. Update telemetry queries to
+use the `geo_isl` subsystem segment for new samples. For example, query
+`obc.subsystem.state.geo_isl.state` for the relay state. Samples recorded
+before the cutover keep their original identifiers.

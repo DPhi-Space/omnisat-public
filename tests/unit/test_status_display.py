@@ -33,7 +33,7 @@ from omnicloud_cli.status_display import (
 )
 def test_mode_and_connection_are_independent(mode, badge, state, indicator, color):
     fragments = status_fragments(mode, state)
-    assert fragment_list_to_text(fragments) == f"{badge} | IDRS  {indicator}"
+    assert fragment_list_to_text(fragments) == f"{badge} | GEO ISL  {indicator}"
     assert (color, indicator) in fragments
     assert (f"ansi{MODE_COLORS[mode]} bold", badge) in fragments
     assert "GSM" not in fragment_list_to_text(fragments)
@@ -61,7 +61,7 @@ def test_queue_idle_active_and_pause_display():
     def cells():
         return [cell.strip() for cell in queue.label().splitlines()[1].split(" | ")]
 
-    assert cells() == ["IDRS  ○", "≡ 0", "▶ — commands", ""]
+    assert cells() == ["GEO ISL  ○", "≡ 0", "▶ — commands", ""]
     pending = QueuedCommand(7, SimpleNamespace(command="storage"), mode="dev")
     active = QueuedCommand(
         6, SimpleNamespace(command="storage"), state="active", mode="dev"
@@ -69,7 +69,7 @@ def test_queue_idle_active_and_pause_display():
     queue.records.extend([active, pending])
     queue.queues[(queue.status.mode, "commands")].active = active
     queue.pause_reason = "unknown outcome"
-    assert cells() == ["IDRS  ○", "≡ 1", "▶ #6 commands", "⏸ unknown outcome"]
+    assert cells() == ["GEO ISL  ○", "≡ 1", "▶ #6 commands", "⏸ unknown outcome"]
     assert "auth" not in queue.label().splitlines()[1].rstrip()
     assert "pending:" not in queue.label().splitlines()[1].rstrip()
     assert "GSM" not in queue.label().splitlines()[1].rstrip()
@@ -80,7 +80,7 @@ def test_queue_idle_active_and_pause_display():
 def test_waiting_uses_the_same_compact_footer_as_execution():
     assert (
         fragment_list_to_text(queue_fragments("real", "disconnected", 0, active=2))
-        == "REAL | IDRS  ○ | ≡ 0 | ▶ #2"
+        == "REAL | GEO ISL  ○ | ≡ 0 | ▶ #2"
     )
 
 
@@ -89,7 +89,7 @@ def test_active_captured_mode_is_only_shown_after_a_mode_switch():
         fragment_list_to_text(
             queue_fragments("dev", "disconnected", 0, active=2, active_mode="real")
         )
-        == "DEV  | IDRS  ○ · next | ≡ 0 | ▶ #2 REAL"
+        == "DEV  | GEO ISL  ○ · next | ≡ 0 | ▶ #2 REAL"
     )
     assert (
         fragment_list_to_text(
@@ -97,7 +97,7 @@ def test_active_captured_mode_is_only_shown_after_a_mode_switch():
                 "real", "connected", 0, active=2, active_mode="real"
             )
         )
-        == "REAL | IDRS  ● | ≡ 0 | ▶ #2"
+        == "REAL | GEO ISL  ● | ≡ 0 | ▶ #2"
     )
 
 
@@ -112,8 +112,8 @@ def test_authentication_text_is_preserved_without_wait_or_cancellation_labels():
             authentication="authenticating",
         )
     )
-    assert footer == "REAL | IDRS  ◌ | ≡ 0 | ▶ #2 | authenticating"
-    assert "waiting for IDRS" not in footer
+    assert footer == "REAL | GEO ISL  ◌ | ≡ 0 | ▶ #2 | authenticating"
+    assert "waiting for GEO ISL" not in footer
     assert "cancel" not in footer
 
 
@@ -142,7 +142,7 @@ def test_plain_output_and_legend_remain_readable_without_color(monkeypatch):
         queue_fragments("dev", "unknown", 3, active=9, pause_reason="user"),
         output=output,
     )
-    assert stream.getvalue().strip() == "DEV  | IDRS  ◌ | ≡ 3 | ▶ #9 | ⏸ user"
+    assert stream.getvalue().strip() == "DEV  | GEO ISL  ◌ | ≡ 3 | ▶ #9 | ⏸ user"
     assert "\x1b" not in stream.getvalue()
     for symbol in ("●", "○", "◌", "≡", "▶", "⏸"):
         assert symbol in STATUS_LEGEND

@@ -132,10 +132,10 @@ def _overview(parser):
         row(label, description, "key")
 
     heading("Status")
-    row("DEV", "Direct access, independently of IDRS (bright cyan).", "command")
-    row("REAL", "Wait for IDRS connectivity (bright magenta).", "heading")
-    row("● connected", "IDRS connectivity confirmed.", "good")
-    row("○ disconnected", "IDRS is disconnected.", "bad")
+    row("DEV", "Direct access, independently of GEO ISL (bright cyan).", "command")
+    row("REAL", "Wait for GEO ISL connectivity (bright magenta).", "heading")
+    row("● connected", "GEO ISL connectivity confirmed.", "good")
+    row("○ disconnected", "GEO ISL is disconnected.", "bad")
     row("◌ unknown", "Telemetry or the status endpoint is unavailable.", "unknown")
     row("≡ N / ▶ #ID / ⏸ reason", "Pending count / active command / pause reason.")
     row(

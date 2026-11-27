@@ -811,12 +811,12 @@ def test_queue_status_shares_its_corresponding_link_row(setup_queue):
     rows = queue.label().splitlines()
     assert len(rows) == 4
     assert rows[0].startswith("REAL") and "SIM" in rows[0]
-    assert "IDRS" in rows[1] and "#1 commands" in rows[1]
+    assert "GEO ISL" in rows[1] and "#1 commands" in rows[1]
     assert "SBand ●" in rows[2] and "#2 uplink" in rows[2]
     assert "XBand ●" in rows[3] and "#3 downlink" in rows[3]
     assert "outcome unknown" in rows[3] and "outcome unknown" not in rows[2]
     for row in rows[2:4]:
-        assert "IDRS" not in row
+        assert "GEO ISL" not in row
         assert "16:09 -> 16:12 UTC" in row and "Punta Arenas" in row
     assert all("REAL" not in row and "DEV" not in row for row in rows[1:])
     from omnicloud_cli.transfer_progress import TransferProgress

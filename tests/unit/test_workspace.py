@@ -73,7 +73,7 @@ async def test_predicted_visibility_second_line_typing_and_resize(make_workspace
                 )
             )
             assert view.app.current_buffer.text == "unfinished command"
-            assert "IDRS" in "".join(terminal.text)
+            assert "GEO ISL" in "".join(terminal.text)
             terminal.columns = 30
             view.invalidate()
             await asyncio.sleep(0.1)
@@ -689,7 +689,7 @@ async def test_compact_idrs_status_updates_preserve_input(make_workspace, layout
             ):
                 view.status.connection = state
                 view.status.invalidate()
-                expected = f"IDRS  {icon} | ≡ 0 | ▶ —"
+                expected = f"GEO ISL  {icon} | ≡ 0 | ▶ —"
                 await eventually(
                     lambda: (
                         " ".join(expected.split())
@@ -697,7 +697,7 @@ async def test_compact_idrs_status_updates_preserve_input(make_workspace, layout
                     )
                 )
                 assert view.app.current_buffer.text == "partially typed"
-                assert "IDRS  " + icon + " connected" not in screen_text(view)
+                assert "GEO ISL  " + icon + " connected" not in screen_text(view)
                 assert "disconnected" not in screen_text(view)
                 assert "unknown" not in screen_text(view)
                 assert "status unavailable" not in screen_text(view)

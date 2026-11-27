@@ -19,7 +19,7 @@ A mode queue for storage uploads. In REAL mode it waits for usable S-band capaci
 **Downlink queue**:
 A mode queue for storage downloads. In REAL mode it waits for usable X-band capacity.
 
-**IDRS**:
+**GEO ISL**:
 The geostationary intersatellite link used for REAL commands. Storage transfers use their own radio capacity.
 
 **Active operation**:

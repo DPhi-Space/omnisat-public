@@ -126,7 +126,7 @@ with the next S-band and X-band visibility windows in **simulation time (UTC)**.
 Predictions refresh automatically after sign-in, including while operations wait for
 connectivity or transfer capacity. Forecast requests reuse the session token-refresh
 handler. Unavailable forecasts show a reason beside the band queue.
-In REAL mode, fetching a new forecast requires an IDRS connection and your
+In REAL mode, fetching a new forecast requires an GEO ISL connection and your
 existing pass-prediction permission. Cached forecasts remain readable outside contact.
 If a forecast is missing, expired, or unavailable to your account, the line shows
 “estimate unavailable”. Narrow terminals shorten the details.

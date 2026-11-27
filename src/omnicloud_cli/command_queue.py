@@ -249,12 +249,12 @@ class CommandQueue:
         # Reserve the same slots whether queues are idle, active or paused.
         # Only resizing the terminal changes column boundaries.
         widths = (
-            [9, 8, 24, 32]
+            [10, 8, 24, 32]
             if width >= 120
             else (
-                [9, 6, 18, 16]
+                [10, 6, 18, 16]
                 if width >= 80
-                else ([9, 5, 16, 12] if width >= 60 else [8, 5, max(3, width - 30), 8])
+                else ([10, 5, 16, 12] if width >= 60 else [10, 5, max(3, width - 32), 8])
             )
         )
         detail_width = widths[3]

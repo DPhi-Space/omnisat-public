@@ -7,7 +7,7 @@ dphi> workload list
 #1 [dev commands] list queued
 #1 [dev commands] pending: DEV mode is disabled on this endpoint. Switch to REAL or ask the operator to enable DEV. #1 retains its captured DEV mode. Cancel it and submit again in REAL, or resume after DEV is enabled.
 DEV                                                                                                                SIM —
-IDRS  ○   | ≡ 1      | ▶ — commands             | ⏸ DEV unavailable
+GEO ISL  ○   | ≡ 1      | ▶ — commands             | ⏸ DEV unavailable
 SBand ◌   | ≡ 0      | ▶ — uplink               |                                  | forecast unavailable
 XBand ◌   | ≡ 0      | ▶ — downlink             |                                  | forecast unavailable
 ```

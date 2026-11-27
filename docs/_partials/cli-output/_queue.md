@@ -7,11 +7,11 @@ dphi> queue list
 #1 [dev commands] list queued
 #1 pending [commands dev]: list
 DEV                                                                                                                SIM —
-IDRS  ○   | ≡ 1      | ▶ — commands             |
+GEO ISL  ○   | ≡ 1      | ▶ — commands             |
 SBand ◌   | ≡ 0      | ▶ — uplink               |                                  | forecast unavailable
 XBand ◌   | ≡ 0      | ▶ — downlink             |                                  | forecast unavailable
 REAL | DEV background: 1 active, 0 pending, 0 paused                                                               SIM —
-IDRS  ○   | ≡ 0      | ▶ — commands             |
+GEO ISL  ○   | ≡ 0      | ▶ — commands             |
 SBand ◌   | ≡ 0      | ▶ — uplink               |                                  | forecast unavailable
 XBand ◌   | ≡ 0      | ▶ — downlink             |                                  | forecast unavailable
 DEV work continues while REAL is selected; new REAL work has its own FIFO.

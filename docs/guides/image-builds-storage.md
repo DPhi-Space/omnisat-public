@@ -187,6 +187,6 @@ or installation command is required for the current customer workflow.
 
 Thor attempts X-band service during ground-station passes. Downloads can wait between
 passes or continue across several passes. Safety and scheduled spacecraft Activities
-take priority. X-band pointing can temporarily interrupt IDRS command contact; the CLI's
+take priority. X-band pointing can temporarily interrupt GEO ISL command contact; the CLI's
 three queues wait independently for their required links. Wait for a transfer to finish
 before submitting work that depends on its file. DEV mode retains its direct route.

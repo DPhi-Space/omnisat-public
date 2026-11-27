@@ -162,7 +162,7 @@ class TransferGate:
                     },
                     timeout=None,
                 ) as response:
-                    # A 401 has not claimed the cached file. Refresh uses normal IDRS.
+                    # A 401 has not claimed the cached file. Refresh uses normal GEO ISL.
                     if (
                         response.status_code == 401
                         and attempt == 0

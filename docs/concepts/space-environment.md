@@ -34,7 +34,7 @@ Current values are not flight-performance guarantees.
 ## Shared pointing and scheduling
 
 **Attitude means where the spacecraft points.** Pointing is a particularly
-scarce shared resource. Keeping the communications antenna aligned for IDRS can
+scarce shared resource. Keeping the communications antenna aligned for GEO ISL can
 conflict with aiming a camera at a requested location.
 
 Requests from different customers share those resources. One request can delay

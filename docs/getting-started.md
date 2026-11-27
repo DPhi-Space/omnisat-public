@@ -147,7 +147,7 @@ three parts:
 │                 ││                                              │
 └─────────────────┘└──────────────────────────────────────────────┘
 REAL                                           SIM 11-26 14:05 UTC
-IDRS  ● | ≡ 0 | ▶ — commands
+GEO ISL  ● | ≡ 0 | ▶ — commands
 SBand ○ | ≡ 0 | ▶ — uplink
 XBand ○ | ≡ 0 | ▶ — downlink
 ```
@@ -161,13 +161,13 @@ XBand ○ | ≡ 0 | ▶ — downlink
 - **Status footer (bottom).**
   - The first line shows your current mode (`REAL` here, in magenta; DEV is
     cyan) and the simulated spacecraft time (`SIM`).
-  - **IDRS** is the real-time telecom link from the diagram above. Your
+  - **GEO ISL** is the real-time telecom link from the diagram above. Your
     commands travel over it. `●` green means connected, `○` red means not
     connected right now. `≡` shows how many commands are waiting, and `▶`
     shows which command is currently being sent.
   - **SBand** and **XBand** are the radio links for uploading and downloading
     files. They only work while the satellite passes over a ground station.
-    You won't need them on this page. If IDRS is down, a REAL command can wait for the link. Keep the client open and check the footer before resubmitting.
+    You won't need them on this page. If GEO ISL is down, a REAL command can wait for the link. Keep the client open and check the footer before resubmitting.
 
 Useful keys:
 

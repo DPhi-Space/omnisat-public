@@ -27,7 +27,7 @@ pilot onboarding, not by this guide.
 
 Commands, uplinks and downlinks have independent FIFO queues, with at most one
 active operation each. Each operation captures DEV or REAL mode at submission.
-The IDRS, S-band and X-band rows show their queue, wait/progress state and forecasts.
+The GEO ISL, S-band and X-band rows show their queue, wait/progress state and forecasts.
 A prediction is an opportunity, not proof that a radio is usable. Capacity requires
 fresh native telemetry. Changing modes affects later submissions only.
 
@@ -48,7 +48,7 @@ storage downlink default pilot-result.bin ./result.bin
 
 You may submit unrelated work to other queues while a transfer waits. Separate
 queues do not guarantee simultaneous radio availability. Ground pointing can
-interrupt IDRS, and file conflicts/dependencies are not detected automatically.
+interrupt GEO ISL, and file conflicts/dependencies are not detected automatically.
 TrollSat is configured S-band only in this simulation catalogue.
 
 ## Waiting, authentication and failures
@@ -85,7 +85,7 @@ workload status rather than inferring success from a progress bar.
 Record the supplied release identifier, operation IDs, captured mode, wall UTC,
 simulation time, station/pass and exact outcome. Do not include tokens, passwords,
 transfer receipts or file contents. State whether a failure is definite or unknown.
-A peer upgrade causes a short scheduled IDRS interruption; pause submissions for
+A peer upgrade causes a short scheduled GEO ISL interruption; pause submissions for
 the operator's maintenance window and inspect uncertain work afterward.
 
 The pilot is monitored for peer lifecycle exceptions, DNS/authentication errors,
