@@ -89,3 +89,16 @@ capacity:
 dphi> run cancel YOUR_RUN_ID
 dphi> run wait YOUR_RUN_ID
 ```
+
+## Benchmark compute on Thor
+
+Measure [host elapsed time](../concepts/glossary.md) inside the workload with
+a monotonic timer such as Python's `time.perf_counter()`. Start just before the
+compute you want to measure and stop when that work finishes. For asynchronous
+CUDA work, synchronize the device before starting the timer and again before
+stopping it so the measurement includes GPU completion.
+
+Report what the timed interval includes, such as inference for one batch or
+preprocessing plus inference. Timing from CLI submission through completion
+also includes scheduling and can include communication delays. Use that interval
+when measuring end-to-end turnaround.

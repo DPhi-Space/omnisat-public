@@ -63,13 +63,18 @@ command margin plus any band stagger. A `duration_s` of 1–2 s often reserves a
 products include the requested bands. Choose the file extension from
 `content_type` (typically `.tif`).
 
-**Clocks.** Product metadata includes two timestamps on different clocks:
-`acquired_at` is mission (simulated) time at acquisition; `delivered_at` is
-wall-clock time when the product was catalogued. Do not treat them as the same
-timeline. Status deadlines and windows also use mission time.
-
 **Verification.** Compare downloaded byte length and SHA-256 to the metadata
 before keeping the file. A blank simulated frame can still be a valid product.
+
+## Image timestamps
+
+- `acquired_at` records when the image was captured in mission time.
+- `delivered_at` records when the product was catalogued for delivery in wall-clock time.
+
+Status deadlines and reserved windows also use mission time. To align an image
+with telemetry, use `acquired_at` and telemetry mission timestamps from the same
+simulator run. See [Time and retention](telemetry.md#time-and-retention) for the
+time fields available in orbital observations and historical telemetry.
 
 ## Simulated image data
 

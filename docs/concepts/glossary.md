@@ -86,8 +86,15 @@ ad hoc specification.
 location for one observation time and simulator run. It is distinct from received
 flight telemetry and retained historical telemetry.
 
+**Mission time**: The time axis for spacecraft events such as image acquisition
+and orbital observations. In Softsat, mission time follows the simulation clock.
+
+**Host elapsed time**: The real duration between two events measured with a
+monotonic clock on the host running the workload. Use it to measure compute
+performance.
+
 **Simulation time**: Time within a simulator run, which may advance differently
-from wall-clock time or pause.
+from wall-clock time or pause. See also **mission time**.
 
 **Stale orbital observation**: A last known orbital observation whose freshness
 has expired or whose live feed disconnected. Its original timestamp remains unchanged.
