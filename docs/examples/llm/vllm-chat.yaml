@@ -1,0 +1,51 @@
+---
+# Makes one chat completion request using the workload's machine identity.
+spec:
+  components:
+    - name: vllm-chat
+      mode: job
+      image: registry.dphi.space/base/pytorch:25.08-py3
+      command: ["python", "-c"]
+      args:
+        - |
+          import json
+          import os
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          credentials = urlencode({
+              "grant_type": "client_credentials",
+              "client_id": os.environ["OMNISAT_CLIENT_ID"],
+              "client_secret": os.environ["OMNISAT_CLIENT_SECRET"],
+          }).encode()
+          token_request = Request(
+              os.environ["OMNISAT_TOKEN_URL"],
+              data=credentials,
+              headers={"Content-Type": "application/x-www-form-urlencoded"},
+          )
+          with urlopen(token_request, timeout=20) as response:
+              token = json.load(response)["access_token"]
+
+          gateway = "https://api.dphi.space/vllm/v1"
+          headers = {"Authorization": f"Bearer {token}"}
+          with urlopen(Request(f"{gateway}/models", headers=headers), timeout=60) as response:
+              models = [entry["id"] for entry in json.load(response)["data"]]
+          if not models:
+              raise SystemExit("The model catalog is empty")
+          print(json.dumps({"models": models}), flush=True)
+
+          model = os.environ.get("VLLM_MODEL") or models[0]
+          if model not in models:
+              raise SystemExit(f"Configured model is not in the catalog: {model}")
+          completion = Request(
+              f"{gateway}/chat/completions",
+              data=json.dumps({
+                  "model": model,
+                  "messages": [{"role": "user", "content": "Reply with: model reachable"}],
+                  "max_tokens": 32,
+                  "temperature": 0,
+              }).encode(),
+              headers={**headers, "Content-Type": "application/json"},
+          )
+          with urlopen(completion, timeout=300) as response:
+              print(json.dumps(json.load(response)), flush=True)

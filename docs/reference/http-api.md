@@ -47,9 +47,10 @@ are not yet in the generated OpenAPI downloads.
 | Cancel capture | `POST /camera/api/v1/capture/cancel` |
 | Product metadata or bytes | `GET /camera/api/v1/asset/read?product_id=` (`download=true` for bytes) |
 
-AI uses the OpenAI-compatible routes `GET /vllm/v1/models` and
-`POST /vllm/v1/chat/completions`; use `omnicloud-cli ai` until its public API contract
-is validated.
+LLM workloads use the OpenAI-compatible routes `GET /vllm/v1/models` and
+`POST /vllm/v1/chat/completions`. Authenticate with the injected workload
+identity and choose a model ID from the catalog. See the
+[LLM workload examples](../examples/llm/README.md).
 
 ## Imaging
 

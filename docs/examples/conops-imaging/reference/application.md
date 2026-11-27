@@ -59,7 +59,7 @@ CAMERA_API = os.getenv("CAMERA_API_URL", f"{GATEWAY}/camera/api/v1")
 # camera-service picks the pass itself either way, and refuses what it cannot image.
 ORBIT_API = os.getenv("ORBIT_API_URL", f"{GATEWAY}/orbit/api/v1")
 
-# AI inference is exposed through the same public gateway as the other customer APIs.
+# LLM inference is exposed through the same public gateway as the other customer APIs.
 # The URL and model remain overridable so the example can follow the live model catalog.
 # Phase 6 sends the captured image, so the model has to be a vision model.
 VLLM_URL = os.getenv("VLLM_URL", f"{GATEWAY}/vllm/v1/chat/completions")
@@ -649,7 +649,7 @@ def fetch_product(
 
 
 def as_eight_bit_png(image_path: Path) -> Path:
-    """Turn a single-band TIFF capture into an 8-bit RGB PNG for SAM and the VLM.
+    """Turn a single-band TIFF capture into an 8-bit RGB PNG for SAM and the LLM.
 
     Softsat products arrive as 16-bit single-band TIFFs whose DN values sit far below
     the full uint16 range. OpenCV's default 8-bit load truncates them to near-black, and
@@ -916,7 +916,7 @@ def run_driver() -> None:
     )
     print(f"[fetch] saved {image_path} ({product['byte_size']} bytes)", flush=True)
 
-    # Softsat TIFFs need an 8-bit PNG before both MobileSAM and the vision model.
+    # Softsat TIFFs need an 8-bit PNG before both MobileSAM and the image-capable LLM.
     viewable_path = as_eight_bit_png(image_path)
 
     phase(4, "segment", "MobileSAM over the capture")

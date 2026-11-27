@@ -60,8 +60,6 @@ import StorageFiles from '../_partials/cli-output/_storage-files.md';
 import StorageEmpty from '../_partials/cli-output/_storage-empty.md';
 import StorageUplink from '../_partials/cli-output/_storage-uplink.md';
 import StorageDownlink from '../_partials/cli-output/_storage-downlink.md';
-import AiModels from '../_partials/cli-output/_ai-models.md';
-import AiChat from '../_partials/cli-output/_ai-chat.md';
 import Queue from '../_partials/cli-output/_queue.md';
 import Help from '../_partials/cli-output/_help.md';
 import QueueAuthentication from '../_partials/cli-output/_queue-authentication.md';
@@ -379,18 +377,6 @@ The result identifies the selected volume, paths, and transferred byte count.
 The local destination has been replaced successfully when the transfer completes.
 
 <StorageDownlink />
-
-## AI model catalog
-
-`example-model` is fictional. Always select a model returned by your environment.
-
-<AiModels />
-
-## AI response
-
-The sample response illustrates formatting; generated answers vary.
-
-<AiChat />
 
 ## Queue and footer
 

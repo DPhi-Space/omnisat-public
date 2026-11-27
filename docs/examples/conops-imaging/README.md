@@ -30,7 +30,7 @@ under `/agent-content/`. Markdown and website pages have distinct URLs.
 Model weights are not part of that publication.
 
 Before running, confirm [imaging access](../../guides/imaging.md),
-[GPU and AI availability](../../guides/ai-gpu.md), and
+[GPU and LLM availability](../../guides/ai-gpu.md), and
 [storage access](../../concepts/storage.md) for your tenant. Consult the
 [capability matrix](../../reference/capability-matrix.md) for requirements.
 Orbit prediction access (`orbit.passes.read`) is optional; without it the
@@ -50,7 +50,7 @@ The job has seven phases:
 | 3 `fetch` | Fetch the product and verify its size and checksum. |
 | 4 `segment` | Use MobileSAM on the GPU to segment the image. |
 | 5 `characterise` | Write the target name, coordinates, capture start and end, and duration. |
-| 6 `analyse` | Send the captured image and the target name to the platform AI service and ask for a description of at most five sentences. |
+| 6 `analyse` | Send the captured image and the target name to the platform LLM service and ask for a description of at most five sentences. |
 
 camera-service chooses the pass. It searches up to two hours of mission time
 ahead and refuses a target it cannot image in that time, so you can submit the
@@ -121,7 +121,7 @@ flowchart TD
     gateway["OmniCloud gateway"]
     camera["Camera service"]
     orbit["Orbit service"]
-    ai["AI inference"]
+    llm["LLM inference"]
     storage["Tenant storage"]
 
     job -->|"search target passes"| gateway
@@ -129,12 +129,12 @@ flowchart TD
     job -->|"request capture, poll status,<br/>fetch product"| gateway
     gateway --> camera
     job -->|"describe the captured image"| gateway
-    gateway --> ai
+    gateway --> llm
     job -->|"save results"| storage
 ```
 
 **Diagram in words:** the GPU job calls the OmniCloud gateway for orbit predictions,
-capture requests and product retrieval, and AI inference; it writes its results to tenant storage.
+capture requests and product retrieval, and LLM inference; it writes its results to tenant storage.
 
 ```text
 dphi> run create docs/examples/conops-imaging/workload.yaml --idempotency-key conops-imaging-run-v1
@@ -157,7 +157,7 @@ You can add these environment variables to the `conops-driver` component:
 | `MIN_WINDOW_SECONDS` | Set `duration_s` (image-line time). The reserved pointing window is longer by about two seconds of margin. High-resolution caps at 5 s. |
 | `POLL_SECONDS` | Set how often the job checks capture status. |
 | `WAIT_SLACK`, `WAIT_MARGIN_SECONDS` | Increase the delivery deadline when mission time is running slowly. |
-| `VLLM_URL`, `VLLM_MODEL` | Select the AI endpoint and vision model used to describe the image. |
+| `VLLM_URL`, `VLLM_MODEL` | Select the LLM endpoint and image-capable model used to describe the image. |
 
 ## 4. Retrieve the result
 
@@ -236,7 +236,7 @@ writes `<image-name>-pass.json` with only:
 - `start` and `end`, the committed capture window
 - `duration_s`, the imaging duration requested for that capture
 
-Phase 6 sends the captured image to the vision model, together with the target
+Phase 6 sends the captured image to the image-capable LLM, together with the target
 name, and asks for a description of at most five sentences. The request does
 not include telemetry or a recommendation. If the model cannot be reached, the
 job writes a placeholder report and continues: a failed description does not

@@ -530,31 +530,6 @@ for action, operation, local in [
             "bytes": 37,
         },
     )
-example(
-    "ai-models",
-    "ai models",
-    {
-        "object": "list",
-        "data": [{"id": "example-model", "object": "model", "owned_by": "platform"}],
-    },
-)
-example(
-    "ai-chat",
-    'ai chat "Summarize these observations" --model example-model',
-    {
-        "model": "example-model",
-        "choices": [
-            {
-                "index": 0,
-                "message": {
-                    "role": "assistant",
-                    "content": "The observations show stable battery levels during this test.",
-                },
-                "finish_reason": "stop",
-            }
-        ],
-    },
-)
 example("queue", "queue list", custom="queue")
 example("help", "help storage", custom="help")
 example("wait-progress", f"run wait {RUN}", SUCCEEDED, custom="wait")

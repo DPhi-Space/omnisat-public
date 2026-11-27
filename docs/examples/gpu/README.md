@@ -10,7 +10,7 @@ Start with the one-GPU example in the
 [GPU guide](../../guides/ai-gpu.md#request-gpu-capacity). The examples here are
 for controlled capacity and integration tests.
 
-The camera integration also needs AI inference access and is restricted to an
+The camera integration also needs LLM inference access and is restricted to an
 approved single-tenant imaging environment.
 
 | Example | Status | Purpose |
@@ -18,7 +18,7 @@ approved single-tenant imaging environment.
 | `cuda-multi.yaml` | Approval required | Starts four concurrent one-GPU jobs. |
 | `cuda-burst.yaml` | Approval required | Starts ten short one-GPU jobs. |
 | `cuda-service.yaml` | Validation pending | Starts a long-running service with one GPU. |
-| `vllm-camera.yaml` | Single-tenant experimental | Checks one GPU, AI inference, and Capture Request create/cancel acceptance. |
+| `vllm-camera.yaml` | Single-tenant experimental | Checks one GPU, LLM inference, and Capture Request create/cancel acceptance. |
 
 Each GPU component requests one shared access token with `gpuRequest: true`.
 The Standard Plan template permits 16 concurrent GPU accesses and 16 CPUs per

@@ -45,7 +45,7 @@ to the OmniCloud test environment.
 | `scripts/setup.sh` | Guided installer. It creates `.venv/` and starts the client |
 | `run.sh` | Starts the installed client |
 | `docs/` | Source of the documentation site |
-| `docs/examples/` | Example workloads, from "hello world" to imaging and GPU AI |
+| `docs/examples/` | Example workloads, from "hello world" to imaging and LLM inference |
 | `src/omnicloud_cli/` | Source code of the client |
 | `certs/` | Root certificate of the OmniCloud platform |
 

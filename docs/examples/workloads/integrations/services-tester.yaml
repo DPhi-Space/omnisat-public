@@ -1,4 +1,4 @@
-# Single-tenant experimental check of AI inference and camera health.
+# Single-tenant experimental check of LLM inference and camera health.
 spec:
   components:
     - name: vllm-client

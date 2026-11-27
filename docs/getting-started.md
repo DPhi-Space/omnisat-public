@@ -362,11 +362,11 @@ time, run `./run.sh --dev`.
 Use DEV to iterate quickly. Before you rely on a workflow, test it in REAL, so
 the delays and link windows don't surprise you in orbit.
 
-## Hand work to scripts and AI agents
+## Hand work to scripts and coding assistants
 
 So far you've worked interactively, which is the best way to learn. Once you
-know what you want to do, you will often want a script, a CI job, or an AI
-coding agent to do it for you. For that, every workspace command also works as
+know what you want to do, you will often want a script, a CI job, or a coding assistant
+to do it for you. For that, every workspace command also works as
 a **single shell command**. It runs once, prints the result, and exits:
 
 ```bash
@@ -393,7 +393,7 @@ exit codes, and scripting details.
   [Space environment and simulation](concepts/space-environment.md), and the
   [run lifecycle](concepts/workload-lifecycle.md).
 - **See complete examples:** [Examples](examples/README.md), ranging from
-  telemetry to imaging to AI on the GPU.
+  telemetry to imaging and LLM inference.
 - **Something went wrong?** See [Troubleshooting](guides/troubleshooting.md) or
   write to [software@dphispace.com](mailto:software@dphispace.com).
 

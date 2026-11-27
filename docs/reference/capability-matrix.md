@@ -16,7 +16,7 @@ interface.
 | Storage management (`storage.manage`) | Human-only create/delete of customer-owned volumes | Available; independent of listing, uplink, and downlink |
 | Storage uplink | Uplink build inputs and workload data | Available |
 | Storage downlink | List and retrieve workload results | Available |
-| AI inference | List models and invoke chat inference | Available through `omnicloud-cli`; workload integration pending |
+| LLM inference | List models and invoke chat inference | Single-request workload example validated on Thor Stable in DEV |
 | GPU workloads | Request GPU capacity for a workload component | Runnable example published; execution validation pending |
 | Imaging | Submit Capture Requests, poll status, and download TIFF products | Test environment example available; concurrent multi-tenant validation pending |
 | Current orbital state | Read simulator position, velocity and ground location through GSM | CLI and ground support; requires upgraded GSM with ground authentication |

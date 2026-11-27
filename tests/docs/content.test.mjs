@@ -21,10 +21,10 @@ function blocks(markdown) {
   return Array.from(normalize(markdown).matchAll(/^(`{3,}|~{3,})[^\n]*\n([\s\S]*?)^\1\s*$/gm), match => match[2]);
 }
 
-test('all 55 imported CLI blocks and all four complete sources survive extraction', async () => {
+test('all 53 imported CLI blocks and all four complete sources survive extraction', async () => {
   const corpus = docs.flatMap(doc => blocks(doc.markdown));
   const partials = (await readdir('docs/_partials/cli-output')).filter(file => file.endsWith('.md'));
-  assert.equal(partials.length, 55);
+  assert.equal(partials.length, 53);
   for (const partial of partials) {
     for (const code of blocks(await readFile(`docs/_partials/cli-output/${partial}`, 'utf8'))) {
       assert(corpus.includes(code), `CLI code was altered or omitted: ${partial}`);

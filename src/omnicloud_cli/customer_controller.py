@@ -10,7 +10,6 @@ from omnicloud_cli.keycloak_auth import refresh_after_response
 from omnicloud_cli.transfer_progress import TransferCallback, report
 
 _CONTROLLER_REQUEST_TIMEOUT_SECONDS = 15.0
-_AI_REQUEST_TIMEOUT_SECONDS = 300.0
 _FILE_CHUNK_SIZE = 16 * 1024
 
 
@@ -21,14 +20,12 @@ class CustomerControllerClient:
         *,
         access_token: str,
         refresh_access_token: Callable[[], Awaitable[str]] | None = None,
-        ai_base_url: str | None = None,
         downlink_base_url: str | None = None,
     ):
         self._transfer_gate = None
         self._http_client = http_client
         self._access_token = access_token
         self._refresh_access_token = refresh_access_token
-        self._ai_base_url = ai_base_url.rstrip("/") if ai_base_url is not None else None
         self._downlink_base_url = (
             downlink_base_url.rstrip("/") if downlink_base_url is not None else None
         )
@@ -305,57 +302,6 @@ class CustomerControllerClient:
                 report(transfer_progress, "downlink", byte_count, total, "saving")
                 return byte_count
         raise RuntimeError("Downlink authentication retry failed")
-
-    async def ai_models(self) -> dict:
-        path = "/v1/models" if self._ai_base_url is not None else "/vllm/v1/models"
-        return (await self._ai_request("GET", path)).json()
-
-    async def ai_chat(
-        self,
-        *,
-        model: str,
-        messages: list[dict],
-        temperature: float | None = None,
-        max_tokens: int | None = None,
-        stream: bool = False,
-    ) -> dict:
-        payload = {
-            "model": model,
-            "messages": messages,
-            "stream": stream,
-        }
-        if temperature is not None:
-            payload["temperature"] = temperature
-        if max_tokens is not None:
-            payload["max_tokens"] = max_tokens
-        return (
-            await self._ai_request(
-                "POST",
-                "/v1/chat/completions"
-                if self._ai_base_url is not None
-                else "/vllm/v1/chat/completions",
-                json=payload,
-                timeout=_AI_REQUEST_TIMEOUT_SECONDS,
-            )
-        ).json()
-
-    async def _ai_request(
-        self,
-        method: str,
-        path: str,
-        *,
-        json: dict | None = None,
-        timeout: float = _CONTROLLER_REQUEST_TIMEOUT_SECONDS,
-    ) -> httpx.Response:
-        response = await self._http_client.request(
-            method,
-            f"{self._ai_base_url}{path}" if self._ai_base_url is not None else path,
-            headers={"Authorization": f"Bearer {self._access_token}"},
-            json=json,
-            timeout=timeout,
-        )
-        response.raise_for_status()
-        return response
 
     async def get_definition(self, definition_name: str) -> dict:
         return (

@@ -8,7 +8,7 @@ EXAMPLES = ROOT / "docs/examples"
 
 def test_all_migrated_manifests_are_valid_yaml():
     manifests = [
-        *EXAMPLES.glob("ai/*.yaml"),
+        *EXAMPLES.glob("llm/*.yaml"),
         *EXAMPLES.glob("gpu/*.yaml"),
         *EXAMPLES.glob("image-builds/**/*.yaml"),
         *EXAMPLES.glob("workloads/**/*.yaml"),
@@ -17,8 +17,8 @@ def test_all_migrated_manifests_are_valid_yaml():
 
     relative_paths = {path.relative_to(EXAMPLES).as_posix() for path in manifests}
     assert relative_paths == {
-        "ai/vllm-burst.yaml",
-        "ai/vllm-chat.yaml",
+        "llm/vllm-burst.yaml",
+        "llm/vllm-chat.yaml",
         "build-storage/image-build.yaml",
         "build-storage/workload.yaml",
         "gpu/cuda-burst.yaml",
@@ -50,7 +50,7 @@ def test_all_migrated_manifests_are_valid_yaml():
 
 def test_workload_manifests_have_current_component_shape():
     manifests = [
-        *EXAMPLES.glob("ai/*.yaml"),
+        *EXAMPLES.glob("llm/*.yaml"),
         *EXAMPLES.glob("gpu/*.yaml"),
         *EXAMPLES.glob("workloads/**/*.yaml"),
         EXAMPLES / "image-builds/smoke/run.yaml",
@@ -107,7 +107,7 @@ def test_migrated_examples_do_not_publish_retired_connection_patterns():
         "NYPD": "personal-data example",
     }
     files = [
-        *EXAMPLES.glob("ai/**/*"),
+        *EXAMPLES.glob("llm/**/*"),
         *EXAMPLES.glob("gpu/**/*"),
         *EXAMPLES.glob("image-builds/**/*"),
         *EXAMPLES.glob("workloads/**/*"),
@@ -129,3 +129,45 @@ def test_image_build_examples_use_complete_matching_paths():
 
         assert dockerfile.is_file(), manifest_path
         assert context.is_dir(), manifest_path
+
+
+def test_llm_workload_discovers_model_before_sending_one_completion(monkeypatch):
+    import io
+    import json
+    from urllib.parse import parse_qs
+    from urllib.request import Request
+
+    manifest = yaml.safe_load((EXAMPLES / "llm/vllm-chat.yaml").read_text())
+    script = manifest["spec"]["components"][0]["args"][0]
+    token_url = "https://identity.example/token"
+    monkeypatch.setenv("OMNISAT_CLIENT_ID", "workload")
+    monkeypatch.setenv("OMNISAT_CLIENT_SECRET", "fixture-secret")
+    monkeypatch.setenv("OMNISAT_TOKEN_URL", token_url)
+    monkeypatch.delenv("VLLM_MODEL", raising=False)
+    calls = []
+
+    def request(request: Request, *, timeout: int):
+        calls.append((request.get_method(), request.full_url))
+        if request.full_url == token_url:
+            assert parse_qs(request.data.decode()) == {
+                "grant_type": ["client_credentials"],
+                "client_id": ["workload"],
+                "client_secret": ["fixture-secret"],
+            }
+            payload = {"access_token": "fixture-token"}
+        else:
+            assert request.get_header("Authorization") == "Bearer fixture-token"
+            if request.get_method() == "GET":
+                payload = {"data": [{"id": "fixture-model"}]}
+            else:
+                assert json.loads(request.data)["model"] == "fixture-model"
+                payload = {"choices": []}
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", request)
+    exec(compile(script, str(EXAMPLES / "llm/vllm-chat.yaml"), "exec"), {})
+    assert calls == [
+        ("POST", token_url),
+        ("GET", "https://api.dphi.space/vllm/v1/models"),
+        ("POST", "https://api.dphi.space/vllm/v1/chat/completions"),
+    ]

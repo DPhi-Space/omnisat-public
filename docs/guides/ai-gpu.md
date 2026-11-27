@@ -1,13 +1,11 @@
-# AI inference and GPU workloads
+# LLM inference and GPU workloads
 
-import AiModels from '../_partials/cli-output/_ai-models.md';
-import AiChat from '../_partials/cli-output/_ai-chat.md';
 import RunPending from '../_partials/cli-output/_run-pending.md';
 import GpuLogs from '../_partials/cli-output/_gpu-logs.md';
 
-AI inference and GPU execution are separate capabilities:
+LLM inference and GPU execution are separate capabilities:
 
-- **AI inference** sends a request to a model already served by OmniCloud.
+- **LLM inference** sends a request to a model already served by OmniCloud.
 - **GPU execution** starts your own workload component with requested GPU
   capacity.
 
@@ -15,30 +13,12 @@ The [full-pipeline imaging CONOPS](../examples/conops-imaging/README.md)
 combines both with imaging and stored results as an advanced
 simulator experiment.
 
-## Inspect and call an AI model
+## Call an LLM from a workload
 
-List the live model catalog instead of assuming that a particular model is
-installed:
-
-```text
-dphi> ai models
-dphi> ai chat "Summarize these observations" --model MODEL_FROM_THE_LIST
-```
-
-`ai chat` defaults to deterministic output and 128 maximum tokens. Although the
-client has a default model name, that model might not be available in the
-connected environment. Select a value returned by `ai models`. Use
-`help ai chat` to inspect system-prompt, temperature, and token-limit options.
-
-The model catalog and chat response have these shapes. `example-model` and the
-answer are fictional; they do not identify a model installed on your platform:
-
-<AiModels />
-
-<AiChat />
-
-An AI response proves only that the inference request completed. It does not
-prove that a workload or mission activity completed.
+Use the workload’s injected machine identity to authenticate, list models with
+`GET /vllm/v1/models`, and pass an ID from the catalog to
+`POST /vllm/v1/chat/completions`. See the [LLM workload examples](../examples/llm/README.md)
+for a complete request. Some models accept images alongside text.
 
 ## Request GPU capacity
 
