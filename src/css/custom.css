@@ -31,9 +31,33 @@
   width: auto;
 }
 
+.omnicloud-home {
+  --home-background: var(--ifm-background-color);
+  --home-surface: var(--ifm-background-surface-color);
+  --home-heading: var(--ifm-heading-color);
+  --home-supporting: var(--ifm-color-emphasis-800);
+  background: var(--home-background);
+  color: var(--home-heading);
+}
+
+[data-theme='dark'] .omnicloud-home {
+  --home-background: #000;
+  --home-surface: #0a0a0f;
+  --home-heading: #fff;
+  --ifm-heading-color: #fff;
+  --home-supporting: #a1a1aa;
+  background: linear-gradient(to bottom, var(--home-background), var(--home-surface));
+}
+
+.omnicloud-home .why a {
+  color: var(--home-heading);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
 .hero {
-  background: radial-gradient(circle at 78% 15%, var(--ifm-color-emphasis-200) 0, transparent 38%), var(--ifm-background-surface-color);
-  color: var(--ifm-font-color-base);
+  background: var(--home-surface);
+  color: var(--home-heading);
   overflow: hidden;
 }
 
@@ -45,7 +69,7 @@
 
 .eyebrow,
 .path-card__number {
-  color: var(--ifm-color-primary);
+  color: var(--home-heading);
   font-size: 0.75rem;
   font-weight: 800;
   letter-spacing: 0.16em;
@@ -60,7 +84,7 @@
 }
 
 .hero__copy {
-  color: var(--ifm-color-emphasis-800);
+  color: var(--home-supporting);
   font-size: 1.25rem;
   line-height: 1.55;
   max-width: 570px;
@@ -86,7 +110,7 @@
 }
 
 .why p:not(.eyebrow) {
-  color: var(--ifm-color-emphasis-800);
+  color: var(--home-supporting);
   font-size: 1.05rem;
   line-height: 1.6;
   max-width: 720px;
@@ -95,7 +119,7 @@
 .hero__actions .button--outline {
   border-color: var(--ifm-color-emphasis-700);
   background-color: transparent;
-  color: var(--ifm-font-color-base);
+  color: var(--home-heading);
 }
 
 .hero__actions .button--outline:hover,
@@ -115,7 +139,7 @@
 }
 
 .path-card {
-  background: var(--ifm-background-surface-color);
+  background: var(--home-surface);
   border: 1px solid var(--ifm-color-emphasis-300);
   color: inherit;
   min-height: 230px;
@@ -126,7 +150,7 @@
 
 .path-card:hover {
   background: var(--ifm-color-emphasis-100);
-  border-color: var(--ifm-color-primary);
+  border-color: var(--home-heading);
   color: inherit;
   transform: translateY(-3px);
 }
@@ -137,12 +161,12 @@
 }
 
 .path-card p {
-  color: var(--ifm-color-emphasis-800);
+  color: var(--home-supporting);
   line-height: 1.5;
 }
 
 .path-card__link {
-  color: var(--ifm-color-primary);
+  color: var(--home-heading);
   display: block;
   font-weight: 700;
   margin-top: 1.5rem;
