@@ -237,3 +237,26 @@ test('all eight diagram descriptions survive human HTML, Markdown and MCP artifa
   }
   assert.equal(count, 8);
 });
+
+test('the homepage and workload guide lead readers to concepts and Run ID recovery', async () => {
+  const home = await readFile('build/index.html', 'utf8');
+  for (const [route, title] of [
+    ['/docs/getting-started', 'Getting started'],
+    ['/docs/guides/workloads', 'Run workloads'],
+    ['/docs/concepts/space-environment', 'Space environment and simulation'],
+    ['/docs/concepts/capabilities', 'Pilot capabilities'],
+    ['/docs/examples/conops-imaging', 'Full-pipeline imaging CONOPS'],
+  ]) {
+    const links = [...home.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
+    assert(links.some(([, href, text]) => href === route && text.includes(title)), title);
+  }
+
+  const guide = await readFile('build/docs/guides/workloads.html', 'utf8');
+  assert(!guide.includes('Edit this page'));
+  assert(guide.includes('id="recover-a-run-id"'));
+
+  const exported = docs.find(doc => doc.route === '/docs/guides/workloads').markdown;
+  assert(exported.includes('#the-programming-model'));
+  assert.match(exported, /Recover a Run ID[\s\S]*`run list`[\s\S]*`run history`[\s\S]*`--cursor`/);
+  assert.match(exported, /Terminal records are retained for\s+seven days/);
+});
