@@ -34,7 +34,7 @@
 .omnicloud-home {
   --home-background: var(--ifm-background-color);
   --home-surface: var(--ifm-background-surface-color);
-  --home-heading: var(--ifm-heading-color);
+  --home-heading: var(--ifm-font-color-base);
   --home-supporting: var(--ifm-color-emphasis-800);
   background: var(--home-background);
   color: var(--home-heading);
