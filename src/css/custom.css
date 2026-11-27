@@ -97,8 +97,7 @@
   padding: 8rem 2rem 7rem;
 }
 
-.eyebrow,
-.path-card__number {
+.eyebrow {
   color: var(--home-heading);
   font-size: 0.75rem;
   font-weight: 800;
@@ -172,7 +171,6 @@
   background: var(--home-surface);
   border: 1px solid var(--ifm-color-emphasis-300);
   color: inherit;
-  min-height: 230px;
   padding: 1.5rem;
   text-decoration: none;
   transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
@@ -187,7 +185,7 @@
 
 .path-card h2 {
   font-size: 2rem;
-  margin: 1.5rem 0 0.5rem;
+  margin: 0 0 0.5rem;
 }
 
 .path-card p {
@@ -195,11 +193,21 @@
   line-height: 1.5;
 }
 
-.path-card__link {
+.conops-flow {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  margin: 1.5rem 0 0;
+  padding: 0;
+}
+
+.conops-flow li {
+  background: var(--home-surface);
+  border: 1px solid var(--ifm-color-emphasis-300);
   color: var(--home-heading);
-  display: block;
-  font-weight: 700;
-  margin-top: 1.5rem;
+  list-style-position: inside;
+  margin: 0;
+  padding: 1rem;
 }
 
 @media screen and (max-width: 768px) {

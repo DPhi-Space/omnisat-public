@@ -46,8 +46,8 @@ dphi> storage downlink results artifact.txt ./named-artifact.txt
 ```
 
 `workload create` starts the first run. Human-readable `workload get` displays
-the component mounts. Keep the returned Run ID and use a distinct idempotency
-key for each intentional submission. The reader waits up to 30 seconds;
+the component mounts. Save the returned Run ID. If it is missing, see
+[Recover a Run ID](../../../guides/workloads.md#recover-a-run-id). Use a distinct idempotency key for each intentional submission. The reader waits up to 30 seconds;
 inspect both jobs' logs if the run fails. Remote downlink paths are relative
 to the volume, not the workload's mount path.
 

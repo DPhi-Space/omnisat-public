@@ -59,8 +59,7 @@ const config = {
         docs: {
           routeBasePath: "docs",
           exclude: ["**/_*.{js,jsx,ts,tsx,md,mdx}", "**/_*/**", "**/*.test.{js,jsx,ts,tsx}", "**/__tests__/**", "adr/**"],
-          sidebarPath: require.resolve("./sidebars.js"),
-          editUrl: "https://github.com/DPhi-Space/omnisat-public/tree/main/"
+          sidebarPath: require.resolve("./sidebars.js")
         },
         blog: false,
         theme: {
@@ -85,7 +84,7 @@ const config = {
       items: [
         {
           to: "/docs/getting-started",
-          label: "Documentation",
+          label: "Getting started",
           position: "left"
         },
         {
@@ -101,10 +100,10 @@ const config = {
         {
           title: "Learn",
           items: [
-            { label: "Getting Started", to: "/docs/getting-started" },
-            { label: "Capabilities", to: "/docs/concepts/capabilities" },
+            { label: "Getting started", to: "/docs/getting-started" },
+            { label: "Pilot capabilities", to: "/docs/concepts/capabilities" },
             { label: "Examples", to: "/docs/examples" },
-            { label: "FAQ", to: "/docs/faq" }
+            { label: "Frequently asked questions", to: "/docs/faq" }
           ]
         },
         {

@@ -13,6 +13,7 @@ import QueueModeRefusal from '../_partials/cli-output/_queue-mode-refusal.md';
 | `Pending` with `GPUUnavailable` | Capacity is temporarily unavailable. Observe, wait with a bounded timeout, or cancel; changing a retry key does not reserve a GPU. |
 | `Completing` run | Wait for finite endpoint cleanup; it is not terminal yet. |
 | Downlink accepted but no result | Poll the individual session with a bounded deadline. Sessions are lost on restart, and completion is not delivery proof. |
+| Lost Run ID | Use [Recover a Run ID](workloads.md#recover-a-run-id) to find it on the same spacecraft and Tenant. |
 | A workload failed | Use `run get` for conditions and component diagnostics, then `run logs` with a component filter. Preserve the Run ID and correlation ID for support. |
 
 For an uncertain create response, first repeat the exact request with the same

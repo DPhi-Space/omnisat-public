@@ -11,7 +11,10 @@ prints.
 ## The big picture
 
 **OmniSat** is DPhi Space’s spacecraft in orbit. **OmniCloud** is the application
-platform you use to package and run software on OmniSat-compatible compute.
+platform you use to package and run software on OmniSat-compatible compute. An
+image packages your program, workload YAML specifies how to start it, and a
+Run is one execution. The [OmniCloud programming model](concepts/platform.md#the-programming-model)
+shows how these pieces connect to storage and results.
 
 ### How your commands travel
 
@@ -234,10 +237,10 @@ At the `dphi>` prompt, type:
 run create docs/examples/minimal-workload.yaml --idempotency-key first-run-001
 ```
 
-`--idempotency-key` gives this request a name of your choice. If your
-connection drops and you don't know whether the request arrived, send exactly
-the same command again with the **same key**. OmniCloud recognises it and won't
-start the program a second time. A *different* key means a new, separate run.
+An [idempotency key](guides/workloads.md#choose-idempotency-keys) identifies one
+submission. If the connection drops and you’re unsure whether it arrived, repeat
+the exact command with the same key within the retention window. A different
+key requests another Run.
 
 What happens next:
 
@@ -254,7 +257,11 @@ What happens next:
 The example values are made up. Yours will differ. The important part is the
 **Run ID** (the long code after `Run`). `Pending` means that OmniCloud has
 accepted your run but hasn't started the program yet. That's normal: being
-accepted doesn't mean it's running yet.
+accepted doesn't mean it's running yet. This
+[acceptance receipt](concepts/glossary.md) records the phase at submission.
+
+Lost the ID? On the same spacecraft and Tenant, try `run list` for active Runs
+or `run history` for terminal Runs. See [Recover a Run ID](guides/workloads.md#recover-a-run-id).
 
 ## Step 5: Follow your run
 

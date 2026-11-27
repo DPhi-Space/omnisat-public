@@ -4,12 +4,16 @@ import RunAccepted from '../_partials/cli-output/_run-accepted.md';
 import RunDetail from '../_partials/cli-output/_run-detail.md';
 import WorkloadMounts from '../_partials/cli-output/_workload-mounts.md';
 
-A workload specification can be used in two ways:
+Start with the [OmniCloud programming model](../concepts/platform.md#the-programming-model)
+for how images, components, Runs, and storage fit together. A workload
+specification is YAML that describes the components OmniCloud will execute.
+
+You can submit it in two ways:
 
 - An **ad hoc run** executes the specification once and does not save a named
   definition.
-- A **Workload Definition** saves a named specification so you can update and
-  start it again later.
+- A [Workload Definition](../concepts/workload-lifecycle.md#workloads-and-runs)
+  saves a named specification so you can update it and start it again later.
 
 Use the interactive client in the examples below. Replace values beginning with
 `YOUR_`.
@@ -22,10 +26,15 @@ Submit a YAML specification directly:
 dphi> run create docs/examples/minimal-workload.yaml --idempotency-key ad-hoc-001
 ```
 
-Keep the returned Run ID. The acceptance receipt has this shape (the sample uses `first-run-001` as its
-idempotency key):
+The [idempotency key](#choose-idempotency-keys) identifies this submission so you
+can retry the same request safely within the retention window. The
+[acceptance receipt](../concepts/glossary.md) records the Run ID and the phase
+at submission. This receipt example uses `first-run-001` as its key:
 
 <RunAccepted />
+
+Use the returned Run ID in the commands below. If you lose it, see
+[Recover a Run ID](#recover-a-run-id).
 
 Observe the run and inspect its output:
 
@@ -73,6 +82,7 @@ Updating a definition never changes a run that OmniCloud has already accepted.
 
 ## Select storage mounts
 
+A [storage mount](../concepts/storage.md) exposes a volume at a path inside a component.
 Omitted mounts retain the default volume at `/data`; an empty list attaches no persistent
 storage. Explicit lists select all volumes and their paths, up to four per
 component. To select another volume without changing application code, keep the
@@ -104,6 +114,18 @@ Compare [active run output](../reference/cli-output.md#active-runs),
 
 Terminal run records are retained for seven days. Save required evidence before
 the record expires.
+
+### Recover a Run ID
+
+Connect to the same spacecraft and sign in to the same Tenant where you
+submitted the Run. Use `run list` for active Runs, or `run history` for
+completed, failed, or canceled Runs.
+
+Match the accepted time, component name, and Workload Definition when one was
+used. If the response includes a `nextCursor`, pass it to the same command with
+`--cursor` to check the next page. Copy the **Run ID** and confirm it with
+`run get YOUR_RUN_ID` before acting on it. Terminal records are retained for
+seven days.
 
 ## Cancel a run
 

@@ -45,11 +45,7 @@ size and checksum for verifying the retrieved bytes.
 **Digest**: A content-derived identifier for an exact container image, normally
 written as `sha256:...`.
 
-**OmniCloud**: The customer platform for running and managing space workloads.
-
 **Softsat**: The ground-based simulator for spacecraft behavior.
-
-**OmniSat**: The DPhi Space spacecraft in orbit.
 
 **Historical telemetry**: Retained measurements and logs used for analysis. It
 can lag or contain duplicates and must not drive current control decisions.
@@ -70,10 +66,14 @@ workloads on OmniSat-compatible compute.
 **OmniSat**: DPhi Space's spacecraft in orbit.
 
 **Run ID**: The opaque identifier returned when a run is accepted. Keep it for
-status, logs, cancellation, and support.
+status, logs, cancellation, and support. If it is missing, see
+[Recover a Run ID](../guides/workloads.md#recover-a-run-id).
 
 **Service**: A long-running workload component that remains active until its run
 is canceled.
+
+**Storage mount**: The mapping that makes a Tenant storage volume available at
+a path inside a workload component.
 
 **Tenant**: Your organization's isolated OmniCloud workspace. Its Tenant ID is
 supplied during onboarding and used when signing in.
