@@ -14,7 +14,7 @@ export default function Home() {
       title="Customer documentation"
       description="OmniCloud customer documentation and command-line tools."
     >
-      <main>
+      <main className="omnicloud-home">
         <section className="hero">
           <div className="hero__grid">
             <p className="eyebrow">OMNICLOUD / CONTROLLED PILOT</p>
