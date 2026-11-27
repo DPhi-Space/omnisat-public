@@ -394,7 +394,7 @@ The sample response illustrates formatting; generated answers vary.
 
 ## Queue and footer
 
-The local command is pending; the footer's IDRS observation is separate from
+The local command is pending; the footer's GEO ISL observation is separate from
 DEV dispatch availability. This sequence shows submission, listing, and footer.
 
 <Queue />

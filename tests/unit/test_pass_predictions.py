@@ -14,7 +14,7 @@ def queue():
         clients=[SimpleNamespace(access_token="onboard-token")],
         authentication="authenticated",
         status=SimpleNamespace(
-            url="https://ground.test", mode="realistic", connection="connected"
+            url="https://ground.test", mode="real", connection="connected"
         ),
         active=None,
         pending=[],

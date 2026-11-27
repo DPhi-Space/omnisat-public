@@ -104,7 +104,7 @@ async def test_default_prompt_output_is_stderr(monkeypatch):
     assert seen == [credentials.sys.stderr]
 
 
-@pytest.mark.parametrize("mode", ["dev", "realistic"])
+@pytest.mark.parametrize("mode", ["dev", "real"])
 async def test_public_sign_in_precedes_shell(monkeypatch, mode):
     events = []
     options = SimpleNamespace(
@@ -170,7 +170,7 @@ async def test_interrupted_public_sign_in_closes_status(monkeypatch):
     status.client.aclose.assert_awaited_once()
 
 
-@pytest.mark.parametrize("mode", ["dev", "realistic"])
+@pytest.mark.parametrize("mode", ["dev", "real"])
 async def test_startup_credentials_dispatch_without_login_or_resume(monkeypatch, mode):
     from contextlib import asynccontextmanager
 

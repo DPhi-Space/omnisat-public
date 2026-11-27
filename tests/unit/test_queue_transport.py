@@ -137,7 +137,7 @@ async def queue_factory(peer, monkeypatch):
     monkeypatch.setattr(cli, "_remember_build_ids", lambda *a, **k: None)
     queues = []
 
-    def create(mode="realistic", timeout=None):
+    def create(mode="real", timeout=None):
         tls = ssl.create_default_context()
         transport = GSMTransport(peer.url, mode, timeout, tls)
         status = SimpleNamespace(mode=mode, connection=peer.connection)
@@ -213,7 +213,7 @@ async def test_mode_clients_share_identity_and_cancel_safe_refresh(peer):
     try:
         async with cli._session(None, None, mode="dev", **options) as dev:
             async with cli._session(
-                None, None, mode="realistic", shared_clients=dev, **options
+                None, None, mode="real", shared_clients=dev, **options
             ) as real:
 
                 async def read(pair, mode):
@@ -221,7 +221,7 @@ async def test_mode_clients_share_identity_and_cancel_safe_refresh(peer):
                         return await pair[0].list_storage_pvcs()
 
                 first = asyncio.create_task(read(dev, "dev"))
-                second = asyncio.create_task(read(real, "realistic"))
+                second = asyncio.create_task(read(real, "real"))
                 try:
                     await asyncio.wait_for(refreshing.wait(), 3)
                     first.cancel()
@@ -232,7 +232,7 @@ async def test_mode_clients_share_identity_and_cancel_safe_refresh(peer):
                     assert dev[0].access_token == real[0].access_token
                     assert {r.headers["x-gsm-mode"] for r in rejected} == {
                         "dev",
-                        "realistic",
+                        "real",
                     }
                 finally:
                     release.set()
@@ -293,16 +293,16 @@ async def test_captured_mode_across_real_http_work(
     queue.toggle_mode()
     boundary = len(routed(peer))
     release.set()
-    assert first.mode == second.mode == "realistic"
+    assert first.mode == second.mode == "real"
     await eventually(lambda: second.state == "completed")
     await eventually(lambda: first.state == "completed")
     assert first.state == "completed"
     requests = routed(peer)
     # All first-command login, refresh, retry, reads, and transfers keep its mode.
-    assert all(r.headers.get("x-gsm-mode") == "realistic" for r in requests[:-1]), [
+    assert all(r.headers.get("x-gsm-mode") == "real" for r in requests[:-1]), [
         (r.path, r.headers) for r in requests
     ]
-    assert requests[-1].headers["x-gsm-mode"] == "realistic"
+    assert requests[-1].headers["x-gsm-mode"] == "real"
     assert boundary >= 1
     if stage == "refresh":
         assert sum("/public-oidc/" in r.path for r in requests) == 2
@@ -325,7 +325,7 @@ async def test_dev_session_switches_to_realistic_ticket_upload(
     await eventually(lambda: upload.state == "completed")
     final = [r for r in peer.requests if r.path.endswith("/content")]
     assert len(final) == 1 and final[0].body == b"payload"
-    assert final[0].headers["x-gsm-mode"] == "realistic"
+    assert final[0].headers["x-gsm-mode"] == "real"
 
 
 @pytest.mark.parametrize("pause", [False, True])
@@ -341,7 +341,7 @@ async def test_cancel_unlimited_connectivity_wait_advances_once(
     # It remains an active, unlimited wait even when the selected mode changes.
     queue.toggle_mode()
     await asyncio.sleep(0.03)
-    assert first.mode == "realistic"
+    assert first.mode == "real"
     assert all(r.path == "/public-oidc/token" for r in routed(peer))
     if pause:
         queue.control(["pause", "--mode", "real"])
@@ -356,7 +356,7 @@ async def test_cancel_unlimited_connectivity_wait_advances_once(
     assert len([line for line in output if "canceled before" in line]) == 1
     assert len(routed(peer)) == 2  # Only the next command's login and service call.
     assert all(
-        r.headers["x-gsm-mode"] == "realistic"
+        r.headers["x-gsm-mode"] == "real"
         for r in routed(peer)
         if r.path != "/public-oidc/token"
     )
@@ -486,14 +486,14 @@ async def test_waiting_command_keeps_mode_until_connectivity_returns(
     assert queue.label().splitlines()[0].startswith("DEV")
     assert "#1 commands" not in queue.label()
     assert "REAL background: 1 active, 1 pending" in queue.label()
-    assert first.mode == "realistic"
+    assert first.mode == "real"
     peer.connection = "connected"
     await eventually(lambda: second.state == "completed")
-    assert first.mode == second.mode == "realistic"
+    assert first.mode == second.mode == "real"
     assert [r.headers["x-gsm-mode"] for r in routed(peer)] == [
-        "realistic",
-        "realistic",
-        "realistic",
+        "real",
+        "real",
+        "real",
     ]
 
 
@@ -564,7 +564,7 @@ async def test_cancel_real_wait_does_not_cancel_active_dev_command(peer, queue_f
     try:
         await asyncio.wait_for(entered.wait(), 3)
         queue.control(["cancel", str(real.id)])
-        await eventually(lambda: queue.queues["realistic", "commands"].active is None)
+        await eventually(lambda: queue.queues["real", "commands"].active is None)
         assert real.state == "canceled" and dev.state == "active"
         assert dev.context.service_started and not dev.context.command_canceled
         release.set()

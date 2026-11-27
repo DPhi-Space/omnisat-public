@@ -27,7 +27,7 @@ async def eventually(predicate):
 def setup_queue(monkeypatch):
     monkeypatch.setenv("KEYCLOAK_PASSWORD", "private-password")
     status = SimpleNamespace(
-        mode="realistic",
+        mode="real",
         connection="disconnected",
         label=lambda: "communication: disconnected",
     )
@@ -245,7 +245,7 @@ def test_submission_captures_mode_and_transfer_queue(setup_queue, tmp_path):
     third = submit(queue, f"storage downlink pvc remote {tmp_path / 'output'}")
     queue.toggle_mode()
     assert [record.mode for record in (first, second, third)] == [
-        "realistic",
+        "real",
         "dev",
         "dev",
     ]
@@ -265,7 +265,7 @@ async def test_simultaneous_progress_is_bound_to_operation(setup_queue):
         1, SimpleNamespace(), state="active", mode="dev", queue_name="uplink"
     )
     download = cq.QueuedCommand(
-        2, SimpleNamespace(), state="active", mode="realistic", queue_name="downlink"
+        2, SimpleNamespace(), state="active", mode="real", queue_name="downlink"
     )
     queue.queues[(upload.mode, "uplink")].active = upload
     queue.queues[(queue.status.mode, "downlink")].active = download
@@ -641,9 +641,9 @@ async def test_real_session_refresh_partial_command_loss_and_new_budget(
     monkeypatch.setattr(cli, "_remember_build_ids", lambda *a, **k: None)
     tls = ssl.create_default_context()
     status = SimpleNamespace(
-        mode="realistic", connection="connected", label=lambda: "connected"
+        mode="real", connection="connected", label=lambda: "connected"
     )
-    transport = GSMTransport("http://gsm", "realistic", 0.03, tls)
+    transport = GSMTransport("http://gsm", "real", 0.03, tls)
     await transport.transport.aclose()
     await transport.status_client.aclose()
     transport.status_client = httpx.AsyncClient(
@@ -805,18 +805,18 @@ def test_queue_status_shares_its_corresponding_link_row(setup_queue):
             SimpleNamespace(),
             state="active",
             queue_name=name,
-            mode="realistic",
+            mode="real",
         )
     queue.queues[(queue.status.mode, "downlink")].pause_reason = "outcome unknown"
     rows = queue.label().splitlines()
     assert len(rows) == 4
     assert rows[0].startswith("REAL") and "SIM" in rows[0]
-    assert "IDRS" in rows[1] and "#1 commands" in rows[1]
+    assert "GEO ISL" in rows[1] and "#1 commands" in rows[1]
     assert "SBand ●" in rows[2] and "#2 uplink" in rows[2]
     assert "XBand ●" in rows[3] and "#3 downlink" in rows[3]
     assert "outcome unknown" in rows[3] and "outcome unknown" not in rows[2]
     for row in rows[2:4]:
-        assert "IDRS" not in row
+        assert "GEO ISL" not in row
         assert "16:09 -> 16:12 UTC" in row and "Punta Arenas" in row
     assert all("REAL" not in row and "DEV" not in row for row in rows[1:])
     from omnicloud_cli.transfer_progress import TransferProgress
@@ -884,7 +884,7 @@ async def test_six_mode_queues_bypass_active_real_work_and_keep_fifo(
     records = {}
     worker = asyncio.create_task(queue.run())
     try:
-        for mode in ("realistic", "dev"):
+        for mode in ("real", "dev"):
             queue.status.mode = mode
             for name, command in {
                 "commands": "storage list",
@@ -895,7 +895,7 @@ async def test_six_mode_queues_bypass_active_real_work_and_keep_fifo(
             await eventually(
                 lambda: (
                     sum(bool(v) for v in calls.values())
-                    == (3 if mode == "realistic" else 6)
+                    == (3 if mode == "real" else 6)
                 )
             )
         assert all(
@@ -903,7 +903,7 @@ async def test_six_mode_queues_bypass_active_real_work_and_keep_fifo(
             for pair in records.values()
         )
         assert len({id(pair[0].context) for pair in records.values()}) == 6
-        for mode in ("dev", "realistic"):
+        for mode in ("dev", "real"):
             for name in ("commands", "uplink", "downlink"):
                 release[mode, name].set()
             await eventually(
@@ -917,7 +917,7 @@ async def test_six_mode_queues_bypass_active_real_work_and_keep_fifo(
                 assert all(
                     pair[0].state == "active"
                     for key, pair in records.items()
-                    if key[0] == "realistic"
+                    if key[0] == "real"
                 )
         assert all(
             calls[key] == [r.args for r in pair] for key, pair in records.items()
@@ -938,7 +938,7 @@ def test_mode_scoped_controls_and_global_listing(setup_queue):
         for q in queue.queues.values()
     )
     queue.control(["pause", "commands", "--mode", "real"])
-    assert queue.queues["realistic", "commands"].pause_reason == "user"
+    assert queue.queues["real", "commands"].pause_reason == "user"
     output.clear()
     queue.control(["list"])
     assert [line.split()[0] for line in output] == [f"#{real.id}", f"#{dev.id}"]
@@ -949,7 +949,7 @@ def test_mode_scoped_controls_and_global_listing(setup_queue):
     assert dev.state == "canceled" and real.state == "pending"
     queue.control(["resume", "--mode", "all"])
     assert all(q.pause_reason is None for q in queue.queues.values())
-    queue.control(["clear", "--mode", "realistic"])
+    queue.control(["clear", "--mode", "real"])
     assert real.state == "canceled"
     with pytest.raises(ValueError):
         queue.control(["login"])
@@ -957,7 +957,7 @@ def test_mode_scoped_controls_and_global_listing(setup_queue):
 
 async def test_login_preserves_unknown_pause_and_does_not_resume(setup_queue):
     queue, _, _ = setup_queue
-    queue.queues["realistic", "commands"].pause_reason = "unknown outcome"
+    queue.queues["real", "commands"].pause_reason = "unknown outcome"
     queue.needs_credentials = True
     queue.begin_login()
     try:
@@ -965,12 +965,12 @@ async def test_login_preserves_unknown_pause_and_does_not_resume(setup_queue):
     finally:
         queue.login_pending = False
     assert not queue.needs_credentials
-    assert queue.queues["realistic", "commands"].pause_reason == "unknown outcome"
+    assert queue.queues["real", "commands"].pause_reason == "unknown outcome"
     assert all(q.pause_reason for q in queue.queues.values())
     queue.toggle_mode()
     queue.control(["resume"])
     assert all(q.pause_reason is None for q in queue.queues.values() if q.mode == "dev")
-    assert queue.queues["realistic", "commands"].pause_reason == "unknown outcome"
+    assert queue.queues["real", "commands"].pause_reason == "unknown outcome"
     active = submit(queue)
     queue.queues["dev", "commands"].active = active
     with pytest.raises(ValueError, match="all active operations"):
@@ -1001,7 +1001,7 @@ async def test_unknown_real_outcome_and_cancellation_do_not_block_dev(
         await eventually(lambda: dev.state == "completed")
         assert second.state == "pending"
         queue.control(["resume"])
-        assert queue.queues["realistic", "commands"].pause_reason == "unknown outcome"
+        assert queue.queues["real", "commands"].pause_reason == "unknown outcome"
         queue.control(["cancel", str(second.id)])
         assert second.state == "canceled"
         queue.control(["resume", "--mode", "all"])
@@ -1014,7 +1014,7 @@ async def test_authentication_blocks_both_modes_without_erasing_unknown(
     setup_queue, monkeypatch
 ):
     queue, _, _ = setup_queue
-    queue.queues["realistic", "downlink"].pause_reason = "unknown outcome"
+    queue.queues["real", "downlink"].pause_reason = "unknown outcome"
 
     @asynccontextmanager
     async def session(*args, **kwargs):
@@ -1033,7 +1033,7 @@ async def test_authentication_blocks_both_modes_without_erasing_unknown(
         await asyncio.sleep(0.03)
         assert real.state == dev.state == "pending"
         assert not execute.called
-        assert queue.queues["realistic", "downlink"].pause_reason == "unknown outcome"
+        assert queue.queues["real", "downlink"].pause_reason == "unknown outcome"
         with pytest.raises(ValueError, match="login"):
             queue.control(["resume", "--mode", "all"])
     finally:
@@ -1052,7 +1052,7 @@ async def test_shutdown_accounts_for_six_active_and_pending_operations(
 
     monkeypatch.setattr(cli, "_execute", execute)
     pairs = []
-    for mode in ("realistic", "dev"):
+    for mode in ("real", "dev"):
         queue.status.mode = mode
         for command in [
             "storage list",
@@ -1110,7 +1110,7 @@ def test_footer_columns_stay_fixed_across_transfer_and_pause_changes(
         ]
 
     idle = boundaries()
-    state = queue.queues["realistic", "downlink"]
+    state = queue.queues["real", "downlink"]
     state.active = SimpleNamespace(id=12345678901234567890, transfer=None, context=None)
     for phase in (
         "fetching",
@@ -1138,13 +1138,13 @@ def test_mode_usage_keeps_selection_and_records(setup_queue, words):
     record = submit(queue)
     with pytest.raises(ValueError, match="Usage: mode"):
         queue.mode_command(words)
-    assert queue.status.mode == record.mode == "realistic"
+    assert queue.status.mode == record.mode == "real"
     queue.mode_command([])
     assert output[-1] == "Selected mode: REAL."
     queue.mode_command(["dev"])
-    assert queue.status.mode == "dev" and record.mode == "realistic"
-    queue.mode_command(["realistic"])
-    assert queue.status.mode == "realistic"
+    assert queue.status.mode == "dev" and record.mode == "real"
+    queue.mode_command(["real"])
+    assert queue.status.mode == "real"
 
 
 async def test_inline_mode_commands_and_shortcut_preserve_active_operation(
@@ -1189,14 +1189,14 @@ async def test_inline_mode_commands_and_shortcut_preserve_active_operation(
             await asyncio.wait_for(entered.wait(), 3)
             active = created[0].records[0]
             pipe.send_text("mode real\nmode\nmode typo\n")
-            await eventually(lambda: queue.status.mode == "realistic")
+            await eventually(lambda: queue.status.mode == "real")
             assert active.mode == "dev" and active.state == "active"
             pipe.send_bytes(b"\x00")
             await eventually(lambda: queue.status.mode == "dev")
             assert active.mode == "dev" and len(calls) == 1
             release.set()
             await eventually(lambda: active.state == "completed")
-            pipe.send_text("mode realistic\nquit\n")
+            pipe.send_text("mode real\nquit\n")
             await asyncio.wait_for(task, 3)
         finally:
             release.set()

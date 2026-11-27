@@ -31,7 +31,7 @@ class CustomerCompleter(Completer):
         ):
             candidates = ("--mode",)
         elif self.queue_controls and completed == ["mode"]:
-            candidates = ("real", "dev", "realistic")
+            candidates = ("real", "dev")
         elif self.queue_controls and completed == ["layout"]:
             candidates = ("right",)
         elif self.queue_controls and completed == ["queue"]:

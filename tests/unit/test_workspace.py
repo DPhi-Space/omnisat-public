@@ -73,7 +73,7 @@ async def test_predicted_visibility_second_line_typing_and_resize(make_workspace
                 )
             )
             assert view.app.current_buffer.text == "unfinished command"
-            assert "IDRS" in "".join(terminal.text)
+            assert "GEO ISL" in "".join(terminal.text)
             terminal.columns = 30
             view.invalidate()
             await asyncio.sleep(0.1)
@@ -177,7 +177,7 @@ async def test_foreground_orbital_watch_restores_workspace(make_workspace, monke
         assert "Orbital watch stopped" in "\n".join(view.command_lines)
 
 
-@pytest.mark.parametrize("mode", ["dev", "realistic"])
+@pytest.mark.parametrize("mode", ["dev", "real"])
 async def test_async_results_typing_layout_resize_and_clear(
     make_workspace, monkeypatch, mode
 ):
@@ -286,7 +286,7 @@ async def test_mode_switch_preserves_input_pending_queue_and_quarter_split(
 ):
     terminal = Terminal()
     with create_pipe_input() as pipe:
-        view = make_workspace(pipe, terminal, mode="realistic")
+        view = make_workspace(pipe, terminal, mode="real")
         view.status.connection = "disconnected"
         task = asyncio.create_task(view.run())
         try:
@@ -312,8 +312,8 @@ async def test_mode_switch_preserves_input_pending_queue_and_quarter_split(
             )
             assert abs(position.xpos - terminal.columns / 4) <= 3
             pipe.send_bytes(b"\x00")
-            await eventually(lambda: view.status.mode == "realistic")
-            assert view.queue.options.mode == "realistic"
+            await eventually(lambda: view.status.mode == "real")
+            assert view.queue.options.mode == "real"
             assert view.input.text == "unfinished"
             for layout in ("auto", "bottom", "inline"):
                 with pytest.raises(ValueError, match="Only layout right"):
@@ -380,7 +380,7 @@ async def test_masked_correction_keeps_input_and_history_private(make_workspace)
             assert not view.help_visible
             assert view.app.layout.has_focus(view.password)
             pipe.send_bytes(b"\x00")
-            await eventually(lambda: view.status.mode == "realistic")
+            await eventually(lambda: view.status.mode == "real")
             assert view.password.text == "corrected-secret"
             screen = view.app.renderer._last_screen
             assert "storage (s)" not in "\n".join(
@@ -537,7 +537,7 @@ def screen_text(view):
 
 
 @pytest.mark.parametrize("layout", ["right"])
-@pytest.mark.parametrize("mode,color", [("dev", "00E5FF"), ("realistic", "FF4FD8")])
+@pytest.mark.parametrize("mode,color", [("dev", "00E5FF"), ("real", "FF4FD8")])
 async def test_borders_help_overlay_focus_scrolling_and_resize(
     make_workspace, layout, mode, color
 ):
@@ -672,7 +672,7 @@ async def test_command_only_clear_during_execution(
 
 
 @pytest.mark.parametrize("layout", ["right"])
-@pytest.mark.parametrize("mode", ["dev", "realistic"])
+@pytest.mark.parametrize("mode", ["dev", "real"])
 async def test_compact_idrs_status_updates_preserve_input(make_workspace, layout, mode):
     terminal = Terminal()
     with create_pipe_input() as pipe:
@@ -689,7 +689,7 @@ async def test_compact_idrs_status_updates_preserve_input(make_workspace, layout
             ):
                 view.status.connection = state
                 view.status.invalidate()
-                expected = f"IDRS  {icon} | ≡ 0 | ▶ —"
+                expected = f"GEO ISL  {icon} | ≡ 0 | ▶ —"
                 await eventually(
                     lambda: (
                         " ".join(expected.split())
@@ -697,7 +697,7 @@ async def test_compact_idrs_status_updates_preserve_input(make_workspace, layout
                     )
                 )
                 assert view.app.current_buffer.text == "partially typed"
-                assert "IDRS  " + icon + " connected" not in screen_text(view)
+                assert "GEO ISL  " + icon + " connected" not in screen_text(view)
                 assert "disconnected" not in screen_text(view)
                 assert "unknown" not in screen_text(view)
                 assert "status unavailable" not in screen_text(view)
@@ -747,7 +747,7 @@ async def test_transfer_footer_survives_typing_resize_and_layout(
             assert view.app.current_buffer.text == "partial"
             pipe.send_bytes(b"\x00")
             await asyncio.sleep(0.08)
-            assert view.status.mode == "realistic"
+            assert view.status.mode == "real"
             assert view.queue.active.mode == "dev"
             await eventually(lambda: view.queue.active.transfer.transferred == 49)
             assert "DEV bg 1/0/0" in screen_text(view)
@@ -992,11 +992,11 @@ def test_response_line_index_refreshes_on_append_and_resize(make_workspace):
         assert before.get_line(0) == appended.get_line(0)
 
 
-@pytest.mark.parametrize("mode,label", [("dev", "DEV"), ("realistic", "REAL")])
+@pytest.mark.parametrize("mode,label", [("dev", "DEV"), ("real", "REAL")])
 def test_response_heading_uses_only_captured_mode(make_workspace, mode, label):
     with create_pipe_input() as pipe:
         view = make_workspace(pipe, Terminal())
-        view.status.mode = "realistic" if mode == "dev" else "dev"
+        view.status.mode = "real" if mode == "dev" else "dev"
         record = SimpleNamespace(
             id=18,
             mode=mode,
@@ -1260,7 +1260,7 @@ async def test_mode_commands_preserve_active_and_pending_work(
             view.handle("storage list")
             captured = [(r.id, r.mode, r.state) for r in view.queue.records]
             view.handle("mode real")
-            assert view.status.mode == "realistic"
+            assert view.status.mode == "real"
             view.handle("mode")
             assert "Selected mode: REAL." in view.commands.text
             view.handle("mode typo")
@@ -1268,8 +1268,8 @@ async def test_mode_commands_preserve_active_and_pending_work(
             assert [(r.id, r.mode, r.state) for r in view.queue.records] == captured
             pipe.send_bytes(b"\x00")
             await eventually(lambda: view.status.mode == "dev")
-            view.handle("mode realistic")
-            assert view.status.mode == "realistic"
+            view.handle("mode real")
+            assert view.status.mode == "real"
             view.handle("mode dev")
             assert view.status.mode == "dev"
             assert [(r.id, r.mode, r.state) for r in view.queue.records] == captured

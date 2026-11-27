@@ -7,7 +7,7 @@ dphi> workload list
 #1 [dev commands] list queued
 #1 [dev commands] pending: Authentication could not complete.
 DEV  | REAL background: 0 active, 0 pending, 3 paused                                                              SIM —
-IDRS  ○   | ≡ 1      | ▶ — commands             | ⏸ authentication
+GEO ISL  ○   | ≡ 1      | ▶ — commands             | ⏸ authentication
 SBand ◌   | ≡ 0      | ▶ — uplink               | ⏸ authentication                 | forecast unavailable
 XBand ◌   | ≡ 0      | ▶ — downlink             | ⏸ authentication                 | forecast unavailable
 ```

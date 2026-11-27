@@ -1404,7 +1404,7 @@ def public_args(words):
             username=None,
             tenant=None,
             gsm_url=command_line.GROUND,
-            mode="realistic",
+            mode="real",
             request_timeout=120.0,
         ),
     )
@@ -1953,7 +1953,7 @@ def test_default_ground_endpoint(monkeypatch, tmp_path, flags):
     monkeypatch.setattr("sys.argv", ["omnicloud-cli", *flags])
     command_line.main()
     assert seen[0].gsm_url == command_line.GROUND
-    assert seen[0].mode == "realistic"
+    assert seen[0].mode == "real"
 
 
 def test_public_sign_in_rejects_another_endpoint(monkeypatch, tmp_path):
@@ -1976,7 +1976,7 @@ def test_saved_login_starts_real_and_does_not_persist_runtime_mode(
         "username": "saved-user",
         "tenant": "saved-tenant",
         "endpoint": command_line.GROUND,
-        "mode": "realistic",
+        "mode": "real",
     }
     config.write_text(json.dumps(profile))
     seen = []
@@ -1990,7 +1990,7 @@ def test_saved_login_starts_real_and_does_not_persist_runtime_mode(
     for _ in range(2):
         monkeypatch.setattr("sys.argv", ["omnicloud-cli", "--config", str(config)])
         command_line.main()
-    assert seen == [(None, None, "realistic")] * 2
+    assert seen == [(None, None, "real")] * 2
     assert json.loads(config.read_text()) == profile
 
 

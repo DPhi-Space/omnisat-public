@@ -39,7 +39,7 @@ def test_unknown_command_returns_error():
     assert "invalid choice" in help.text
 
 
-@pytest.mark.parametrize("mode,color", [("dev", "00e5ff"), ("realistic", "ff4fd8")])
+@pytest.mark.parametrize("mode,color", [("dev", "00e5ff"), ("real", "ff4fd8")])
 def test_help_adapters_color_and_plain_text(monkeypatch, mode, color):
     monkeypatch.delenv("NO_COLOR", raising=False)
     help = help_document(_command_parser())

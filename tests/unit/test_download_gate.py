@@ -53,7 +53,7 @@ async def test_valid_token_needs_no_refresh_and_atomically_saves(tmp_path):
     methods, events = [], []
 
     async def refresh():
-        raise AssertionError("Valid-token cached delivery must not wait for IDRS")
+        raise AssertionError("Valid-token cached delivery must not wait for GEO ISL")
 
     def handler(request):
         methods.append((request.method, request.url.path))

@@ -1114,7 +1114,7 @@ async def _session(
     *,
     tls_context: ssl.SSLContext | None = None,
     gsm_url: str | None = None,
-    mode: str = "realistic",
+    mode: str = "real",
     connection_timeout: float | None = None,
     request_timeout: float = 120.0,
     command_transport: GSMTransport | None = None,
@@ -1277,7 +1277,7 @@ async def _session(
                 )
                 controller._transfer_gate.enabled = lambda: (
                     (command_transport.mode if command_transport is not None else mode)
-                    == "realistic"
+                    == "real"
                 )
                 if command_transport is not None:
 
@@ -2944,7 +2944,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     target.add_argument("--gsm-url", dest="gsm_url", help=argparse.SUPPRESS)
     mode_group = parser.add_mutually_exclusive_group()
-    mode_group.add_argument("--mode", choices=("dev", "realistic"))
+    mode_group.add_argument("--mode", choices=("dev", "real"))
     mode_group.add_argument("--dev", dest="mode", action="store_const", const="dev")
     parser.add_argument("--error-policy", choices=("fail", "continue"))
     parser.add_argument("--layout", choices=("right",))
@@ -3005,8 +3005,10 @@ def main() -> None:
         ):
             if key in config and (not isinstance(config[key], str) or not config[key]):
                 raise ValueError(f"Configuration {key} must be a nonempty string.")
-        if config.get("mode", "realistic") not in ("dev", "realistic"):
-            raise ValueError("Configuration mode must be dev or realistic.")
+        if config.get("mode") == "realistic":
+            raise ValueError("Update the configuration mode from realistic to real.")
+        if config.get("mode", "real") not in ("dev", "real"):
+            raise ValueError("Configuration mode must be dev or real.")
         if config.get("error_policy", "continue") not in ("fail", "continue"):
             raise ValueError("Configuration error_policy must be fail or continue.")
         if config.get("layout", "right") != "right":
@@ -3045,7 +3047,7 @@ def main() -> None:
                 + " or another reviewed spacecraft endpoint."
             )
         parsed.gsm_url = endpoint
-        parsed.mode = parsed.mode or config.get("mode", "realistic")
+        parsed.mode = parsed.mode or config.get("mode", "real")
         parsed.layout = parsed.layout or config.get("layout", "right")
         parsed.error_policy = parsed.error_policy or config.get(
             "error_policy", "continue"

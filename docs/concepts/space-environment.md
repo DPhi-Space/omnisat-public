@@ -19,9 +19,9 @@ The rate describes how fast the clock advances. The simulator's starting
 timestamp determines where mission time begins, and mission time stops
 advancing while the simulator is paused.
 
-## Communication in REALISTIC mode
+## Communication in REAL mode
 
-In **REALISTIC** mode, the client follows simulated communication availability.
+In **REAL** mode, the client follows simulated communication availability.
 Communication windows, timing, and data rates will become more representative
 of flight conditions as the system develops.
 
@@ -34,7 +34,7 @@ Current values are not flight-performance guarantees.
 ## Shared pointing and scheduling
 
 **Attitude means where the spacecraft points.** Pointing is a particularly
-scarce shared resource. Keeping the communications antenna aligned for IDRS can
+scarce shared resource. Keeping the communications antenna aligned for GEO ISL can
 conflict with aiming a camera at a requested location.
 
 Requests from different customers share those resources. One request can delay

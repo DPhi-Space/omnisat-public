@@ -47,7 +47,7 @@ class QueuedCommand:
 @dataclass
 class QueueState:
     name: str
-    mode: str = "realistic"
+    mode: str = "real"
     active: QueuedCommand | None = None
     pause_reason: str | None = None
     task: object = field(default=None, repr=False)
@@ -118,7 +118,7 @@ class CommandQueue:
         self.records = []
         self.queues = {
             (mode, name): QueueState(name, mode)
-            for mode in ("realistic", "dev")
+            for mode in ("real", "dev")
             for name in ("commands", "uplink", "downlink")
         }
         self._session_lock = asyncio.Lock()
@@ -196,7 +196,7 @@ class CommandQueue:
         fragments = list(mode_fragments(self.status.mode))
         if feedback:
             fragments.append(("", "    " + feedback))
-        other = "dev" if self.status.mode == "realistic" else "realistic"
+        other = "dev" if self.status.mode == "real" else "real"
         background = [q for q in self.queues.values() if q.mode == other]
         counts = (
             sum(q.active is not None for q in background),
@@ -249,12 +249,12 @@ class CommandQueue:
         # Reserve the same slots whether queues are idle, active or paused.
         # Only resizing the terminal changes column boundaries.
         widths = (
-            [9, 8, 24, 32]
+            [10, 8, 24, 32]
             if width >= 120
             else (
-                [9, 6, 18, 16]
+                [10, 6, 18, 16]
                 if width >= 80
-                else ([9, 5, 16, 12] if width >= 60 else [8, 5, max(3, width - 30), 8])
+                else ([10, 5, 16, 12] if width >= 60 else [10, 5, max(3, width - 32), 8])
             )
         )
         detail_width = widths[3]
@@ -344,16 +344,16 @@ class CommandQueue:
             )
 
     def toggle_mode(self):
-        return self.set_mode("dev" if self.status.mode == "realistic" else "realistic")
+        return self.set_mode("dev" if self.status.mode == "real" else "real")
 
     def mode_command(self, words):
         if words in (["--help"], ["-h"]):
             self.output(
-                "Usage: mode [real|realistic|dev] — show or set the mode for subsequent operations."
+                "Usage: mode [real|dev] — show or set the mode for subsequent operations."
             )
             return
-        if len(words) > 1 or (words and words[0] not in {"real", "realistic", "dev"}):
-            raise ValueError("Usage: mode [real|realistic|dev]")
+        if len(words) > 1 or (words and words[0] not in {"real", "dev"}):
+            raise ValueError("Usage: mode [real|dev]")
         if words:
             self.set_mode(words[0])
         self.output(
@@ -361,10 +361,8 @@ class CommandQueue:
         )
 
     def set_mode(self, mode):
-        if mode == "real":
-            mode = "realistic"
-        if mode not in {"dev", "realistic"}:
-            raise ValueError("Usage: mode [real|realistic|dev]")
+        if mode not in {"dev", "real"}:
+            raise ValueError("Usage: mode [real|dev]")
         self.status.mode = self.options.mode = mode
         self.session_options["mode"] = mode
         self.notify()
@@ -397,7 +395,7 @@ class CommandQueue:
             )
             parser.add_argument(
                 "--mode",
-                choices=("dev", "real", "realistic", "all"),
+                choices=("dev", "real", "all"),
                 default="all" if action == "list" else self.status.mode,
             )
             try:
@@ -406,7 +404,7 @@ class CommandQueue:
                 raise ValueError(
                     "Queue target must be commands, uplink, or downlink; --mode dev|real|all."
                 ) from None
-            mode = "realistic" if selection.mode == "real" else selection.mode
+            mode = selection.mode
             targets = [
                 q
                 for q in self.queues.values()
@@ -649,7 +647,7 @@ class CommandQueue:
             if error.retry_safe:
                 record.error += (
                     f" #{record.id} retains its captured DEV mode. Cancel it and submit"
-                    " again in REALISTIC, or resume after DEV is enabled."
+                    " again in REAL, or resume after DEV is enabled."
                 )
             record.state = "pending" if error.retry_safe else "unknown"
             state.pause_reason = (

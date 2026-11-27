@@ -14,10 +14,10 @@ CA certificate. For this devkit the explicit endpoint is:
 
 ```bash
 SSL_CERT_FILE=/path/to/devkit-01-ca.crt omnicloud-cli \
-  --endpoint https://ground.dphi.space --mode realistic USERNAME TENANT
+  --endpoint https://ground.dphi.space --mode real USERNAME TENANT
 ```
 
-The operator-provided `run-devkit-01 USERNAME TENANT --mode realistic` launcher
+The operator-provided `run-devkit-01 USERNAME TENANT --mode real` launcher
 sets this endpoint and CA. It does not change your existing CLI defaults. Enter
 your password in the masked prompt; do not put it in commands, screenshots or
 support logs. New accounts, tenant roles and credentials are provisioned through
@@ -26,8 +26,8 @@ pilot onboarding, not by this guide.
 ## Three queues and manual dependencies
 
 Commands, uplinks and downlinks have independent FIFO queues, with at most one
-active operation each. Each operation captures DEV or REALISTIC mode at submission.
-The IDRS, S-band and X-band rows show their queue, wait/progress state and forecasts.
+active operation each. Each operation captures DEV or REAL mode at submission.
+The GEO ISL, S-band and X-band rows show their queue, wait/progress state and forecasts.
 A prediction is an opportunity, not proof that a radio is usable. Capacity requires
 fresh native telemetry. Changing modes affects later submissions only.
 
@@ -48,7 +48,7 @@ storage downlink default pilot-result.bin ./result.bin
 
 You may submit unrelated work to other queues while a transfer waits. Separate
 queues do not guarantee simultaneous radio availability. Ground pointing can
-interrupt IDRS, and file conflicts/dependencies are not detected automatically.
+interrupt GEO ISL, and file conflicts/dependencies are not detected automatically.
 TrollSat is configured S-band only in this simulation catalogue.
 
 ## Waiting, authentication and failures
@@ -85,7 +85,7 @@ workload status rather than inferring success from a progress bar.
 Record the supplied release identifier, operation IDs, captured mode, wall UTC,
 simulation time, station/pass and exact outcome. Do not include tokens, passwords,
 transfer receipts or file contents. State whether a failure is definite or unknown.
-A peer upgrade causes a short scheduled IDRS interruption; pause submissions for
+A peer upgrade causes a short scheduled GEO ISL interruption; pause submissions for
 the operator's maintenance window and inspect uncertain work afterward.
 
 The pilot is monitored for peer lifecycle exceptions, DNS/authentication errors,

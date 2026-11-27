@@ -63,6 +63,6 @@ def test_interactive_mode_completions():
     assert "mode" in {c.text for c in completer.get_completions(Document("mo"), None)}
     assert {c.text for c in completer.get_completions(Document("mode "), None)} == {
         "real",
-        "realistic",
+        "real",
         "dev",
     }

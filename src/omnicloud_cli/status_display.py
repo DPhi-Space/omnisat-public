@@ -1,10 +1,10 @@
-"""Customer-facing mode, IDRS, and queue presentation for terminal output."""
+"""Customer-facing mode, GEO ISL, and queue presentation for terminal output."""
 
 from prompt_toolkit.formatted_text import FormattedText
 from prompt_toolkit.styles import Style
 
-MODE_COLORS = {"dev": "brightcyan", "realistic": "brightmagenta"}
-BORDER_COLORS = {"dev": "#00E5FF", "realistic": "#FF4FD8"}
+MODE_COLORS = {"dev": "brightcyan", "real": "brightmagenta"}
+BORDER_COLORS = {"dev": "#00E5FF", "real": "#FF4FD8"}
 HELP_STYLES = {
     "command": "ansicyan bold",
     "key": "ansiyellow",
@@ -34,8 +34,8 @@ STATUS_LEGEND = (
     "The first row shows the selected mode and SIM time; captured operation modes remain in queue list. "
     "green ● connected; red ○ disconnected; amber ◌ unknown/status unavailable; "
     "≡ pending count; ▶ active operation (— idle); ⏸ pause reason. "
-    "DEV uses direct access independently of the observed IDRS state. "
-    "Commands share the IDRS row; uplinks share SBand and downlinks share XBand. S/X-band forecasts use simulation UTC: ● inside window, ○ outside/no pass, ◌ unavailable. Predicted visibility does not guarantee "
+    "DEV uses direct access independently of the observed GEO ISL state. "
+    "Commands share the GEO ISL row; uplinks share SBand and downlinks share XBand. S/X-band forecasts use simulation UTC: ● inside window, ○ outside/no pass, ◌ unavailable. Predicted visibility does not guarantee "
     "usable contact or transfer completion. "
     "SIM is simulation UTC sampled once per minute, without local ticking; — means unavailable."
 )
@@ -63,7 +63,7 @@ def status_fragments(mode, connection, *, include_mode=True):
     return FormattedText(
         [
             *(mode_fragments(mode) if include_mode else []),
-            ("", " | IDRS  " if include_mode else "IDRS  "),
+            ("", " | GEO ISL  " if include_mode else "GEO ISL  "),
             (color, indicator),
         ]
     )
@@ -81,9 +81,9 @@ def queue_fragments(
     link_fragments=None,
     queue_name=None,
 ):
-    """Render queue state beside IDRS or a supplied band-visibility prefix.
+    """Render queue state beside GEO ISL or a supplied band-visibility prefix.
 
-    Indicators describe IDRS connectivity or predicted band visibility, rather
+    Indicators describe GEO ISL connectivity or predicted band visibility, rather
     than transfer completion. Cancellation remains available through
     ``queue cancel`` and its response messages.  An active captured mode is only
     useful when it differs from the selected mode.
@@ -92,7 +92,7 @@ def queue_fragments(
         status_fragments(mode, connection) if link_fragments is None else link_fragments
     )
     if active_mode and active_mode != mode:
-        # Keep ``next`` attached to the selected mode rather than the IDRS
+        # Keep ``next`` attached to the selected mode rather than the GEO ISL
         # observation it precedes.
         fragments.append(("", " · next"))
     fragments.extend(

@@ -15,7 +15,7 @@ def test_config_and_explicit_precedence(tmp_path, monkeypatch, capsys, endpoint_
                 "username": "alice",
                 "tenant": "team",
                 endpoint_key: command_line.GROUND,
-                "mode": "realistic",
+                "mode": "real",
                 "connection_timeout": 4,
             }
         )
@@ -121,3 +121,12 @@ def test_invalid_layout_config_rejected(value, tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         command_line.main()
     assert "layout" in capsys.readouterr().err
+
+
+def test_legacy_config_mode_requires_upgrade(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"mode": "realistic"}))
+    monkeypatch.setattr(sys, "argv", ["omnicloud-cli", "--config", str(config)])
+    with pytest.raises(SystemExit):
+        command_line.main()
+    assert "Update the configuration mode from realistic to real." in capsys.readouterr().err

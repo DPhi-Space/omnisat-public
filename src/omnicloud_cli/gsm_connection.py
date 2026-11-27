@@ -18,7 +18,7 @@ class DevModeForbiddenError(RuntimeError):
     def __init__(self, *, retry_safe=True):
         self.retry_safe = retry_safe
         message = (
-            "DEV mode is disabled on this endpoint. Switch to REALISTIC or ask "
+            "DEV mode is disabled on this endpoint. Switch to REAL or ask "
             "the operator to enable DEV."
         )
         if not retry_safe:
@@ -264,7 +264,7 @@ class GSMTransport(httpx.AsyncBaseTransport):
                 await response.aclose()
                 if (
                     response.status_code == 503
-                    and self.mode == "realistic"
+                    and self.mode == "real"
                     and isinstance(request.stream, httpx.ByteStream)
                 ):
                     # Only repeat reusable bodies after an explicit pre-dispatch refusal.

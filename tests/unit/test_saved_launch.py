@@ -26,7 +26,7 @@ def test_login_replaces_profile_without_secrets(tmp_path, monkeypatch):
         "username": "second $(echo nope)",
         "tenant": "tenant with spaces",
         "endpoint": setup.ENDPOINT,
-        "mode": "realistic",
+        "mode": "real",
     }
     assert path.stat().st_mode & 0o777 == 0o600
     assert "do-not-persist" not in path.read_text()
