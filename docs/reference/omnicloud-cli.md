@@ -35,7 +35,6 @@ the matching spacecraft role issued by the public sign-in service.
 | `image` | `i` | `list` |
 | `storage` | `s` | `create`, `get`, `list`, `summary`, `delete`, `files`, `uplink`, `downlink` |
 | `telemetry` | — | `orbit` (optional `--watch`, `--json`) |
-| `ai` | `a` | `models`, `chat` |
 | `billing` | `bl` | `control get`, `plan`, `usage`, `statement current`, `statement list`, `statement get`, `statement history` |
 
 Run `help RESOURCE ACTION` in the interactive shell or this command without
@@ -351,14 +350,13 @@ Observed Run and Build IDs are stored for completion in
 ## Command shorthands
 
 Full names and aliases can be mixed in interactive and noninteractive commands.
-Resource aliases are `a` (AI), `w` / `wl` (workload), `r` (run),
+Resource aliases are `w` / `wl` (workload), `r` (run),
 `b` (build), `i` (image), `s` (storage), and `bl` (billing).
 
 Actions use their first letter: `l` list, `g` get, `c` create,
 `u` update or uplink, `s` start, `h` history, `e` exec,
-`w` wait, `m` models, `f` files, and `d` downlink.
-For AI, `c` means chat. To resolve collisions, logs uses `lo` and cancel
-uses `ca`.
+`w` wait, `f` files, and `d` downlink.
+Use `lo` for logs and `ca` for cancel.
 
 Billing aliases are `c` control, `p` plan, `u` usage, and `s`
 statement. Statement `c` means current. For example:

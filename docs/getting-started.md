@@ -3,14 +3,14 @@
 import RunAccepted from './_partials/cli-output/_run-accepted.md';
 import RunWait from './_partials/cli-output/_run-wait.md';
 
-Your first workload runs on a **flatsat**, ground-based hardware that represents
-the satellite environment. You’ll install the OmniCloud client, send a small
+Your first workload runs in the **OmniCloud test environment**, with
+spacecraft behavior simulated by Softsat. You’ll install the OmniCloud client, send a small
 workload over a simulated satellite link, watch it run, and read the line it
 prints.
 
 ## The big picture
 
-**OmniSat** is DPhi Space’s satellite platform. **OmniCloud** is the application
+**OmniSat** is DPhi Space’s spacecraft in orbit. **OmniCloud** is the application
 platform you use to package and run software on OmniSat-compatible compute.
 
 ### How your commands travel
@@ -57,7 +57,7 @@ Both modes act on the **same** workloads, runs, and files. DEV is a faster
 path, not a separate sandbox. This guide uses **REAL**, which is the default.
 
 :::danger Volatile test environment: keep your own copies
-The flatsat is a development and test environment, not reliable storage. Data
+The OmniCloud test environment is a development and test environment, not reliable storage. Data
 can be lost during resets, maintenance, or updates, and there are no backups.
 Keep your own copies of important inputs and download results promptly.
 :::
@@ -362,11 +362,11 @@ time, run `./run.sh --dev`.
 Use DEV to iterate quickly. Before you rely on a workflow, test it in REAL, so
 the delays and link windows don't surprise you in orbit.
 
-## Hand work to scripts and AI agents
+## Hand work to scripts and coding assistants
 
 So far you've worked interactively, which is the best way to learn. Once you
-know what you want to do, you will often want a script, a CI job, or an AI
-coding agent to do it for you. For that, every workspace command also works as
+know what you want to do, you will often want a script, a CI job, or a coding assistant
+to do it for you. For that, every workspace command also works as
 a **single shell command**. It runs once, prints the result, and exits:
 
 ```bash
@@ -393,7 +393,7 @@ exit codes, and scripting details.
   [Space environment and simulation](concepts/space-environment.md), and the
   [run lifecycle](concepts/workload-lifecycle.md).
 - **See complete examples:** [Examples](examples/README.md), ranging from
-  telemetry to imaging to AI on the GPU.
+  telemetry to imaging and LLM inference.
 - **Something went wrong?** See [Troubleshooting](guides/troubleshooting.md) or
   write to [software@dphispace.com](mailto:software@dphispace.com).
 

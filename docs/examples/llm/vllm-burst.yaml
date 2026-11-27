@@ -1,5 +1,5 @@
 ---
-# Capacity test: five concurrent AI requests. Run only with platform approval.
+# Capacity test: five concurrent LLM requests. Run only with platform approval.
 spec:
   components:
     - name: vllm-chat-01

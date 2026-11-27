@@ -8,10 +8,10 @@
 
 ## What is this?
 
-Today you use a **flatsat**: ground-based hardware and services that simulate
-the satellite environment, including the orbit and communication links.
+Today you use the **OmniCloud test environment**. Softsat simulates the
+spacecraft, including its orbit and communication links.
 
-**OmniSat** is DPhi Space’s satellite platform. **OmniCloud** lets you run
+**OmniSat** is DPhi Space’s spacecraft in orbit. **OmniCloud** lets you run
 containerized software on OmniSat-compatible compute. You describe what to run,
 send it, follow its progress, and retrieve the results.
 
@@ -36,7 +36,7 @@ Next time, start the client with `./run.sh`.
 
 Then follow **[Getting started](https://omnisat.dphispace.com/docs/getting-started)**.
 It explains what is happening at every step while you send your first program
-to the flatsat.
+to the OmniCloud test environment.
 
 ## What's in the repository
 
@@ -45,7 +45,7 @@ to the flatsat.
 | `scripts/setup.sh` | Guided installer. It creates `.venv/` and starts the client |
 | `run.sh` | Starts the installed client |
 | `docs/` | Source of the documentation site |
-| `docs/examples/` | Example workloads, from "hello world" to imaging and GPU AI |
+| `docs/examples/` | Example workloads, from "hello world" to imaging and LLM inference |
 | `src/omnicloud_cli/` | Source code of the client |
 | `certs/` | Root certificate of the OmniCloud platform |
 

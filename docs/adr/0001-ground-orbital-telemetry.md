@@ -1,6 +1,6 @@
 # Serve authenticated orbital observations from GSM outside satellite contact
 
-Customer orbital inspection reads simulator truth from GSM's independent SoftSat
+Customer orbital inspection reads simulator truth from GSM's independent Softsat
 feed, rather than launching a workload or forwarding an onboard service request.
 GSM serves one shared orbital observation to authenticated customers, pairing
 source samples by simulator run and simulation time. This intentionally remains

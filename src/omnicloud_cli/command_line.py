@@ -53,7 +53,6 @@ _DEFAULT_GSM_URL = "https://ground.public.dphispace.com"
 _DEFAULT_CONTROLLER_URL = "https://api.dphi.space/customer-controller"
 _DEFAULT_DOWNLINK_URL = "https://api.dphi.space/downlink"
 _DEFAULT_BILLING_MANAGER_URL = "https://api.dphi.space/billing-manager"
-_DEFAULT_VLLM_URL = "https://api.dphi.space/vllm"
 _DEFAULT_KEYCLOAK_URL = "https://keycloak.dphi.space"
 _BOLD = "\033[1m"
 _RESET = "\033[0m"
@@ -61,8 +60,6 @@ _RESET = "\033[0m"
 _COMPONENT_COLORS = ("cyan", "magenta", "green", "yellow", "blue", "red")
 _COMMANDS = (
     "telemetry",
-    "ai",
-    "a",
     "billing",
     "bl",
     "storage",
@@ -199,7 +196,6 @@ _COMPONENT_PHASES = (
 _TERMINAL_PHASES = frozenset({"Succeeded", "Failed", "Canceled"})
 _RESOURCES = frozenset(
     {
-        "ai",
         "billing",
         "bl",
         "storage",
@@ -216,7 +212,6 @@ _RESOURCES = frozenset(
 )
 _ACTIONS_REQUIRING_ARGUMENTS = frozenset(
     {
-        ("ai", "chat"),
         ("storage", "uplink"),
         ("storage", "downlink"),
         ("storage", "files"),
@@ -535,17 +530,6 @@ def _add_command_parsers(
         default=argparse.SUPPRESS,
         help="Print a JSON snapshot or JSON lines in watch mode",
     )
-    ai = _alias_parser(commands, "ai", help="Interact with the platform AI service")
-    ai_commands = ai.add_subparsers(dest="ai_command", required=True, metavar="ACTION")
-    _alias_parser(ai_commands, "models", help="List available AI models")
-    chat = _alias_parser(ai_commands, "chat", help="Send a chat completion request")
-    chat.add_argument("prompt", help="User prompt")
-    chat.add_argument("--model", default="qwen2.5-vl-3b-instruct", help="Model ID")
-    chat.add_argument("--system", help="Optional system prompt")
-    chat.add_argument(
-        "--temperature", type=float, default=0.0, help="Sampling temperature"
-    )
-    chat.add_argument("--max-tokens", type=_bounded_int(1, 4096), default=128)
     storage = _alias_parser(
         commands, "storage", aliases=["s"], help="Manage tenant storage"
     )
@@ -640,9 +624,7 @@ def _add_command_parsers(
         "local_path", type=Path, metavar="LOCAL-PATH", help="Local destination path"
     )
     local_path.completer = FilesCompleter()
-    leaf_parsers = list(ai_commands.choices.values()) + list(
-        storage_commands.choices.values()
-    )
+    leaf_parsers = list(storage_commands.choices.values())
     workload = _alias_parser(
         commands, "workload", aliases=["wl"], help="Manage Workloads"
     )
@@ -1241,11 +1223,6 @@ async def _session(
                 controller_http,
                 access_token=tokens.access_token,
                 refresh_access_token=refresh_access_token,
-                ai_base_url=(
-                    gsm_url + "/vllm"
-                    if gsm_url
-                    else os.environ.get("VLLM_BASE_URL", _DEFAULT_VLLM_URL)
-                ),
                 downlink_base_url=(
                     gsm_url + "/downlink"
                     if gsm_url
@@ -1379,19 +1356,6 @@ async def _execute(
                 statement_id=args.statement_id, limit=args.limit, cursor=args.cursor
             )
         return await billing_client.get_statement(args.statement_id)
-    if args.command == "ai":
-        if args.ai_command == "models":
-            return await client.ai_models()
-        messages = []
-        if args.system:
-            messages.append({"role": "system", "content": args.system})
-        messages.append({"role": "user", "content": args.prompt})
-        return await client.ai_chat(
-            model=args.model,
-            messages=messages,
-            temperature=args.temperature,
-            max_tokens=args.max_tokens,
-        )
     if args.command == "list":
         return await client.list_definitions()
     if args.command == "storage":

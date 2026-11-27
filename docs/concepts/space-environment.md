@@ -1,11 +1,11 @@
 # Space environment and simulation
 
-The current flatsat is a ground-based environment for developing and testing
+The OmniCloud test environment is a ground-based environment for developing and testing
 space applications. It reproduces spacecraft behavior on the ground, and its
 simulation fidelity is continually improving.
 
 :::danger Volatile test environment — retrieve important data
-Treat the current flatsat as a volatile development and test environment, not
+Treat the OmniCloud test environment as a volatile development and test environment, not
 reliable storage. Keep independent copies of important input and test data, and
 retrieve output and downlink files promptly. Data may be lost during resets,
 maintenance, or updates. Backups and recovery are not guaranteed.
@@ -29,7 +29,7 @@ of flight conditions as the system develops.
 Current values are not flight-performance guarantees.
 :::
 
-**DEV** mode is available to pilot users for developing on the flatsat.
+**DEV** mode is available to pilot users for developing in the OmniCloud test environment.
 
 ## Shared pointing and scheduling
 

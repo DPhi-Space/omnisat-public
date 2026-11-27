@@ -31,7 +31,7 @@ spec:
         - name: MIN_WINDOW_SECONDS
           value: "1"
         # Phase 6 sends the captured image and the target name to this vision model.
-        # If AI inference is unavailable, the job writes a placeholder report and continues.
+        # If LLM inference is unavailable, the job writes a placeholder report and continues.
         - name: VLLM_MODEL
           value: qwen2.5-vl-3b-instruct
         # Set both coordinates to use one target instead of the built-in catalog.

@@ -32,7 +32,6 @@ def test_customer_cli_command_grammar_and_aliases():
     assert parser.parse_args(["s", "list"]).command == "storage"
     assert parser.parse_args(["i", "list"]).command == "images"
     assert parser.parse_args(["bl", "plan"]).command == "billing"
-    assert parser.parse_args(["ai", "chat", "hello"]).ai_command == "chat"
     with pytest.raises(SystemExit):
         parser.parse_args(["tenant", "list"])
 
@@ -757,32 +756,6 @@ def test_completion_cache_is_scoped_to_a_customer_tenant(monkeypatch, tmp_path):
 
     assert command_line._cached_ids("tenant-a", "run") == ["run-123"]
     assert command_line._cached_ids("tenant-b", "run") == ["run-456"]
-
-
-@pytest.mark.asyncio
-async def test_execute_builds_customer_ai_requests():
-    calls: list[dict] = []
-
-    class Client:
-        async def ai_chat(self, **kwargs: object) -> dict:
-            calls.append(kwargs)
-            return {"choices": []}
-
-    args = command_line._command_parser().parse_args(
-        ["ai", "chat", "hello", "--system", "be brief", "--max-tokens", "12"]
-    )
-    assert await command_line._execute(Client(), args) == {"choices": []}  # type: ignore[arg-type]
-    assert calls == [
-        {
-            "model": "qwen2.5-vl-3b-instruct",
-            "messages": [
-                {"role": "system", "content": "be brief"},
-                {"role": "user", "content": "hello"},
-            ],
-            "temperature": 0.0,
-            "max_tokens": 12,
-        }
-    ]
 
 
 @pytest.mark.asyncio
@@ -1785,8 +1758,6 @@ def test_plan_table_uses_one_concurrent_limit_column(monkeypatch, verbose):
 @pytest.mark.parametrize(
     ("short", "long"),
     [
-        (["a", "m"], ["ai", "models"]),
-        (["a", "c", "hello"], ["ai", "chat", "hello"]),
         (["s", "l"], ["storage", "list"]),
         (["s", "f", "pvc-a"], ["storage", "files", "pvc-a"]),
         (
@@ -2017,3 +1988,15 @@ def test_unknown_spacecraft_rejected(monkeypatch, tmp_path):
     with pytest.raises(SystemExit) as error:
         command_line.main()
     assert error.value.code == 2
+
+
+@pytest.mark.parametrize("command", ["ai", "a"])
+def test_retired_inference_command_is_absent_from_cli(command):
+    parser = command_line._command_parser()
+    choices = command_line._subcommands(parser)
+    assert choices is not None
+    assert command not in choices.choices
+    assert command not in command_line._completion_candidates("", "", set())
+    assert command_line._interactive_help_arguments([command]) is None
+    with pytest.raises(SystemExit):
+        parser.parse_args([command, "models"])

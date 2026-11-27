@@ -82,7 +82,7 @@ class CaptureRejected(ConopsAborted):
 # The tasking catalog
 # ---------------------------------------------------------------------------
 
-# Well-spread land targets, drawn from softsat's demo imaging catalog. The size and the
+# Well-spread land targets, drawn from Softsat's demo imaging catalog. The size and the
 # spread are the point: with this many candidates some target is almost always inside the
 # two-hour horizon, and the demo never has to be started at a particular moment. The remote
 # entries are not decoration -- they cover the Pacific, where a continents-only catalog

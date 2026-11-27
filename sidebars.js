@@ -69,7 +69,7 @@ const sidebars = {
             "examples/conops-imaging/reference/workload",
           ],
         },
-        "examples/ai/README",
+        "examples/llm/README",
         "examples/gpu/README",
         "examples/image-builds/README",
         "examples/workloads/README",

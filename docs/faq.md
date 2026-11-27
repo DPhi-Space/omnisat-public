@@ -2,7 +2,7 @@
 
 ## Is my workload running in orbit?
 
-The current flatsat is a ground-based environment for developing and testing
+The OmniCloud test environment is a ground-based environment for developing and testing
 space applications. See [Space environment and simulation](concepts/space-environment.md)
 for what it models today.
 
