@@ -1,25 +1,55 @@
 :root {
-  --ifm-color-primary: #2e8555;
-  --ifm-color-primary-dark: #29784c;
-  --ifm-color-primary-darker: #277148;
-  --ifm-color-primary-darkest: #205d3b;
-  --ifm-color-primary-light: #33925d;
-  --ifm-color-primary-lighter: #359962;
-  --ifm-color-primary-lightest: #3cad6e;
+  --ifm-color-primary: #3578e5;
+  --ifm-color-primary-dark: #2e6dd0;
+  --ifm-color-primary-darker: #2865c7;
+  --ifm-color-primary-darkest: #245dba;
+  --ifm-color-primary-light: #4b89eb;
+  --ifm-color-primary-lighter: #5b96ef;
+  --ifm-color-primary-lightest: #75aaf4;
+  --accent-text: var(--ifm-color-primary-darker);
+  --ifm-link-color: var(--accent-text);
+  --ifm-link-hover-color: var(--accent-text);
+  --ifm-navbar-link-hover-color: var(--accent-text);
+  --ifm-menu-color-active: var(--accent-text);
+  --ifm-breadcrumb-color-active: var(--accent-text);
   --ifm-code-font-size: 95%;
   --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.1);
 }
 
-/* For readability concerns, you should choose a lighter palette in dark mode. */
 [data-theme='dark'] {
-  --ifm-color-primary: #25c2a0;
-  --ifm-color-primary-dark: #21af90;
-  --ifm-color-primary-darker: #1fa588;
-  --ifm-color-primary-darkest: #1a8870;
-  --ifm-color-primary-light: #29d5b0;
-  --ifm-color-primary-lighter: #32d8b4;
-  --ifm-color-primary-lightest: #4fddbf;
+  --accent-text: var(--ifm-color-primary-lighter);
   --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
+}
+
+.table-of-contents__link:hover,
+.table-of-contents__link--active {
+  color: var(--accent-text);
+}
+
+.footer--dark {
+  --accent-text: var(--ifm-color-primary-lighter);
+  --ifm-link-color: var(--accent-text);
+  --ifm-link-hover-color: var(--accent-text);
+  --ifm-footer-link-hover-color: var(--accent-text);
+}
+
+.button--primary {
+  --ifm-button-color: #000;
+  --ifm-button-background-color: var(--ifm-color-primary);
+  --ifm-button-border-color: var(--ifm-color-primary);
+}
+
+.button--primary:hover,
+.button--primary:focus-visible,
+.button--primary:active,
+.button--primary.button--active {
+  --ifm-button-background-color: var(--ifm-color-primary-light);
+  --ifm-button-border-color: var(--ifm-color-primary-light);
+}
+
+:where(a, button):focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
 }
 
 [data-theme='light'] .navbar__logo img {
