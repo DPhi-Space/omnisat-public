@@ -103,9 +103,13 @@ duplicate samples.
 
 ## Time and retention
 
-Metric and log query timestamps use the telemetry system's time axis. Mission
-time can be provided separately in an `observed_at_epsec` series. Do not assume
-those clocks are interchangeable.
+Metric and log query timestamps use the telemetry system's time axis. For
+image alignment, use the image's `acquired_at` and a mission timestamp from the
+same simulator run. Current orbital observations expose mission time as
+`observation.simulation_time`. Historical telemetry can carry mission time
+separately in an `observed_at_epsec` series. Convert the values to the same time
+representation before comparing them. See
+[Image timestamps](imaging.md#image-timestamps).
 
 Metrics are currently retained for 15 days. Log retention is not defined by
 this documentation, and logs can be lost before collection during runtime

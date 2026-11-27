@@ -11,6 +11,14 @@ retrieve output and downlink files promptly. Data may be lost during resets,
 maintenance, or updates. Backups and recovery are not guaranteed.
 :::
 
+## Softsat clock
+
+The standard Softsat clock runs at 1×. While the simulator is running, one
+second of [mission time](glossary.md) advances per second of real time.
+The rate describes how fast the clock advances. The simulator's starting
+timestamp determines where mission time begins, and mission time stops
+advancing while the simulator is paused.
+
 ## Communication in REALISTIC mode
 
 In **REALISTIC** mode, the client follows simulated communication availability.
