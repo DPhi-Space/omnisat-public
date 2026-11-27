@@ -41,5 +41,5 @@ spec:
         #   value: "12.3155"
         # Image-line duration (seconds). Reserved pointing window is longer (~+2 s margin).
         - name: MIN_WINDOW_SECONDS
-          value: "2"
+          value: "5"
 ```
