@@ -13,7 +13,7 @@ AI inference and GPU execution are separate capabilities:
 
 The [full-pipeline imaging CONOPS](../examples/conops-imaging/README.md)
 combines both with imaging and stored results as an advanced
-flatsat experiment.
+simulator experiment.
 
 ## Inspect and call an AI model
 

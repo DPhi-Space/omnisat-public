@@ -18,7 +18,7 @@ and diagnostic examples, not the recommended first-run path.
 | [`storage/`](storage/README.md) | Named read-write mounts shared across components, with lifecycle and safe deletion. |
 
 Read each manifest's header before submitting it. Some examples are expected to
-fail, some require a single-tenant flatsat, and service examples run until you
+fail, some require a single-tenant OmniCloud test environment, and service examples run until you
 cancel them. The integration examples require the corresponding AI inference,
 historical telemetry, or imaging access for your tenant. Use a distinct
 idempotency key for every intentional run:

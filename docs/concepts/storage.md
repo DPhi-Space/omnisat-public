@@ -4,8 +4,8 @@ import StorageGet from '../_partials/cli-output/_storage-get.md';
 import StorageSummary from '../_partials/cli-output/_storage-summary.md';
 
 OmniCloud storage lets your workstation, image builder, and workloads exchange
-files. An **uplink** sends a file from your workstation to flatsat storage; a
-**downlink** retrieves a file from flatsat storage to your workstation.
+files. An **uplink** sends a file from your workstation to test environment storage; a
+**downlink** retrieves a file from test environment storage to your workstation.
 Storage is organized into named **volumes**. Pilot tenants receive a
 `default` volume, automatically provisioned and protected from deletion.
 Workloads that omit mounts see it at `/data`; an empty list opts out of storage.
@@ -13,20 +13,20 @@ Explicit mounts select up to four `{volume, path}` pairs and do not implicitly
 add default. See [mount rules](../reference/workload-manifest.md#mount-fields).
 
 :::danger
-The flatsat is a **volatile test environment**. Keep independent copies of
+The OmniCloud test environment is a **volatile test environment**. Keep independent copies of
 important data and retrieve results promptly. See [Space environment and
 simulation](space-environment.md).
 :::
 
 ```mermaid
 flowchart LR
-    L[Your workstation] -->|uplink| V[Flatsat storage volume]
+    L[Your workstation] -->|uplink| V[Test environment storage volume]
     V -->|downlink| L
     V -->|build context| B[Image builder]
     V <-->|/data| W[Workload]
 ```
 
-**Diagram in words:** your workstation transfers files to and from a flatsat volume.
+**Diagram in words:** your workstation transfers files to and from a test environment volume.
 The image builder reads a build context there, and mounted workloads access it at `/data`.
 
 Use these interactive commands:

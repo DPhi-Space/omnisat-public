@@ -73,5 +73,5 @@ See [Use the imaging capability](../../guides/imaging.md) for the Capture Reques
 API, download path (`asset/read?download=true`), and how `duration_s` relates to
 the reserved pointing window.
 
-Use the example only in an operator-approved flatsat environment. Retrieve results
-promptly: the flatsat is a [volatile test environment](../../concepts/space-environment.md).
+Use the example only in an operator-approved OmniCloud test environment. Retrieve results
+promptly: the OmniCloud test environment is a [volatile test environment](../../concepts/space-environment.md).

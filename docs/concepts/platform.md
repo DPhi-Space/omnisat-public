@@ -1,10 +1,10 @@
 # OmniSat and OmniCloud
 
-OmniSat is DPhi Space's satellite platform. OmniCloud is the application
+OmniSat is DPhi Space's spacecraft in orbit. OmniCloud is the application
 platform that lets customers run their own software on OmniSat-compatible
 compute.
 
-The current flatsat is a ground-based environment for developing and testing
+The OmniCloud test environment is a ground-based environment for developing and testing
 space applications. [Space environment and simulation](space-environment.md)
 explains the communication, imaging, and shared-resource behavior it models.
 

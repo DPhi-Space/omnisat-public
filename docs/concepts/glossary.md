@@ -45,8 +45,11 @@ size and checksum for verifying the retrieved bytes.
 **Digest**: A content-derived identifier for an exact container image, normally
 written as `sha256:...`.
 
-**Flatsat**: Ground-based hardware and services that represent the satellite
-environment for development and testing.
+**OmniCloud**: The customer platform for running and managing space workloads.
+
+**Softsat**: The ground-based simulator for spacecraft behavior.
+
+**OmniSat**: The DPhi Space spacecraft in orbit.
 
 **Historical telemetry**: Retained measurements and logs used for analysis. It
 can lag or contain duplicates and must not drive current control decisions.
@@ -64,7 +67,7 @@ a container image.
 **OmniCloud**: The application platform used to build and run customer
 workloads on OmniSat-compatible compute.
 
-**OmniSat**: DPhi Space's satellite platform.
+**OmniSat**: DPhi Space's spacecraft in orbit.
 
 **Run ID**: The opaque identifier returned when a run is accepted. Keep it for
 status, logs, cancellation, and support.

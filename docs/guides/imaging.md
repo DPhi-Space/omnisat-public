@@ -97,5 +97,5 @@ Pixel values come from **Sentinel-2 L2A**, treat products as demo / engineering 
 
 The [imaging example](../examples/imaging/README.md) selects a target, waits for
 delivery, and stores the verified product under `/data/results/imaging`.
-Retrieve with `storage downlink`. Use an operator-approved flatsat and keep
+Retrieve with `storage downlink`. Use an operator-approved OmniCloud test environment and keep
 independent copies.

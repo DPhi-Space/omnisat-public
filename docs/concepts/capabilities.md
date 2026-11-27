@@ -10,8 +10,8 @@ access can differ between tenants.
 | Storage | Available | Exchange files through `default` or named volumes; explicitly mount named volumes in workloads. Requested capacity is not a hard byte cap. |
 | Storage management | Available | Create/delete customer-owned volumes, independently of listing, uplink, and downlink permissions. Deletion is asynchronous and permanent, without platform backups or recovery. |
 | AI inference | Available | List models and use chat through `omnicloud-cli`; workload API integration still requires validation. |
-| GPU workloads | Available | A runnable request example is published, but usable GPU execution still requires flatsat validation. |
-| Imaging | Available | Capture Request API from a workload; an operator-approved flatsat example selects a target and retrieves a verified TIFF Product. |
+| GPU workloads | Available | A runnable request example is published, but usable GPU execution still requires test environment validation. |
+| Imaging | Available | Capture Request API from a workload; an operator-approved OmniCloud test environment example selects a target and retrieves a verified TIFF Product. |
 | Current orbital state | Requires upgraded GSM | Read simulated position, velocity and ground location with `telemetry orbit`, including outside contact. |
 | Historical telemetry | Available | A finite workload queries retained metrics and logs for analysis, never current control. |
 | Full-pipeline imaging CONOPS | Available | Composes imaging, GPU segmentation, a capture-window record, AI inference, and stored results. Current end-to-end validation is pending. |

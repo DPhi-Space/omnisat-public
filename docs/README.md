@@ -3,10 +3,10 @@
 This repository contains the customer documentation and `omnicloud-cli` command-line
 client for the OmniCloud controlled pilot.
 
-Today you use a **flatsat**: ground-based hardware and services that simulate
-the satellite environment, including the orbit and communication links.
+Today you use the **OmniCloud test environment**. Softsat simulates the
+spacecraft, including its orbit and communication links.
 
-**OmniSat** is DPhi Space’s satellite platform. **OmniCloud** lets you run
+**OmniSat** is DPhi Space’s spacecraft in orbit. **OmniCloud** lets you run
 containerized software on OmniSat-compatible compute. You describe what to run,
 send it, follow its progress, and retrieve the results.
 

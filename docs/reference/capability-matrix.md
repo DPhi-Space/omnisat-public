@@ -18,10 +18,10 @@ interface.
 | Storage downlink | List and retrieve workload results | Available |
 | AI inference | List models and invoke chat inference | Available through `omnicloud-cli`; workload integration pending |
 | GPU workloads | Request GPU capacity for a workload component | Runnable example published; execution validation pending |
-| Imaging | Submit Capture Requests, poll status, and download TIFF products | Flatsat example available; concurrent multi-tenant validation pending |
+| Imaging | Submit Capture Requests, poll status, and download TIFF products | Test environment example available; concurrent multi-tenant validation pending |
 | Current orbital state | Read simulator position, velocity and ground location through GSM | CLI and ground support; requires upgraded GSM with ground authentication |
-| Historical telemetry | Query retained metrics and logs | Experimental workload example validated on the flatsat |
-| Full-pipeline imaging CONOPS | Compose imaging, GPU processing, a capture-window record, inference, and stored results | Advanced flatsat example; current validation pending |
+| Historical telemetry | Query retained metrics and logs | Experimental workload example validated on the OmniCloud test environment |
+| Full-pipeline imaging CONOPS | Compose imaging, GPU processing, a capture-window record, inference, and stored results | Advanced test environment example; current validation pending |
 
 Storage management is not granted to workload machine identities. It does not
 imply Storage listing, uplink, or downlink access, nor do those features imply
@@ -30,6 +30,6 @@ management. Workload mounts do not grant API permissions. See
 protections, permanent data-loss warnings, and requested-capacity semantics.
 
 “Available” describes the intended controlled-pilot contract. Examples marked
-as release candidates still require a successful flatsat validation. If a
+as release candidates still require a successful test environment validation. If a
 feature returns an authorization error, preserve the error and resource ID and contact
 [software@dphispace.com](mailto:software@dphispace.com).
