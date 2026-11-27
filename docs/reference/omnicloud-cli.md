@@ -682,17 +682,18 @@ waiting uploads. An interrupted connection expires after 60 seconds without a
 keep-alive by default. Service restart loses tickets; simulation restart fails
 waiting uploads. Explicitly resubmit to restart simulated progress.
 
-Onboard authentication and refresh still wait for IDRS in REALISTIC mode. A
-previously accepted upload may keep earning capacity while that authentication
-waits. Once ready, actual HTTP upload does not consume the simulated FIFO.
+Once the ticket is ready, GSM authorizes the upload and streams the file to
+the onboard gateway over its direct service path. GEO ISL (reported as IDRS
+in the CLI) may be offline. REALISTIC commands still wait for that relay.
 A failed final upload requires an explicit retry with a new simulated wait.
-If the outcome is uncertain, the file may already have been written: inspect the
-destination before retrying. Cancellation is refused once final upload starts.
+If the outcome is uncertain, inspect the destination before retrying.
+Cancellation is refused once the final upload starts.
 
 ### REALISTIC downloads
 
 `storage downlink PVC PATH LOCAL-PATH` first fetches the file into a temporary,
 private ground cache, then waits in the shared X-band FIFO before receiving it.
+GSM can authorize and stage the file while GEO ISL and X-band are offline.
 Directories use Downlink Service's existing tar archive behavior. The total
 limit is **1,000,000,000 bytes**, including a generated archive. No listing is
 needed to start a download. DEV keeps its existing direct behavior.
