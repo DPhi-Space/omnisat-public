@@ -38,7 +38,8 @@ class GSMStatus:
         self.connection = "GSM unreachable"
         self.client = httpx.AsyncClient(verify=verify, timeout=5, trust_env=False)
         self.invalidate = lambda: None
-        self.access_token = lambda: None
+        # The workspace supplies the current token and its coordinated refresh.
+        self.credentials = lambda: (None, None)
 
     def label(self):
         return fragment_list_to_text(self.formatted_label())
@@ -46,25 +47,32 @@ class GSMStatus:
     def formatted_label(self):
         return status_fragments(self.mode, self.connection)
 
+    async def _poll(self, token, refresh):
+        url = self.url + "/gsm/status"
+        headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+        response = await self.client.get(url, headers=headers)
+        if response.status_code == 401 and refresh is not None:
+            if self.credentials()[1] is not refresh:
+                return "GSM unreachable"
+            token = await refresh(token)
+            headers["Authorization"] = "Bearer " + token
+            response = await self.client.get(url, headers=headers)
+        response.raise_for_status()
+        value = response.json().get("connection")
+        if value not in {"connected", "disconnected", "unknown"}:
+            raise ValueError("invalid status")
+        return value
+
     async def poll_once(self):
-        try:
-            token = self.access_token()
-            if not token:
-                return
-            response = await self.client.get(
-                self.url + "/gsm/status",
-                headers={
-                    "Authorization": "Bearer " + token,
-                    "Accept": "application/json",
-                },
-            )
-            response.raise_for_status()
-            value = response.json().get("connection")
-            if value not in {"connected", "disconnected", "unknown"}:
-                raise ValueError("invalid status")
-        except (httpx.HTTPError, ValueError, AttributeError, TypeError):
-            value = "GSM unreachable"
-        if value != self.connection:
+        token, refresh = self.credentials()
+        value = "GSM unreachable"
+        if token:
+            try:
+                value = await self._poll(token, refresh)
+            except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+                pass
+        # A reply from the previous sign-in must not update the new session.
+        if self.credentials()[1] is refresh and value != self.connection:
             self.connection = value
             self.invalidate()
 

@@ -134,6 +134,7 @@ class CommandQueue:
         if self.clients is not None:
             self.authentication = "authenticated"
             self.password = None
+        self.status.credentials = self._status_credentials
         self.known_run_ids = set()
         self.known_build_ids = set()
         self.acceptance = output
@@ -147,6 +148,13 @@ class CommandQueue:
         self.clock = SimulationClock(self)
         if self.transport is not None:
             self.transport.invalidate = self.notify
+
+    def _status_credentials(self):
+        client = self.clients[0] if self.clients else None
+        return (
+            getattr(client, "access_token", None),
+            getattr(client, "_refresh_identity", None),
+        )
 
     @property
     def active(self):

@@ -80,6 +80,19 @@ async def test_missing_support_or_authorization_clears_estimates(status):
     assert p.unsupported == (status == 404)
 
 
+async def test_forecast_poll_recovers_after_service_unavailable():
+    p = PassPredictions(queue())
+    replies = iter([httpx.Response(503), httpx.Response(200, json=forecast())])
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: next(replies))
+    ) as http:
+        await p.poll(http)
+        assert p.value is None
+        assert p.unavailable_reason == "forecast service unavailable"
+        await p.poll(http)
+    assert p.value == forecast()
+
+
 async def test_customer_command_cancels_optional_request_and_logout_clears():
     q = queue()
     p = PassPredictions(q)
