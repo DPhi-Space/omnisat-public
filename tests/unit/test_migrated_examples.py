@@ -1,5 +1,8 @@
+import os
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).parents[2]
@@ -129,6 +132,52 @@ def test_image_build_examples_use_complete_matching_paths():
 
         assert dockerfile.is_file(), manifest_path
         assert context.is_dir(), manifest_path
+
+
+@pytest.mark.parametrize(
+    "gateway_http, external_http, expected_exit",
+    [("401", "000", 0), ("000", "000", 1), ("401", "403", 1), ("000", "200", 1)],
+)
+def test_egress_example_reports_both_probes(
+    tmp_path, gateway_http, external_http, expected_exit
+):
+    curl = tmp_path / "curl"
+    curl.write_text(
+        """#!/bin/sh
+for url do :; done
+case "$url" in
+  https://api.dphi.space/*) status="$GATEWAY_HTTP" ;;
+  https://example.com/) status="$EXTERNAL_HTTP" ;;
+  *) exit 2 ;;
+esac
+printf '%s' "$status"
+if [ "$status" = 000 ]; then exit 7; fi
+"""
+    )
+    curl.chmod(0o755)
+    env = dict(
+        os.environ,
+        PATH=f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        GATEWAY_HTTP=gateway_http,
+        EXTERNAL_HTTP=external_http,
+    )
+    manifest = yaml.safe_load((EXAMPLES / "workloads/diagnostics/egress-policy.yaml").read_text())
+    component = manifest["spec"]["components"][0]
+    result = subprocess.run(
+        [*component["command"], *component["args"]],
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=10,
+    )
+    assert result.returncode == expected_exit
+    lines = result.stdout.splitlines()
+    assert len(lines) == 2
+    for line, name, code in zip(
+        lines, ("OmniCloud gateway", "External destination"), (gateway_http, external_http)
+    ):
+        outcome = "no HTTP response (curl exit 7)" if code == "000" else f"reachable (HTTP {code})"
+        assert line == f"{name}: {outcome}"
 
 
 def test_llm_workload_discovers_model_before_sending_one_completion(monkeypatch):

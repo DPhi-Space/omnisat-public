@@ -14,8 +14,8 @@ For actual CLI presentation, see [run status](cli-output.md#run-status),
 | Phase | Terminal | Meaning |
 | --- | --- | --- |
 | `Pending` | No | Accepted; waiting for runtime resources, credentials, or capacity. |
-| `Running` | No | At least one component is active. |
-| `Failing` | No | An unrecoverable component failure occurred and remaining work is stopping. |
+| `Running` | No | At least one component is active. Inspect `FailuresPresent` for component failures while the run is active. |
+| `Failing` | No | The run has an unrecoverable failure and is progressing toward `Failed`. |
 | `Completing` | No | All jobs succeeded; temporary endpoints are being removed. |
 | `Canceling` | No | Cancellation is accepted and resources are stopping. |
 | `Succeeded` | Yes | Finite work and cleanup succeeded. |

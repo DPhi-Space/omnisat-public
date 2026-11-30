@@ -1,5 +1,5 @@
-# Expected result: Succeeded. The OmniCloud gateway is reachable with normal TLS,
-# while an arbitrary external destination is blocked by workload egress policy.
+# Expected result: Succeeded when the OmniCloud gateway returns an HTTPS response
+# and the external destination returns no HTTP response within the probe limits.
 spec:
   components:
     - name: egress-probe
@@ -8,14 +8,32 @@ spec:
       command: ["sh", "-ec"]
       args:
         - |
-          echo "checking allowed OmniCloud gateway egress"
-          curl -fsS --connect-timeout 10 --max-time 20 \
-            https://api.dphi.space/customer-controller/health/live
+          probe() {
+            destination="$1"
+            connect_timeout="$2"
+            total_timeout="$3"
+            url="$4"
+            curl_status=0
+            http_status=$(curl --silent --show-error --output /dev/null \
+              --write-out '%{http_code}' --connect-timeout "$connect_timeout" \
+              --max-time "$total_timeout" "$url") || curl_status=$?
 
-          echo "checking denied arbitrary internet egress"
-          if curl -fsS --connect-timeout 5 --max-time 10 https://example.com/; then
-            echo "ERROR: arbitrary internet egress is allowed"
-            exit 1
-          fi
+            case "$http_status" in
+              [1-5][0-9][0-9])
+                echo "$destination: reachable (HTTP $http_status)"
+                return 0
+                ;;
+              *)
+                echo "$destination: no HTTP response (curl exit $curl_status)"
+                return 1
+                ;;
+            esac
+          }
 
-          echo "egress policy verified"
+          gateway_reachable=0
+          external_reachable=0
+          probe "OmniCloud gateway" 10 20 \
+            https://api.dphi.space/customer-controller/health/live && gateway_reachable=1
+          probe "External destination" 5 10 https://example.com/ && external_reachable=1
+
+          test "$gateway_reachable" -eq 1 && test "$external_reachable" -eq 0
