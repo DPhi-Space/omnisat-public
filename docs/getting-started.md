@@ -370,6 +370,8 @@ Use DEV to iterate quickly. Before you rely on a workflow, test it in REAL, so
 the delays and link windows don't surprise you in orbit.
 
 ## Hand work to scripts and coding assistants
+For reusable workload guidance in Claude Code, Codex, or OpenCode, see
+[Install the OmniCloud CLI skill](guides/agent-skill.md).
 
 So far you've worked interactively, which is the best way to learn. Once you
 know what you want to do, you will often want a script, a CI job, or a coding assistant

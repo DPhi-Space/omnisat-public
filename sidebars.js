@@ -29,6 +29,7 @@ const sidebars = {
       label: "Guides",
       items: [
         "guides/workloads",
+        "guides/agent-skill",
         "guides/image-builds-storage",
         "guides/workload-api",
         "guides/ai-gpu",
