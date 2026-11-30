@@ -10,7 +10,7 @@ const types = {
   '.css': 'text/css; charset=utf-8', '.json': 'application/json',
   '.md': 'text/markdown; charset=utf-8', '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.ico': 'image/x-icon',
+  '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.ico': 'image/x-icon', '.webp': 'image/webp',
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8',
 };
 
@@ -61,8 +61,12 @@ async function start() {
         res.writeHead(draining ? 503 : 200, {'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': 2});
         res.end(req.method === 'HEAD' ? undefined : 'ok'); return;
       }
-      if (['/', '/docs', '/docs/'].includes(pathname)) {
-        res.writeHead(302, {Location: pathname === '/' ? '/docs' : '/docs/getting-started'});
+      if (pathname === '/') {
+        res.writeHead(204, {'Cache-Control': 'no-store'});
+        res.end(); return;
+      }
+      if (pathname === '/docs/') {
+        res.writeHead(308, {Location: '/docs'});
         res.end(); return;
       }
       const target = path.resolve(root, '.' + pathname);
