@@ -26,6 +26,7 @@
     "reference/lifecycles",
     "reference/capability-matrix",
     "reference/http-api",
+    "reference/camera-api",
     "examples/README",
     "examples/build-storage/README",
     "examples/telemetry/README",

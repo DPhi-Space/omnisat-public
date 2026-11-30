@@ -16,8 +16,8 @@ code and filtered to approved customer routes:
 - [Historical telemetry](pathname:///openapi/telemetry.json)
 
 Regenerate them from adjacent `omnisat-public` and `omnicloud-services`
-checkouts with `npm run api:generate`. Camera routes are documented below; they
-are not yet in the generated OpenAPI downloads.
+checkouts with `npm run api:generate`. See the [Camera API reference](camera-api.md)
+for the imaging contract.
 
 ## Customer route map
 
@@ -54,14 +54,9 @@ identity and choose a model ID from the catalog. See the
 
 ## Imaging
 
-Workloads call the Capture Request API under `/camera/api/v1`. Create and cancel
-require `Idempotency-Key` and write scope; status and asset reads use the matching
-read scopes. Create returns `202` with a `capture_id`; poll status until
-`delivered` (or a terminal failure), then read the product. The metadata `url`
-field is not fetchable from a workload — use `asset/read?download=true` for
-bytes. Product `content_type` is `image/tiff` (16-bit). See
-[Use the imaging capability](../guides/imaging.md) and
-[Imaging lifecycle](lifecycles.md#imaging).
+See the [Camera API reference](camera-api.md) for workload authentication,
+Capture Request fields, and product retrieval. The
+[imaging guide](../guides/imaging.md) walks through a capture.
 
 ## Billing reads
 
