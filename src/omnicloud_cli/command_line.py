@@ -2803,7 +2803,7 @@ async def _run_session(
                 args.username, args.tenant, **session_options
             ) as clients:
                 if status is not None:
-                    status.access_token = lambda: clients[0].access_token
+                    status.credentials = lambda: (clients[0].access_token, None)
                 password = None
                 session_options.pop("password", None)
                 await queue_prompt(
@@ -2829,7 +2829,7 @@ async def _run_session(
                     ssl_context=tls_context,
                 )
             if status is not None:
-                status.access_token = lambda: client.access_token
+                status.credentials = lambda: (client.access_token, None)
             # Login has its own wait budget. Idle prompt time consumes none of it.
             if command_transport is not None:
                 command_transport.begin_command()

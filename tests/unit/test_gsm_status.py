@@ -9,6 +9,7 @@ from prompt_toolkit.output import DummyOutput
 
 from omnicloud_cli import command_line
 from omnicloud_cli.gsm_connection import GSMStatus
+from omnicloud_cli.keycloak_auth import AuthenticationError
 
 
 @pytest.mark.asyncio
@@ -23,7 +24,7 @@ async def test_status_changes_unavailability_and_recovery():
         ]
     )
     status = GSMStatus("http://gsm", "dev", ssl.create_default_context())
-    status.access_token = lambda: "public-token"
+    status.credentials = lambda: ("public-token", None)
     await status.client.aclose()
     status.client = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: next(replies))
@@ -51,7 +52,7 @@ async def test_status_handles_transport_failure():
         raise httpx.ConnectError("private detail", request=request)
 
     status = GSMStatus("http://gsm", "dev", ssl.create_default_context())
-    status.access_token = lambda: "public-token"
+    status.credentials = lambda: ("public-token", None)
     await status.client.aclose()
     status.client = httpx.AsyncClient(transport=httpx.MockTransport(fail))
     try:
@@ -59,6 +60,46 @@ async def test_status_handles_transport_failure():
         assert status.connection == "GSM unreachable"
     finally:
         await status.client.aclose()
+
+
+@pytest.mark.parametrize("reject_refresh", [True, False])
+async def test_unauthorized_status_stays_unknown_then_recovers(reject_refresh):
+    token = "expired"
+    attempts = []
+    requests = []
+    available = False
+
+    async def refresh(rejected_token):
+        nonlocal token
+        attempts.append(rejected_token)
+        if reject_refresh:
+            raise AuthenticationError("fixture refresh rejected")
+        token = "renewed"
+        return token
+
+    def upstream(request):
+        requests.append(request.headers["authorization"])
+        if available:
+            return httpx.Response(200, json={"connection": "disconnected"})
+        return httpx.Response(401)
+
+    status = GSMStatus("https://ground.test", "real", True)
+    status.credentials = lambda: (token, refresh)
+    status.connection = "connected"
+    await status.client.aclose()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as http:
+        status.client = http
+        await status.poll_once()
+        assert status.connection == "GSM unreachable"
+        assert attempts == ["expired"]
+        assert requests == (
+            ["Bearer expired"]
+            if reject_refresh
+            else ["Bearer expired", "Bearer renewed"]
+        )
+        available = True
+        await status.poll_once()
+    assert status.connection == "disconnected"
 
 
 @pytest.mark.asyncio
