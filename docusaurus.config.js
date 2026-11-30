@@ -79,13 +79,20 @@ const config = {
       title: "OmniCloud",
       logo: {
         alt: "DPhi Space",
-        src: "img/dphi-space-logo.svg"
+        src: "img/dphi-space-logo.svg",
+        href: "/docs"
       },
       items: [
         {
           to: "/docs/getting-started",
           label: "Getting started",
           position: "left"
+        },
+        {
+          href: "https://github.com/DPhi-Space/omnisat-public",
+          label: "Go to Git",
+          position: "right",
+          className: "button button--secondary button--outline"
         }
       ]
     },

@@ -239,13 +239,16 @@ test('all eight diagram descriptions survive human HTML, Markdown and MCP artifa
 });
 
 test('the homepage and workload guide lead readers to concepts and Run ID recovery', async () => {
-  const home = await readFile('build/index.html', 'utf8');
+  const home = await readFile('build/docs.html', 'utf8');
+  assert.match(home, /<img\b[^>]*src="\/img\/omnisat-earth\.webp"/);
+  assert.match(home, /<a\b[^>]*class="navbar__brand"[^>]*href="\/docs"/);
   for (const [route, title] of [
     ['/docs/getting-started', 'Getting started'],
     ['/docs/guides/workloads', 'Run workloads'],
     ['/docs/concepts/space-environment', 'Space environment and simulation'],
     ['/docs/concepts/capabilities', 'Pilot capabilities'],
     ['/docs/examples/conops-imaging', 'Full pipeline imaging to insight'],
+    ['https://github.com/DPhi-Space/omnisat-public', 'Go to Git'],
   ]) {
     const links = [...home.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
     assert(links.some(([, href, text]) => href === route && text.includes(title)), title);

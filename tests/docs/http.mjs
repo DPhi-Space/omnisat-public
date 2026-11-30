@@ -48,7 +48,7 @@ export async function acceptance(origin) {
   assert.equal(status.docCount, manifest.documents.length);
   assert.equal(status.skillCount, 0);
   assert.equal(status.searchProvider, 'local');
-  for (const route of ['/healthz', '/readyz', '/docs/getting-started', '/favicon.ico', '/favicon-16x16.png', '/favicon-32x32.png', '/favicon-48x48.png', '/apple-touch-icon.png', '/site.webmanifest', '/android-chrome-192x192.png', '/android-chrome-512x512.png']) {
+  for (const route of ['/healthz', '/readyz', '/docs', '/docs/overview', '/docs/getting-started', '/img/omnisat-earth.webp', '/favicon.ico', '/favicon-16x16.png', '/favicon-32x32.png', '/favicon-48x48.png', '/apple-touch-icon.png', '/site.webmanifest', '/android-chrome-192x192.png', '/android-chrome-512x512.png']) {
     const get = await fetch(origin + route), head = await fetch(origin + route, {method: 'HEAD'});
     assert.equal(get.status, 200, route); assert.equal(head.status, 200, route);
     assert.equal(await head.text(), '');
@@ -59,10 +59,25 @@ export async function acceptance(origin) {
   const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"?]+\.(?:js|css))"/g)].map(match => match[1]);
   assert(assets.some(asset => asset.endsWith('.js')) && assets.some(asset => asset.endsWith('.css')));
   for (const asset of new Set(assets)) assert.equal((await fetch(origin + asset)).status, 200, asset);
-  for (const [route, target] of [['/', '/docs'], ['/docs', '/docs/getting-started'], ['/docs/', '/docs/getting-started']]) {
-    const response = await fetch(origin + route, {redirect: 'manual'});
-    assert.equal(response.status, 302); assert.equal(response.headers.get('location'), target);
+  for (const method of ['GET', 'HEAD']) {
+    const root = await fetch(`${origin}/`, {method, redirect: 'manual'});
+    assert.equal(root.status, 204);
+    assert.equal(root.headers.get('location'), null);
+    assert.equal(await root.text(), '');
+
+    const alias = await fetch(`${origin}/docs/`, {method, redirect: 'manual'});
+    assert.equal(alias.status, 308);
+    assert.equal(alias.headers.get('location'), '/docs');
   }
+  const landing = await fetch(`${origin}/docs`, {redirect: 'manual'});
+  assert.equal(landing.status, 200);
+  const landingHtml = await landing.text();
+  assert.match(landingHtml, /<h1>Build for OmniSat\.<\/h1>/);
+  assert(landingHtml.includes('rel="canonical" href="https://omnisat.dphispace.com/docs"'));
+  const overview = await (await fetch(`${origin}/docs/overview`)).text();
+  assert.match(overview, /<h1>OmniCloud customer tools and documentation<\/h1>/);
+  const hero = await fetch(`${origin}/img/omnisat-earth.webp`, {method: 'HEAD'});
+  assert.equal(hero.headers.get('content-type'), 'image/webp');
   for (const route of ['/mcp/bundle.json', '/mcp/docs.json', '/mcp/search-index.json', '/mcp%2fbundle.json', '//mcp/bundle.json', '/does-not-exist', '/assets/missing.js', '/credentials.json', '/certificate.pem', '/archive.zip', '/operator-input.json', '/unrelated.py', '/mobile_sam.pt']) {
     const response = await fetch(origin + route);
     assert([400, 404].includes(response.status), `Private or missing route ${route}: ${response.status}`);

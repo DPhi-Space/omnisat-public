@@ -1,3 +1,7 @@
+---
+slug: /overview
+---
+
 # OmniCloud customer tools and documentation
 
 This repository contains the customer documentation and `omnicloud-cli` command-line
