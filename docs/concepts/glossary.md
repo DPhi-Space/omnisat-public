@@ -39,6 +39,9 @@ dependencies.
 **Current state**: The latest state used by the service that owns an operation.
 It is distinct from historical telemetry.
 
+**Capture Request**: A workload request for the Camera Service to schedule
+imaging for a target.
+
 **Delivered product**: An imaging result available to retrieve, with a reported
 size and checksum for verifying the retrieved bytes.
 

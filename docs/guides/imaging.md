@@ -35,14 +35,8 @@ Cancel with `POST /capture/cancel` while the capture is still `queued` or
 }
 ```
 
-| Field | What to send |
-| --- | --- |
-| `target` | Point as `[longitude, latitude]`. |
-| `imaging` | `high` with bands `["PAN"]`, or `low` with a non-empty subset of Sentinel-2 L2A bands (`B01`…`B09`, `B8A`, `B11`, `B12`). |
-| `timing` | `asap` only. |
-| `delivery` | `offline` only. |
-| `deadline` | `expire_at` (ISO time). If omitted, camera-service uses mission time plus two hours. |
-| `duration_s` | Image-line duration in seconds (default `1`; high ≤ `5`, low ≤ `10`). |
+See the [Camera API reference](../reference/camera-api.md) for supported fields,
+authentication scopes, and admission errors.
 
 When setting the duration, bear in mind that 1 second corresponds to roughly 7 kilometers on ground along-track. Across-track width is fixed (12.3 kilometers for high resolution, 19.4 for low).
 

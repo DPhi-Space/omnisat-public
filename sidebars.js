@@ -48,6 +48,7 @@ const sidebars = {
         "reference/lifecycles",
         "reference/capability-matrix",
         "reference/http-api",
+        "reference/camera-api",
       ],
     },
     {
