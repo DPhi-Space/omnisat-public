@@ -4,9 +4,12 @@ import Layout from "@theme/Layout";
 const paths = [
   ["Getting started", "Install omnicloud-cli, connect to the pilot, and complete your first workload.", "/docs/getting-started"],
   ["Run workloads", "Package your program, submit work, and understand every lifecycle phase.", "/docs/guides/workloads"],
-  ["Space environment and simulation", "Learn how Softsat models communication, imaging, and shared spacecraft resources.", "/docs/concepts/space-environment"],
-  ["Pilot capabilities", "See what is available, what is experimental, and which limits apply.", "/docs/concepts/capabilities"]
+  ["Space environment and simulation", "Learn how Softsat models communication, imaging, and shared spacecraft resources.", "/docs/concepts/space-environment"]
 ];
+
+const captureImage = "/img/conops-capture.webp";
+const segmentationImage = "/img/conops-segmentation.webp";
+const spacecraftImage = "/img/omnisat-earth.webp";
 
 export default function Home() {
   return (
@@ -16,42 +19,66 @@ export default function Home() {
     >
       <main className="omnicloud-home">
         <section className="hero">
+          <img
+            className="hero__image"
+            src={spacecraftImage}
+            alt="OmniSat spacecraft above Earth"
+            width="1400"
+            height="788"
+          />
           <div className="hero__grid">
             <p className="eyebrow">OMNICLOUD / CONTROLLED PILOT</p>
             <h1>Build for OmniSat.</h1>
-            <p className="hero__copy">
-              Develop and test space applications in the OmniCloud test environment. Start with no previous OmniCloud knowledge.
-            </p>
-            <div className="hero__actions">
-              <Link className="button button--primary button--lg" to="/docs/getting-started">
+            <div className="hero__intro">
+              <p className="hero__copy">
+                Develop and test space applications in the OmniCloud test environment. Start with no previous OmniCloud knowledge.
+              </p>
+              <Link className="button button--lg hero__cta" to="/docs/getting-started">
                 Getting started
               </Link>
-              <a className="button button--outline button--lg" href="https://github.com/DPhi-Space/omnisat-public">
-                View source
-              </a>
             </div>
           </div>
         </section>
         <section className="why container" aria-labelledby="imaging-conops">
           <h2 id="imaging-conops">
-            <Link to="/docs/examples/conops-imaging">Full-pipeline imaging CONOPS</Link>
+            <Link className="conops-link" to="/docs/examples/conops-imaging">Full pipeline imaging to insight</Link>
           </h2>
           <p>Follow a workload from a simulated spacecraft capture to processed files on your workstation.</p>
           <ol className="conops-flow">
-            <li>Request a simulated image capture.</li>
-            <li>Segment the image on the GPU with MobileSAM.</li>
-            <li>Ask an LLM for an image description.</li>
-            <li>Downlink the capture, segmentation overlay, and report.</li>
+            <li>
+              <h3>Capture</h3>
+              <p>Request a simulated image capture.</p>
+              <img className="conops-visual" src={captureImage} alt="Grayscale overhead view of a river and town" loading="lazy" />
+            </li>
+            <li>
+              <h3>Segment</h3>
+              <p>Segment the image on the GPU with MobileSAM.</p>
+              <img className="conops-visual" src={segmentationImage} alt="The same scene with colored segmentation masks" loading="lazy" />
+            </li>
+            <li>
+              <h3>Describe</h3>
+              <p>Ask an LLM for an image description.</p>
+              <div className="conops-visual conops-report">
+                <img src={captureImage} alt="" loading="lazy" />
+                <div><strong>Sample report</strong><p>A broad river curves past a compact town and surrounding fields.</p></div>
+              </div>
+            </li>
+            <li>
+              <h3>Downlink</h3>
+              <p>Retrieve the capture, overlay, and report.</p>
+              <div className="conops-visual conops-files">
+                <span><img src={captureImage} alt="" loading="lazy" />capture.tif</span>
+                <span><img src={segmentationImage} alt="" loading="lazy" />segmented.png</span>
+                <span className="conops-file-report">report.txt</span>
+              </div>
+            </li>
           </ol>
         </section>
         <section className="why container">
           <p className="eyebrow">CURRENT ENVIRONMENT</p>
             <h2>Develop and test on the ground.</h2>
             <p>
-              Softsat simulates spacecraft behavior on the ground. Its simulation fidelity is continually improving.
-            </p>
-            <p>
-              Communication and imaging share spacecraft resources, so their timing can affect one another. See <Link to="/docs/concepts/space-environment">Space environment and simulation</Link> before planning those workflows.
+              Softsat simulates spacecraft behavior on the ground. Its simulation fidelity is continually improving. See <Link to="/docs/concepts/space-environment">Space environment and simulation</Link> before planning those workflows.
             </p>
         </section>
         <section className="paths container">

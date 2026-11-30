@@ -72,7 +72,7 @@ const config = {
     image: "img/social-card.svg",
     colorMode: {
       defaultMode: "dark",
-      disableSwitch: false,
+      disableSwitch: true,
       respectPrefersColorScheme: false
     },
     navbar: {
@@ -86,11 +86,6 @@ const config = {
           to: "/docs/getting-started",
           label: "Getting started",
           position: "left"
-        },
-        {
-          href: "https://github.com/DPhi-Space/omnisat-public",
-          label: "GitHub",
-          position: "right"
         }
       ]
     },
@@ -112,10 +107,6 @@ const config = {
             {
               label: "software@dphispace.com",
               href: "mailto:software@dphispace.com"
-            },
-            {
-              label: "Source",
-              href: "https://github.com/DPhi-Space/omnisat-public"
             }
           ]
         }
