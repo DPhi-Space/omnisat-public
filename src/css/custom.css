@@ -68,6 +68,8 @@
   --home-supporting: var(--ifm-color-emphasis-800);
   background: var(--home-background);
   color: var(--home-heading);
+  font-family: var(--ifm-font-family-base);
+  --ifm-heading-font-family: var(--ifm-font-family-base);
 }
 
 [data-theme='dark'] .omnicloud-home {
@@ -85,16 +87,78 @@
   text-underline-offset: 0.15em;
 }
 
-.hero {
-  background: var(--home-surface);
+.omnicloud-home .why .conops-link {
+  text-decoration: none;
+}
+
+.omnicloud-home .why .conops-link:hover,
+.omnicloud-home .why .conops-link:focus-visible {
+  color: var(--accent-text);
+}
+
+.omnicloud-home .hero {
+  --home-heading: #fff;
+  --home-supporting: #c6c6cc;
+  --ifm-heading-color: var(--home-heading);
+  background: #000;
   color: var(--home-heading);
+  display: grid;
+  min-height: calc(56.3vw + clamp(2rem, 5vw, 5rem));
+  padding: 0;
   overflow: hidden;
 }
 
+.hero__image,
 .hero__grid {
+  grid-area: 1 / 1;
+}
+
+.hero__image {
+  align-self: end;
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.hero__grid {
+  align-self: start;
+  align-items: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 1rem clamp(2rem, 6vw, 6rem);
   margin: 0 auto;
-  max-width: 980px;
-  padding: 8rem 2rem 7rem;
+  max-width: 74rem;
+  padding: clamp(3rem, 6vw, 6rem) 2rem 0;
+  width: 100%;
+  z-index: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll(root block)) and (animation-range: 0px 500px) {
+    .hero__grid {
+      animation-name: hero-copy-scroll;
+      animation-duration: auto;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 500px;
+    }
+  }
+}
+
+@keyframes hero-copy-scroll {
+  from {
+    transform: translateY(0);
+  }
+
+  to {
+    transform: translateY(calc(-1 * clamp(220px, 22vw, 300px)));
+  }
+}
+
+.hero__grid .eyebrow {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 
 .eyebrow {
@@ -105,11 +169,10 @@
 }
 
 .hero h1 {
-  font-size: clamp(3rem, 8vw, 6.4rem);
+  font-size: clamp(3rem, 6.5vw, 6.4rem);
   letter-spacing: -0.055em;
   line-height: 0.92;
-  margin: 1.2rem 0;
-  max-width: 800px;
+  margin: 0;
 }
 
 .hero__copy {
@@ -119,11 +182,21 @@
   max-width: 570px;
 }
 
-.hero__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-top: 2.25rem;
+.hero__cta {
+  --ifm-button-color: #fff;
+  --ifm-button-background-color: transparent;
+  --ifm-button-border-color: #fff;
+}
+
+.hero__cta:hover,
+.hero__cta:active {
+  --ifm-button-background-color: rgb(255 255 255 / 12%);
+  color: #fff;
+}
+
+.hero__cta:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 4px;
 }
 
 .why {
@@ -143,20 +216,6 @@
   font-size: 1.05rem;
   line-height: 1.6;
   max-width: 720px;
-}
-
-.hero__actions .button--outline {
-  border-color: var(--ifm-color-emphasis-700);
-  background-color: transparent;
-  color: var(--home-heading);
-}
-
-.hero__actions .button--outline:hover,
-.hero__actions .button--outline:focus-visible,
-.hero__actions .button--outline:active {
-  border-color: var(--ifm-color-emphasis-700);
-  background-color: var(--ifm-color-emphasis-700);
-  color: var(--ifm-background-surface-color);
 }
 
 .paths {
@@ -184,37 +243,107 @@
 }
 
 .path-card h2 {
-  font-size: 2rem;
+  font-size: 1.25rem;
   margin: 0 0 0.5rem;
 }
 
 .path-card p {
   color: var(--home-supporting);
-  line-height: 1.5;
+  line-height: 1.6;
 }
 
 .conops-flow {
   display: grid;
   gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 1.5rem 0 0;
   padding: 0;
 }
 
-.conops-flow li {
+.conops-flow > li {
   background: var(--home-surface);
   border: 1px solid var(--ifm-color-emphasis-300);
   color: var(--home-heading);
-  list-style-position: inside;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
   margin: 0;
   padding: 1rem;
 }
 
-@media screen and (max-width: 768px) {
-  .hero__grid {
-    padding: 5rem 1.5rem 4.5rem;
+.conops-flow h3 {
+  font-size: 1.25rem;
+  margin: 0;
+}
+
+.omnicloud-home .conops-flow p {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+
+.conops-visual {
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  margin-top: auto;
+  object-fit: cover;
+  background: var(--home-background);
+}
+
+.conops-report,
+.conops-files {
+  display: grid;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  font-size: 0.75rem;
+}
+
+.conops-report {
+  grid-template-columns: 2fr 3fr;
+}
+
+.omnicloud-home .conops-report p {
+  font-size: inherit;
+  line-height: 1.35;
+  margin: 0.25rem 0 0;
+}
+
+.conops-files {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  font-size: 0.6875rem;
+}
+
+.conops-files span {
+  display: grid;
+  gap: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.conops-file-report::before {
+  content: "";
+  aspect-ratio: 16 / 9;
+  background: repeating-linear-gradient(to bottom, var(--home-supporting) 0 1px, transparent 1px 5px) center / 65% 55% no-repeat;
+  border: 1px solid var(--ifm-color-emphasis-300);
+}
+
+@media screen and (max-width: 850px) {
+  .conops-flow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .hero__grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 3rem 1.5rem calc(42vw + 2rem);
+  }
+}
+
+@media screen and (max-width: 540px) {
+  .conops-flow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media screen and (max-width: 768px) {
   .paths {
     grid-template-columns: 1fr;
     padding-left: 1.5rem;
