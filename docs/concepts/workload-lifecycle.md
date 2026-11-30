@@ -90,7 +90,7 @@ determine the current state. It is not terminal; continue observing the run.
 | --- | --- | --- |
 | `Pending` | The run is accepted but one or more components cannot start yet. | Wait or inspect diagnostics such as missing credentials or GPU capacity. |
 | `Running` | At least one component is active. | Read logs or continue waiting. |
-| `Failing` | A component failed and OmniCloud is stopping remaining work. | Wait for `Failed`, then inspect component diagnostics and logs. |
+| `Failing` | The run has an unrecoverable failure and is progressing toward `Failed`. | Inspect component diagnostics and continue observing the run. |
 | `Completing` | Jobs finished and temporary endpoints are being removed. | Continue waiting. |
 | `Canceling` | Cancellation was accepted and components are stopping. | Continue waiting. |
 | `Succeeded` | All finite work and cleanup completed successfully. | Retrieve logs and artifacts. |
@@ -98,8 +98,9 @@ determine the current state. It is not terminal; continue observing the run.
 | `Canceled` | Cancellation completed. | Confirm whether partial output is useful. |
 | `Unknown` | Current state cannot be established safely. | Continue observing; contact support if it persists. |
 
-Runs containing a service will remain `Running` until you cancel them, even if
-job components have finished.
+A run can remain `Running` after a job fails while a service is still active.
+Use `run get` to check the `FailuresPresent` condition and the component exit
+code. Cancel the run when you are finished with the service.
 
 Terminal run records are retained for seven days under current pilot policy.
 This is separate from storage retention. Retrieve required logs promptly and

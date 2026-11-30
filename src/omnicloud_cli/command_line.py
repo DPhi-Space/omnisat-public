@@ -2679,6 +2679,10 @@ async def _run(args: argparse.Namespace) -> int:
         raise ValueError(
             "Interactive terminal access is unavailable through GSM."
         )
+    if args.command in {"inspect", "inspect-build"}:
+        # A background status poll can leave a DNS lookup running after the read
+        # completes. The transport still checks contact before dispatch in REAL.
+        return await _run_session(args)
     status = GSMStatus(args.gsm_url, args.mode, ssl.create_default_context())
 
     # Poll once the session makes a public access token available.

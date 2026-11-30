@@ -20,7 +20,7 @@ spec:
         # searches.
         - name: ACCESS_HORIZON_SECONDS
           value: "7200"
-        # One-second exposure tested with the Stable Thor simulated camera.
+        # One-second exposure. The reserved capture window includes extra margin.
         - name: MIN_WINDOW_SECONDS
           value: "1"
         # Phase 6 sends the captured image and the target name to this vision model.
@@ -32,6 +32,3 @@ spec:
         #   value: "45.4408"
         # - name: TARGET_LON
         #   value: "12.3155"
-        # Image-line duration (seconds). Reserved pointing window is longer (~+2 s margin).
-        - name: MIN_WINDOW_SECONDS
-          value: "5"
