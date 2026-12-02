@@ -851,17 +851,20 @@ def analyse(
             },
             VLLM_TIMEOUT_SECONDS,
         )
-        report: str = body["choices"][0]["message"]["content"].strip()
-        if not report:
-            raise ValueError("empty completion")
+        choice = body["choices"][0]
+        if choice["finish_reason"] != "stop":
+            raise ValueError("description did not complete")
+        content = choice["message"]["content"]
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("empty or invalid completion")
+        report = content.strip()
     except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
         log(
             f"[analyse] {model} unavailable ({error!r}); carrying a placeholder report",
             flush=True,
         )
         return (
-            f"The analysis model {model} could not describe the image of {target_name}: "
-            f"{error!r}\n"
+            f"AI description unavailable for the image of {target_name}.\n"
         )
     return report
 
