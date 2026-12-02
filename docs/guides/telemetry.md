@@ -79,7 +79,6 @@ both responses to `/data`.
 
 | Purpose | Method and path |
 | --- | --- |
-| Legacy recent snapshot | `GET /telemetry/api/v1/telemetry/snapshot` |
 | Instant metric query | `GET /telemetry/api/v1/telemetry/metrics` |
 | Range metric query | `GET /telemetry/api/v1/telemetry/metrics/range` |
 | Instant LogQL metric expression | `GET /telemetry/api/v1/telemetry/logs` |
