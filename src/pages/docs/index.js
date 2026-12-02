@@ -39,7 +39,7 @@ export default function Home() {
                 <Link className="button button--lg hero__cta" to="/docs/getting-started">
                   Getting started
                 </Link>
-                <a className="button button--lg hero__cta" href="#request-access">
+                <a className="button button--lg hero__cta" href={accessFormUrl} target="_blank" rel="noopener noreferrer" aria-label="Request access (opens in a new tab)">
                   Request access
                 </a>
               </div>
@@ -95,20 +95,6 @@ export default function Home() {
               <p>{copy}</p>
             </Link>
           ))}
-        </section>
-        <section className="request-access container" id="request-access" aria-labelledby="request-access-heading">
-          <h2 id="request-access-heading">Request access</h2>
-          <p>Tell us about yourself and your intended use. Our team will review your request and contact you with the next steps.</p>
-          <iframe
-            className="request-access__form"
-            title="OmniCloud access request form"
-            src={`${accessFormUrl}?embed=true`}
-            loading="lazy"
-          />
-          <p>
-            Having trouble with the embedded form?{" "}
-            <a href={accessFormUrl} target="_blank" rel="noopener noreferrer">Open the form in a new tab</a>.
-          </p>
         </section>
       </main>
     </Layout>
