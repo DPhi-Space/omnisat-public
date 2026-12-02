@@ -603,8 +603,7 @@ def test_a_vllm_failure_still_produces_a_report(tmp_path, monkeypatch):
 
     # The frame is already captured by the time this runs, so an unreachable, unauthorised
     # or slow model must cost the description and nothing else.
-    assert "Rome" in report
-    assert "RECOMMENDATION" not in report
+    assert report == "AI description unavailable for the image of Rome.\n"
 
 
 def test_the_analysis_prompt_sends_the_image_and_the_target_name(tmp_path, monkeypatch):
@@ -618,7 +617,7 @@ def test_the_analysis_prompt_sends_the_image_and_the_target_name(tmp_path, monke
 
     def http(method, url, body=None, timeout=None):
         sent.update(url=url, body=body, timeout=timeout)
-        return {"choices": [{"message": {"content": " a short description "}}]}
+        return {"choices": [{"finish_reason": "stop", "message": {"content": " a short description "}}]}
 
     report = conops_imaging.analyse(
         http, image, "Rome", url=VLLM_URL, model="qwen2.5-vl-3b-instruct"
@@ -706,3 +705,32 @@ def test_public_manifest_matches_driver_and_build():
     )
     assert build["contextPath"] == "conops-imaging"
     assert (EXAMPLE_DIRECTORY / "Dockerfile").is_file()
+
+
+def test_truncated_description_discards_partial_text_and_invented_facts(monkeypatch):
+    monkeypatch.setattr(conops_imaging, "vision_image_payload", lambda _: ("image/png", b"image"))
+
+    def http(*args):
+        return {"choices": [{"finish_reason": "length", "message": {
+            "content": "Product bytes: 130,524,600. Conditions look reliable for the current"
+        }}]}
+
+    report = conops_imaging.analyse(http, Path("capture.png"), "Rome", log=_quiet)
+    assert "AI description unavailable" in report
+    assert "130,524,600" not in report
+    assert "reliable for the current" not in report
+
+
+
+@pytest.mark.parametrize("content", [" ", None, ["not text"]])
+def test_empty_or_invalid_model_description_uses_fallback(monkeypatch, content):
+    monkeypatch.setattr(
+        conops_imaging, "vision_image_payload", lambda _: ("image/png", b"image")
+    )
+
+    def http(*args):
+        return {"choices": [{"finish_reason": "stop", "message": {"content": content}}]}
+
+    assert conops_imaging.analyse(
+        http, Path("capture.png"), "Rome", log=_quiet
+    ) == "AI description unavailable for the image of Rome.\n"

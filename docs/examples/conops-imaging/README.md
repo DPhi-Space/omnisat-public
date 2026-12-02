@@ -238,9 +238,9 @@ writes `<image-name>-pass.json` with only:
 
 Phase 6 sends the captured image to the image-capable LLM, together with the target
 name, and asks for a description of at most five sentences. The request does
-not include telemetry or a recommendation. If the model cannot be reached, the
-job writes a placeholder report and continues: a failed description does not
-discard an image that was already captured. The vision request uses an
+not include telemetry or a recommendation. If the model is unreachable or its
+response is incomplete or invalid, the job saves an **AI description unavailable**
+report and keeps the image, segmentation, and capture-window record. The vision request uses an
 aspect-preserving copy with a maximum edge of 1,024 pixels to fit the model
 context. The stored images keep their full resolution.
 
