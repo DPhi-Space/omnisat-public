@@ -10,9 +10,7 @@ async def test_cli_submits_and_reads_image_import():
     parser = _command_parser()
     client = AsyncMock()
     client.create_image_import.return_value = {"importId": "imp-example"}
-    args = parser.parse_args(
-        ["image", "import", "camera.tar", "camera:v2", "--volume", "inputs"]
-    )
+    args = parser.parse_args(["image", "import", "inputs", "camera.tar", "camera:v2"])
 
     result = await _execute(client, args)
 
@@ -50,14 +48,12 @@ async def test_import_history_and_wait_observe_existing_import():
 
 
 @pytest.mark.asyncio
-async def test_archive_named_list_is_still_submitted():
+async def test_volume_named_list_is_still_submitted():
     parser = _command_parser()
     client = AsyncMock()
-    args = parser.parse_args(["image", "import", "list", "camera:v2"])
+    args = parser.parse_args(["image", "import", "list", "camera.tar", "camera:v2"])
     await _execute(client, args)
-    assert (
-        client.create_image_import.await_args.kwargs["request"]["archivePath"] == "list"
-    )
+    assert client.create_image_import.await_args.kwargs["request"]["volume"] == "list"
     client.list_image_imports.assert_not_awaited()
 
 
@@ -87,13 +83,29 @@ async def test_interrupting_import_wait_only_stops_local_polling():
 
 
 @pytest.mark.asyncio
-async def test_cancel_import_dispatches_without_shadowing_an_archive_named_cancel():
+async def test_cancel_import_dispatches_without_shadowing_a_volume_named_cancel():
     parser = _command_parser()
     client = AsyncMock()
     args = parser.parse_args(["image", "import", "cancel", "imp-demo"])
     await _execute(client, args)
     client.cancel_image_import.assert_awaited_once_with("imp-demo")
 
-    args = parser.parse_args(["image", "import", "cancel", "camera:v2"])
+    args = parser.parse_args(["image", "import", "cancel", "camera.tar", "camera:v2"])
     await _execute(client, args)
-    assert client.create_image_import.await_args.kwargs["request"]["archivePath"] == "cancel"
+    assert client.create_image_import.await_args.kwargs["request"]["volume"] == "cancel"
+
+
+@pytest.mark.asyncio
+async def test_import_requires_explicit_volume():
+    parser = _command_parser()
+    client = AsyncMock()
+    args = parser.parse_args(["image", "import", "camera.tar", "camera:v2"])
+    with pytest.raises(ValueError, match="VOLUME ARCHIVE REPOSITORY:TAG"):
+        await _execute(client, args)
+    client.create_image_import.assert_not_awaited()
+
+    args = parser.parse_args(["image", "import", "default", "camera.tar", "camera:v2"])
+    await _execute(client, args)
+    assert (
+        client.create_image_import.await_args.kwargs["request"]["volume"] == "default"
+    )

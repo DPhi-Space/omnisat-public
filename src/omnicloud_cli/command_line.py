@@ -941,18 +941,16 @@ def _add_command_parsers(
     image_import.set_defaults(command="image-import")
     image_import.epilog = (
         "Actions: list, history, get IMPORT-ID, wait IMPORT-ID, logs IMPORT-ID, cancel IMPORT-ID. "
-        "Submit with ARCHIVE REPOSITORY:TAG."
+        "Submit with VOLUME ARCHIVE REPOSITORY:TAG."
     )
-    image_import.add_argument("archive_or_get", metavar="ARCHIVE|ACTION")
-    image_import.add_argument(
-        "destination_or_id", nargs="?", metavar="REPOSITORY:TAG|IMPORT-ID"
-    )
+    image_import.add_argument("volume_or_action", metavar="VOLUME|ACTION")
+    image_import.add_argument("archive_or_id", nargs="?", metavar="ARCHIVE|IMPORT-ID")
+    image_import.add_argument("destination", nargs="?", metavar="REPOSITORY:TAG")
     image_import.add_argument("--limit", type=_bounded_int(1, 1000))
     image_import.add_argument("--cursor")
     image_import.add_argument("--phase", action="append", choices=_BUILD_PHASES)
     image_import.add_argument("--timeout", type=_positive_float)
     image_import.add_argument("--interval", type=_positive_float)
-    image_import.add_argument("--volume", help="Source volume (default: default)")
     image_import.add_argument(
         "--idempotency-key", help="Retry key; generated when omitted"
     )
@@ -1351,8 +1349,9 @@ def _check_keycloak_dns(token_url: str) -> None:
 def _is_wait_command(args: argparse.Namespace) -> bool:
     return args.command == "wait" or (
         args.command == "image-import"
-        and args.archive_or_get == "wait"
-        and ":" not in (args.destination_or_id or "")
+        and args.volume_or_action == "wait"
+        and args.destination is None
+        and ":" not in (args.archive_or_id or "")
     )
 
 
@@ -1361,12 +1360,11 @@ async def _execute_image_import(
     args: argparse.Namespace,
     progress: Callable[[str], None] | None,
 ) -> dict:
-    action = args.archive_or_get
-    target = args.destination_or_id
+    action = args.volume_or_action
+    target = args.archive_or_id
     options = {
         name
         for name in (
-            "volume",
             "idempotency_key",
             "limit",
             "cursor",
@@ -1376,12 +1374,10 @@ async def _execute_image_import(
         )
         if getattr(args, name, None) is not None
     }
-    if target and ":" in target:
-        if options - {"volume", "idempotency_key"}:
-            raise ValueError(
-                "image import submission takes only --volume and --idempotency-key"
-            )
-        repository, separator, tag = args.destination_or_id.rpartition(":")
+    if args.destination is not None:
+        if options - {"idempotency_key"}:
+            raise ValueError("image import submission takes only --idempotency-key")
+        repository, separator, tag = args.destination.rpartition(":")
         if not separator or not repository or not tag:
             raise ValueError("the image destination must be REPOSITORY:TAG")
         if args.idempotency_key is None:
@@ -1391,8 +1387,8 @@ async def _execute_image_import(
             "idempotencyKey": key,
             "import": await client.create_image_import(
                 request={
-                    "archivePath": args.archive_or_get,
-                    "volume": args.volume if args.volume is not None else "default",
+                    "archivePath": target,
+                    "volume": action,
                     "image": {"repository": repository, "tag": tag},
                 },
                 idempotency_key=key,
@@ -1406,8 +1402,8 @@ async def _execute_image_import(
         "logs": {"limit", "cursor"},
         "wait": {"timeout", "interval"},
     }
-    if action not in allowed:
-        raise ValueError("the image destination must be REPOSITORY:TAG")
+    if action not in allowed or (target is not None and ":" in target):
+        raise ValueError("submit with image import VOLUME ARCHIVE REPOSITORY:TAG")
     if options - allowed[action]:
         raise ValueError(f"unsupported options for image import {action}")
     if action in {"list", "history"}:
