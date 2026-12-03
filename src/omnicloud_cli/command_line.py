@@ -940,7 +940,7 @@ def _add_command_parsers(
     )
     image_import.set_defaults(command="image-import")
     image_import.epilog = (
-        "Actions: list, history, get IMPORT-ID, wait IMPORT-ID, logs IMPORT-ID. "
+        "Actions: list, history, get IMPORT-ID, wait IMPORT-ID, logs IMPORT-ID, cancel IMPORT-ID. "
         "Submit with ARCHIVE REPOSITORY:TAG."
     )
     image_import.add_argument("archive_or_get", metavar="ARCHIVE|ACTION")
@@ -1402,6 +1402,7 @@ async def _execute_image_import(
         "list": {"limit", "cursor", "phase"},
         "history": {"limit", "cursor", "phase"},
         "get": set(),
+        "cancel": set(),
         "logs": {"limit", "cursor"},
         "wait": {"timeout", "interval"},
     }
@@ -1424,6 +1425,8 @@ async def _execute_image_import(
         raise ValueError(f"image import {action} requires an Import ID")
     if action == "get":
         return await client.get_image_import(target)
+    if action == "cancel":
+        return await client.cancel_image_import(target)
     if action == "logs":
         return await client.get_image_import_logs(
             target, limit=args.limit, cursor=args.cursor

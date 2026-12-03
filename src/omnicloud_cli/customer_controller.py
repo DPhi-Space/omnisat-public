@@ -391,6 +391,9 @@ class CustomerControllerClient:
     async def get_image_import(self, import_id: str) -> dict:
         return (await self._request("GET", f"/api/v1/image-imports/{import_id}")).json()
 
+    async def cancel_image_import(self, import_id: str) -> dict:
+        return (await self._request("POST", f"/api/v1/image-imports/{import_id}/cancel")).json()
+
     async def list_image_imports(
         self, *, limit: int | None, cursor: str | None, phases: list[str] | None
     ) -> dict:

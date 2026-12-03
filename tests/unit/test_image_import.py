@@ -84,3 +84,16 @@ async def test_interrupting_import_wait_only_stops_local_polling():
 
     assert len(client.mock_calls) == 1
     client.get_image_import.assert_awaited_once_with("imp-demo")
+
+
+@pytest.mark.asyncio
+async def test_cancel_import_dispatches_without_shadowing_an_archive_named_cancel():
+    parser = _command_parser()
+    client = AsyncMock()
+    args = parser.parse_args(["image", "import", "cancel", "imp-demo"])
+    await _execute(client, args)
+    client.cancel_image_import.assert_awaited_once_with("imp-demo")
+
+    args = parser.parse_args(["image", "import", "cancel", "camera:v2"])
+    await _execute(client, args)
+    assert client.create_image_import.await_args.kwargs["request"]["archivePath"] == "cancel"
