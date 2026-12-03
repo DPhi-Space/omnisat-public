@@ -142,9 +142,10 @@ dphi> run logs YOUR_RUN_ID --component-name conops-driver
 dphi> run wait YOUR_RUN_ID --timeout 86400
 ```
 
-While phases 1 and 2 run, the OmniCloud Grafana dashboard shows the spacecraft
-turning toward the target. The `3DSat`, `Yaw-Pitch-Roll`, pointing-error, and
-target visibility panels show that slew.
+While phases 1 and 2 run, type `dashboard` at the interactive prompt or run
+`omnicloud-cli dashboard` from a terminal. The `3DSat`, `Yaw-Pitch-Roll`,
+pointing-error, and target visibility panels show the spacecraft turning
+toward the target.
 
 ### Optional settings
 

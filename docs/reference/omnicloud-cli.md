@@ -44,6 +44,24 @@ authenticating:
 omnicloud-cli RESOURCE ACTION --help
 ```
 
+## Spacecraft dashboard
+
+Run `omnicloud-cli dashboard` or type `dashboard` at the interactive prompt to
+open the selected spacecraft’s Grafana dashboard in your default browser.
+The dashboard is currently available for `thor-devkit-stable`, the default
+spacecraft. The command runs locally in either mode, and Grafana handles any
+sign-in in the browser. If the browser cannot open, the CLI prints the link for
+manual use and a one-shot invocation exits with status 1. This command has no
+JSON result.
+
+## Open the documentation
+
+Run `omnicloud-cli docs` or type `docs` at the interactive prompt to open the
+public OmniSat documentation in your default browser. The command works with
+any spacecraft in either mode and uses no CLI sign-in. If the browser cannot
+open, the CLI prints the link for manual use and a one-shot invocation exits
+with status 1. This command has no JSON result.
+
 ## Orbital telemetry
 
 `telemetry orbit` is a foreground read through GSM, outside the onboard queue.
