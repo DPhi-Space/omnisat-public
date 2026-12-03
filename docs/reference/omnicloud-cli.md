@@ -32,7 +32,7 @@ the matching spacecraft role issued by the public sign-in service.
 | `workload` | `wl`, `w` | `list`, `get`, `create`, `update`, `start` |
 | `run` | `r` | `list`, `history`, `create`, `get`, `logs`, `exec`, `cancel`, `wait` |
 | `build` | `b` | `create`, `list`, `history`, `get`, `logs`, `cancel`, `wait` |
-| `image` | `i` | `list` |
+| `image` | `i` | `list`, `import` |
 | `storage` | `s` | `create`, `get`, `list`, `summary`, `delete`, `files`, `uplink`, `downlink` |
 | `telemetry` | — | `orbit` (optional `--watch`, `--json`) |
 | `billing` | `bl` | `control get`, `plan`, `usage`, `statement current`, `statement list`, `statement get`, `statement history` |
@@ -90,6 +90,69 @@ These actions accept `--idempotency-key`:
 
 `workload create` saves a definition and starts its first run. `workload update`
 replaces the saved specification but does not start a run.
+
+## Import an uplinked Docker image
+
+Save one tagged image as an uncompressed Docker archive with `docker image save`.
+Choose the platform your workload needs. The following example uses ARM64 for
+Thor Stable and requires the ARM64 image to be present locally.
+
+```bash
+docker pull --platform linux/arm64 hello-world:latest
+docker image save --platform linux/arm64 -o hello-world.tar hello-world:latest
+./run.sh --spacecraft thor-devkit-stable --mode dev
+```
+
+Use `storage list` to choose a volume. Wait for the uplink to report success,
+then pass the **same volume** and the volume-relative path to `image import`.
+The volume is required, including when its name is `default`. Use a
+Tenant-relative destination such as `examples/hello-world:v1` with an explicit
+tag. OmniCloud adds the registry hostname and Tenant namespace.
+
+```text
+dphi> storage list
+dphi> storage uplink default hello-world.tar hello-world.tar
+dphi> storage files default
+dphi> image import default hello-world.tar examples/hello-world:v1 --idempotency-key hello-import-v1
+```
+
+In REAL mode, wait for [S-band transfer and confirmation](#real-uploads) before
+submitting the import. Press Tab to complete the volume, archive path, actions,
+or a recently seen Import ID. The CLI learns suggestions from successful
+commands. Run `storage list`, `storage files VOLUME`, or `image import list`
+to populate them for your current account and endpoint.
+
+Use the returned Import ID to follow progress. Within the idempotency retention
+window, retry the same submission with the original key to recover its ID after
+a lost reply. Use `image import list` to find recent imports and
+`image import history` to find terminal imports.
+
+```text
+dphi> image import get YOUR_IMPORT_ID
+dphi> image import wait YOUR_IMPORT_ID
+dphi> image import logs YOUR_IMPORT_ID
+dphi> image import history
+```
+
+Once the import succeeds, use the returned registry repository and digest as
+`REGISTRY/TENANT/REPOSITORY@sha256:DIGEST` in your
+[workload specification](../guides/workloads.md#use-an-imported-image).
+This pins the image even if the tag is reused. Pull from a client that has
+access to the registry for the selected spacecraft and credentials for the
+Tenant repository.
+
+If the source cannot be read, check the volume and path with `storage files`.
+If archive validation fails, check the importer logs and recreate the tar from
+one image with `docker image save`. A wait timeout only ends polling. To
+request cancellation and check the final state, run:
+
+```text
+dphi> image import cancel YOUR_IMPORT_ID
+dphi> image import get YOUR_IMPORT_ID
+```
+
+A completed publication can win the race with cancellation. Check the final
+import state and registry digest before retrying under the same tag.
 
 ## Lists, history, and pagination
 

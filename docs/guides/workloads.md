@@ -80,6 +80,23 @@ dphi> workload start report --idempotency-key report-run-003
 
 Updating a definition never changes a run that OmniCloud has already accepted.
 
+## Use an imported image
+
+Follow [Import an uplinked Docker image](../reference/omnicloud-cli.md#import-an-uplinked-docker-image)
+to publish the image to your Tenant registry. After the import reaches
+`Succeeded`, copy its repository and digest into the component's `image` field.
+
+```yaml
+spec:
+  components:
+    - name: hello
+      mode: job
+      image: registry.dphi.space/YOUR_TENANT/examples/hello-world@sha256:YOUR_DIGEST
+```
+
+Replace `YOUR_DIGEST` with the hexadecimal part of the returned digest. The
+digest keeps the workload pinned to the imported image when a tag changes.
+
 ## Select storage mounts
 
 A [storage mount](../concepts/storage.md) exposes a volume at a path inside a component.
