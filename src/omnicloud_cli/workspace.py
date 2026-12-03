@@ -654,7 +654,9 @@ class Workspace:
             else:
                 with redirect_stdout(output), redirect_stderr(output):
                     command = self.parser.parse_args(words)
-                    if command.command == "dashboard":
+                    if command.command == "docs":
+                        cli._open_browser(cli._DOCS_URL)
+                    elif command.command == "dashboard":
                         cli._open_dashboard(self.queue.options.gsm_url)
                     elif command.command == "telemetry":
                         if self.orbit_task is not None:

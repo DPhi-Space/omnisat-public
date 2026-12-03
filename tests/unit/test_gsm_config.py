@@ -60,10 +60,38 @@ def test_dashboard_failure(
     assert browser.call_count == (0 if config else 1)
 
 
-def test_dashboard_help_and_completion():
-    assert "dashboard" in command_line._parser().format_help()
-    assert command_line._completion_candidates("dash", "dash", set(), set()) == [
-        "dashboard"
+@pytest.mark.parametrize("opened", [True, False])
+def test_docs_opens_without_service_session(monkeypatch, tmp_path, capsys, opened):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["omnicloud-cli", "--spacecraft", "thor-devkit-01", "--dev", "docs"],
+    )
+    browser = Mock(return_value=opened)
+    session = Mock(side_effect=AssertionError("docs must launch locally"))
+    monkeypatch.setattr(command_line.webbrowser, "open_new_tab", browser)
+    monkeypatch.setattr(command_line, "_run_session", session)
+
+    if opened:
+        command_line.main()
+    else:
+        with pytest.raises(SystemExit) as error:
+            command_line.main()
+        assert error.value.code == 1
+        assert "https://omnisat.dphispace.com/docs" in capsys.readouterr().err
+
+    browser.assert_called_once_with("https://omnisat.dphispace.com/docs")
+    session.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("prefix", "command"), [("dash", "dashboard"), ("doc", "docs")]
+)
+def test_browser_command_help_and_completion(prefix, command):
+    assert command in command_line._parser().format_help()
+    assert command_line._completion_candidates(prefix, prefix, set(), set()) == [
+        command
     ]
 
 

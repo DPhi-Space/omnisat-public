@@ -61,6 +61,7 @@ _RESET = "\033[0m"
 _COMPONENT_COLORS = ("cyan", "magenta", "green", "yellow", "blue", "red")
 _COMMANDS = (
     "dashboard",
+    "docs",
     "telemetry",
     "billing",
     "bl",
@@ -519,6 +520,7 @@ def _add_command_parsers(
     commands.add_parser(
         "dashboard", help="Open the spacecraft dashboard in your browser"
     )
+    commands.add_parser("docs", help="Open the OmniSat documentation in your browser")
     telemetry = _alias_parser(
         commands, "telemetry", help="Read simulated orbital state through GSM"
     )
@@ -2593,6 +2595,9 @@ async def _prompt(
                     pass
                 continue
             args = parser.parse_args(words)
+            if args.command == "docs":
+                _open_browser(_DOCS_URL)
+                continue
             if args.command == "dashboard":
                 _open_dashboard()
                 continue
@@ -2674,6 +2679,10 @@ def _open_dashboard(endpoint: str | None = None) -> None:
     url = _DASHBOARD_URLS.get(endpoint or GROUND)
     if url is None:
         raise ValueError("No dashboard is configured for the selected spacecraft.")
+    _open_browser(url)
+
+
+def _open_browser(url: str) -> None:
     try:
         opened = webbrowser.open_new_tab(url)
     except (OSError, webbrowser.Error):
@@ -2683,6 +2692,9 @@ def _open_dashboard(endpoint: str | None = None) -> None:
 
 
 async def _run(args: argparse.Namespace) -> int:
+    if args.command == "docs":
+        _open_browser(_DOCS_URL)
+        return 0
     if args.command == "dashboard":
         _open_dashboard(getattr(args, "gsm_url", None))
         return 0
@@ -2908,6 +2920,7 @@ _SPACECRAFT_ENDPOINTS = {
     "thor-devkit-01": "https://ground-devkit-01.public.dphispace.com",
 }
 _DASHBOARD_URLS = {GROUND: "https://ground.public.dphispace.com/grafana/"}
+_DOCS_URL = "https://omnisat.dphispace.com/docs"
 
 
 def _parser() -> argparse.ArgumentParser:

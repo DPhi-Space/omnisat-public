@@ -124,24 +124,35 @@ def make_workspace(monkeypatch):
 
 
 @pytest.mark.parametrize("opened", [True, False])
-def test_dashboard_bypasses_paused_queue(make_workspace, monkeypatch, opened):
+@pytest.mark.parametrize(
+    ("command", "spacecraft", "url"),
+    [
+        (
+            "dashboard",
+            "thor-devkit-stable",
+            "https://ground.public.dphispace.com/grafana/",
+        ),
+        ("docs", "thor-devkit-01", "https://omnisat.dphispace.com/docs"),
+    ],
+)
+def test_browser_command_bypasses_paused_queue(
+    make_workspace, monkeypatch, opened, command, spacecraft, url
+):
     browser = Mock(return_value=opened)
     monkeypatch.setattr(cli.webbrowser, "open_new_tab", browser)
     with create_pipe_input() as pipe:
         view = make_workspace(pipe, Terminal())
-        view.queue.options.gsm_url = cli.GROUND
+        view.queue.options.gsm_url = cli._SPACECRAFT_ENDPOINTS[spacecraft]
         view.queue.pause_reason = "user"
 
-        view.handle("dashboard")
+        view.handle(command)
 
-        browser.assert_called_once_with("https://ground.public.dphispace.com/grafana/")
+        browser.assert_called_once_with(url)
         assert view.queue.records == []
         assert view.queue.pause_reason == "user"
         transcript = "\n".join(view.command_lines)
         assert ("Could not open a browser" in transcript) == (not opened)
-        assert ("https://ground.public.dphispace.com/grafana/" in transcript) == (
-            not opened
-        )
+        assert (url in transcript) == (not opened)
 
 
 async def test_orbital_snapshot_bypasses_onboard_queue(make_workspace, monkeypatch):
