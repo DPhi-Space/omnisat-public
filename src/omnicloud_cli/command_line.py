@@ -935,6 +935,17 @@ def _add_command_parsers(
         metavar="1..100",
         help="Number of images to return (default: 25)",
     )
+    image_import = _alias_parser(
+        image_actions, "import", help="Publish an uplinked archive or get import status"
+    )
+    image_import.set_defaults(command="image-import")
+    image_import.add_argument("archive_or_get", metavar="ARCHIVE|get")
+    image_import.add_argument("destination_or_id", metavar="REPOSITORY:TAG|IMPORT-ID")
+    image_import.add_argument("--volume", help="Source volume (default: default)")
+    image_import.add_argument(
+        "--idempotency-key", help="Retry key; generated when omitted"
+    )
+    leaf_parsers.append(image_import)
     billing = _alias_parser(
         commands, "billing", aliases=["bl"], help="Read Billing Manager information"
     )
@@ -1475,6 +1486,28 @@ async def _execute(
         return await client.list_builds(
             limit=args.limit, cursor=args.cursor, phases=args.phase
         )
+    if args.command == "image-import":
+        if args.archive_or_get == "get" and ":" not in args.destination_or_id:
+            if args.volume is not None or args.idempotency_key is not None:
+                raise ValueError("image import get takes only an Import ID")
+            return await client.get_image_import(args.destination_or_id)
+        repository, separator, tag = args.destination_or_id.rpartition(":")
+        if not separator or not repository or not tag:
+            raise ValueError("the image destination must be REPOSITORY:TAG")
+        if args.idempotency_key is None:
+            args.idempotency_key = uuid4().hex
+        key = args.idempotency_key
+        return {
+            "idempotencyKey": key,
+            "import": await client.create_image_import(
+                request={
+                    "archivePath": args.archive_or_get,
+                    "volume": args.volume if args.volume is not None else "default",
+                    "image": {"repository": repository, "tag": tag},
+                },
+                idempotency_key=key,
+            ),
+        }
     if args.command == "images":
         return await client.list_images(repository=args.repository, limit=args.limit)
     if args.command == "build-history":

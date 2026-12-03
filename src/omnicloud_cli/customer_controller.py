@@ -378,6 +378,19 @@ class CustomerControllerClient:
             )
         ).json()
 
+    async def create_image_import(self, *, request: dict, idempotency_key: str) -> dict:
+        return (
+            await self._request(
+                "POST",
+                "/api/v1/image-imports",
+                headers={"Idempotency-Key": idempotency_key},
+                json=request,
+            )
+        ).json()
+
+    async def get_image_import(self, import_id: str) -> dict:
+        return (await self._request("GET", f"/api/v1/image-imports/{import_id}")).json()
+
     async def list_builds(
         self,
         *,
