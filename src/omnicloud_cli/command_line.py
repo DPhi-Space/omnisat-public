@@ -939,8 +939,19 @@ def _add_command_parsers(
         image_actions, "import", help="Publish an uplinked archive or get import status"
     )
     image_import.set_defaults(command="image-import")
-    image_import.add_argument("archive_or_get", metavar="ARCHIVE|get")
-    image_import.add_argument("destination_or_id", metavar="REPOSITORY:TAG|IMPORT-ID")
+    image_import.epilog = (
+        "Actions: list, history, get IMPORT-ID, wait IMPORT-ID, logs IMPORT-ID. "
+        "Submit with ARCHIVE REPOSITORY:TAG."
+    )
+    image_import.add_argument("archive_or_get", metavar="ARCHIVE|ACTION")
+    image_import.add_argument(
+        "destination_or_id", nargs="?", metavar="REPOSITORY:TAG|IMPORT-ID"
+    )
+    image_import.add_argument("--limit", type=_bounded_int(1, 1000))
+    image_import.add_argument("--cursor")
+    image_import.add_argument("--phase", action="append", choices=_BUILD_PHASES)
+    image_import.add_argument("--timeout", type=_positive_float)
+    image_import.add_argument("--interval", type=_positive_float)
     image_import.add_argument("--volume", help="Source volume (default: default)")
     image_import.add_argument(
         "--idempotency-key", help="Retry key; generated when omitted"
@@ -1066,13 +1077,14 @@ async def _wait_for_terminal(
 ) -> dict:
     started = time.monotonic()
     previous_phase = None
-    label = "Run" if resource == "run" else "Build"
+    if resource == "run":
+        label, get_resource = "Run", client.get_run
+    elif resource == "build":
+        label, get_resource = "Build", client.get_build
+    else:
+        label, get_resource = "Image Import", client.get_image_import
     while True:
-        result = (
-            await client.get_run(resource_id)
-            if resource == "run"
-            else await client.get_build(resource_id)
-        )
+        result = await get_resource(resource_id)
         phase = result.get("phase")
         if not isinstance(phase, str):
             raise ValueError(f"{label} {resource_id} response did not include a phase")
@@ -1336,6 +1348,96 @@ def _check_keycloak_dns(token_url: str) -> None:
         raise RuntimeError(f"Cannot resolve Keycloak host {parsed.hostname}.") from exc
 
 
+def _is_wait_command(args: argparse.Namespace) -> bool:
+    return args.command == "wait" or (
+        args.command == "image-import"
+        and args.archive_or_get == "wait"
+        and ":" not in (args.destination_or_id or "")
+    )
+
+
+async def _execute_image_import(
+    client: CustomerControllerClient,
+    args: argparse.Namespace,
+    progress: Callable[[str], None] | None,
+) -> dict:
+    action = args.archive_or_get
+    target = args.destination_or_id
+    options = {
+        name
+        for name in (
+            "volume",
+            "idempotency_key",
+            "limit",
+            "cursor",
+            "phase",
+            "timeout",
+            "interval",
+        )
+        if getattr(args, name, None) is not None
+    }
+    if target and ":" in target:
+        if options - {"volume", "idempotency_key"}:
+            raise ValueError(
+                "image import submission takes only --volume and --idempotency-key"
+            )
+        repository, separator, tag = args.destination_or_id.rpartition(":")
+        if not separator or not repository or not tag:
+            raise ValueError("the image destination must be REPOSITORY:TAG")
+        if args.idempotency_key is None:
+            args.idempotency_key = uuid4().hex
+        key = args.idempotency_key
+        return {
+            "idempotencyKey": key,
+            "import": await client.create_image_import(
+                request={
+                    "archivePath": args.archive_or_get,
+                    "volume": args.volume if args.volume is not None else "default",
+                    "image": {"repository": repository, "tag": tag},
+                },
+                idempotency_key=key,
+            ),
+        }
+    allowed = {
+        "list": {"limit", "cursor", "phase"},
+        "history": {"limit", "cursor", "phase"},
+        "get": set(),
+        "logs": {"limit", "cursor"},
+        "wait": {"timeout", "interval"},
+    }
+    if action not in allowed:
+        raise ValueError("the image destination must be REPOSITORY:TAG")
+    if options - allowed[action]:
+        raise ValueError(f"unsupported options for image import {action}")
+    if action in {"list", "history"}:
+        if target or (args.limit is not None and args.limit > 10):
+            raise ValueError(
+                f"image import {action} takes no ID and a limit from 1 to 10"
+            )
+        phases = args.phase
+        if action == "history" and not phases:
+            phases = sorted(_TERMINAL_PHASES)
+        return await client.list_image_imports(
+            limit=args.limit, cursor=args.cursor, phases=phases
+        )
+    if not target:
+        raise ValueError(f"image import {action} requires an Import ID")
+    if action == "get":
+        return await client.get_image_import(target)
+    if action == "logs":
+        return await client.get_image_import_logs(
+            target, limit=args.limit, cursor=args.cursor
+        )
+    return await _wait_for_terminal(
+        client,
+        resource="import",
+        resource_id=target,
+        timeout=args.timeout or 300.0,
+        interval=args.interval or 5.0,
+        progress=progress,
+    )
+
+
 async def _execute(
     client: CustomerControllerClient,
     args: argparse.Namespace,
@@ -1487,27 +1589,7 @@ async def _execute(
             limit=args.limit, cursor=args.cursor, phases=args.phase
         )
     if args.command == "image-import":
-        if args.archive_or_get == "get" and ":" not in args.destination_or_id:
-            if args.volume is not None or args.idempotency_key is not None:
-                raise ValueError("image import get takes only an Import ID")
-            return await client.get_image_import(args.destination_or_id)
-        repository, separator, tag = args.destination_or_id.rpartition(":")
-        if not separator or not repository or not tag:
-            raise ValueError("the image destination must be REPOSITORY:TAG")
-        if args.idempotency_key is None:
-            args.idempotency_key = uuid4().hex
-        key = args.idempotency_key
-        return {
-            "idempotencyKey": key,
-            "import": await client.create_image_import(
-                request={
-                    "archivePath": args.archive_or_get,
-                    "volume": args.volume if args.volume is not None else "default",
-                    "image": {"repository": repository, "tag": tag},
-                },
-                idempotency_key=key,
-            ),
-        }
+        return await _execute_image_import(client, args, progress)
     if args.command == "images":
         return await client.list_images(repository=args.repository, limit=args.limit)
     if args.command == "build-history":
@@ -2277,6 +2359,42 @@ def _render(
         if next_cursor := result.get("nextCursor"):
             console.print(f"Next cursor: {next_cursor}")
         return
+    if isinstance(result, dict) and isinstance(result.get("import"), dict):
+        result = {**result["import"], "idempotencyKey": result.get("idempotencyKey")}
+    if isinstance(result, dict) and isinstance(result.get("importId"), str):
+        lines = [
+            f"Image Import {result['importId']}",
+            f"Phase: {result['phase']}",
+            result["image"],
+        ]
+        lines.extend(
+            f"{label}: {result[key]}"
+            for key, label in (
+                ("digest", "Digest"),
+                ("reason", "Reason"),
+                ("idempotencyKey", "Idempotency key"),
+            )
+            if result.get(key)
+        )
+        console.print(Panel.fit(Text("\n".join(lines)), title="OmniCloud"))
+        return
+    if isinstance(result, dict) and "imports" in result:
+        table = Table("Import ID", "Phase", "Image", "Accepted At", "Result")
+        for item in result["imports"]:
+            table.add_row(
+                item["importId"],
+                item["phase"],
+                item["image"],
+                item["acceptedAt"],
+                item.get("digest") or item.get("reason") or "",
+            )
+        if result["imports"]:
+            console.print(table)
+        else:
+            console.print("No Image Imports found.")
+        if next_cursor := result.get("nextCursor"):
+            console.print(f"Next cursor: {next_cursor}")
+        return
     if isinstance(result, dict) and "builds" in result:
         builds = result["builds"]
         if not builds:
@@ -2903,7 +3021,7 @@ async def _run_session(
                 storage_action=getattr(args, "storage_command", None),
             )
             return int(
-                args.command == "wait"
+                _is_wait_command(args)
                 and isinstance(result, dict)
                 and result.get("phase") in {"Failed", "Canceled"}
             )

@@ -634,7 +634,7 @@ class CommandQueue:
             else:
                 render_record(record, cli.console)
             if (
-                record.args.command == "wait"
+                cli._is_wait_command(record.args)
                 and isinstance(result, dict)
                 and result.get("phase") in {"Failed", "Canceled"}
             ):
