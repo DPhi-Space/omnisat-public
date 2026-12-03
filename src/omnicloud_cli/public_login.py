@@ -15,6 +15,7 @@ import httpx
 import keyring
 from keyring.errors import KeyringError
 
+from omnicloud_cli.import_completion import set_current_identity
 from omnicloud_cli.keycloak_auth import AuthenticationError, KeycloakTokens
 
 ISSUER = "https://login.public.dphispace.com/realms/customers"
@@ -53,6 +54,7 @@ class PublicLogin:
                 return None
 
     def clear(self):
+        set_current_identity(None)
         self.path.unlink(missing_ok=True)
         try:
             keyring.delete_password("omnicloud-cli", ISSUER)
@@ -109,7 +111,7 @@ class PublicLogin:
             saved = self.read()
             if saved:
                 await self.post("/revoke", token=saved, token_type_hint="refresh_token")
-                self.clear()
+            self.clear()
             self.tokens = None
 
     async def post(self, path, **fields):
@@ -147,6 +149,7 @@ class PublicLogin:
             )
         self.save(refresh)
         self.tokens = KeycloakTokens(access, refresh)
+        set_current_identity(access)
         return self.tokens
 
     async def device_grant(self):

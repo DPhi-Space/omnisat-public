@@ -4,15 +4,32 @@ from prompt_toolkit.completion import Completer, Completion
 
 
 class CustomerCompleter(Completer):
-    def __init__(self, run_ids, build_ids, *, queue_controls=False):
+    def __init__(self, run_ids, build_ids, *, queue_controls=False, import_hints=None):
         self.run_ids = run_ids
         self.build_ids = build_ids
         self.queue_controls = queue_controls
+        self.import_hints = import_hints or dict
 
     def get_completions(self, document, complete_event):
         from omnicloud_cli import command_line as cli
 
         text = document.text_before_cursor
+        leading_words = text.split(maxsplit=2)
+        if (
+            len(leading_words) >= 2
+            and leading_words[0] in {"image", "i"}
+            and leading_words[1] in {"import", "i"}
+        ):
+            imports = cli._import_prompt_candidates(text, self.import_hints())
+            if imports is not None:
+                quote, prefix, candidates = imports
+                for value, label in candidates:
+                    yield Completion(
+                        cli._completion_suffix(value[len(prefix) :], quote),
+                        display=value,
+                        display_meta=label,
+                    )
+                return
         word = document.get_word_before_cursor(WORD=True)
         words = text.split()
         completed = words if text.endswith(" ") else words[:-1]

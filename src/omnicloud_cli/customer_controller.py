@@ -378,6 +378,48 @@ class CustomerControllerClient:
             )
         ).json()
 
+    async def create_image_import(self, *, request: dict, idempotency_key: str) -> dict:
+        return (
+            await self._request(
+                "POST",
+                "/api/v1/image-imports",
+                headers={"Idempotency-Key": idempotency_key},
+                json=request,
+            )
+        ).json()
+
+    async def get_image_import(self, import_id: str) -> dict:
+        return (await self._request("GET", f"/api/v1/image-imports/{import_id}")).json()
+
+    async def cancel_image_import(self, import_id: str) -> dict:
+        return (await self._request("POST", f"/api/v1/image-imports/{import_id}/cancel")).json()
+
+    async def list_image_imports(
+        self, *, limit: int | None, cursor: str | None, phases: list[str] | None
+    ) -> dict:
+        params = [
+            (name, str(value))
+            for name, value in {"limit": limit, "cursor": cursor}.items()
+            if value is not None
+        ] + [("phase", phase) for phase in phases or []]
+        return (
+            await self._request("GET", "/api/v1/image-imports", params=params)
+        ).json()
+
+    async def get_image_import_logs(
+        self, import_id: str, *, limit: int | None, cursor: str | None
+    ) -> dict:
+        params = {
+            key: str(value)
+            for key, value in {"limit": limit, "cursor": cursor}.items()
+            if value is not None
+        }
+        return (
+            await self._request(
+                "GET", f"/api/v1/image-imports/{import_id}/logs", params=params
+            )
+        ).json()
+
     async def list_builds(
         self,
         *,

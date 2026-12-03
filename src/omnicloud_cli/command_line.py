@@ -24,7 +24,8 @@ from uuid import uuid4
 import argcomplete
 import httpx
 import yaml
-from argcomplete.completers import FilesCompleter
+from argcomplete.completers import FilesCompleter, SuppressCompleter
+from argcomplete.lexers import split_line
 from prompt_toolkit import PromptSession
 from rich.console import Console
 from rich.panel import Panel
@@ -32,7 +33,7 @@ from rich.table import Table
 from rich.text import Text
 from rich.tree import Tree
 
-from omnicloud_cli import exec_session
+from omnicloud_cli import exec_session, import_completion
 from omnicloud_cli.billing_manager import BillingManagerClient
 from omnicloud_cli.control_display import render_control
 from omnicloud_cli.customer_controller import CustomerControllerClient
@@ -449,6 +450,63 @@ def _cached_resource_id_completer(
         ]
         if resource in {"run", "build"}
         else []
+    )
+
+
+def _import_shell_completer(*, archive: bool = False):
+    def complete(
+        prefix: str, *, parsed_args: argparse.Namespace, **_: object
+    ) -> list[str]:
+        selected = getattr(parsed_args, "spacecraft", None)
+        endpoint = _SPACECRAFT_ENDPOINTS.get(selected) or getattr(
+            parsed_args, "gsm_url", None
+        )
+        if endpoint is None:
+            explicit = getattr(parsed_args, "config", None)
+            config_path = (
+                Path(explicit).expanduser()
+                if explicit
+                else Path(os.getenv("XDG_CONFIG_HOME", Path.home() / ".config"))
+                / "omnisat/config.json"
+            )
+            config = import_completion.read_json(config_path)
+            endpoint = config.get("endpoint") or config.get("gsm_url") or GROUND
+            if endpoint == "https://ground.dphispace.com":
+                endpoint = GROUND
+        endpoint = endpoint if isinstance(endpoint, str) else None
+        data = import_completion.hints(endpoint, import_completion.current_identity())
+        words = (
+            [parsed_args.volume_or_action]
+            if archive and parsed_args.volume_or_action
+            else []
+        )
+        return [
+            value
+            for value, _ in import_completion.candidates(
+                words, prefix, data, _BUILD_PHASES
+            )
+        ]
+
+    return complete
+
+
+def _completion_suffix(suffix: str, quote: str) -> str:
+    if quote == "'":
+        return suffix.replace("'", "'\\''") + "'"
+    if quote == '"':
+        return suffix.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return shlex.quote(suffix) if suffix else ""
+
+
+def _import_prompt_candidates(line: str, data: dict):
+    quote, prefix, _, words, _ = split_line(line)
+    canonical = _canonical_words(words[:2])
+    if canonical != ["image", "import"]:
+        return None
+    return (
+        quote,
+        prefix,
+        import_completion.candidates(words[2:], prefix, data, _BUILD_PHASES),
     )
 
 
@@ -942,6 +1000,35 @@ def _add_command_parsers(
         metavar="1..100",
         help="Number of images to return (default: 25)",
     )
+    image_import = _alias_parser(
+        image_actions, "import", help="Publish an uplinked archive or get import status"
+    )
+    image_import.set_defaults(command="image-import")
+    image_import.epilog = (
+        "Actions: list, history, get IMPORT-ID, wait IMPORT-ID, logs IMPORT-ID, cancel IMPORT-ID. "
+        "Submit with VOLUME ARCHIVE REPOSITORY:TAG."
+    )
+    import_volume = image_import.add_argument(
+        "volume_or_action", metavar="VOLUME|ACTION"
+    )
+    import_volume.completer = _import_shell_completer()
+    import_archive = image_import.add_argument(
+        "archive_or_id", nargs="?", metavar="ARCHIVE|IMPORT-ID"
+    )
+    import_archive.completer = _import_shell_completer(archive=True)
+    import_destination = image_import.add_argument(
+        "destination", nargs="?", metavar="REPOSITORY:TAG"
+    )
+    import_destination.completer = SuppressCompleter()
+    image_import.add_argument("--limit", type=_bounded_int(1, 1000))
+    image_import.add_argument("--cursor")
+    image_import.add_argument("--phase", action="append", choices=_BUILD_PHASES)
+    image_import.add_argument("--timeout", type=_positive_float)
+    image_import.add_argument("--interval", type=_positive_float)
+    image_import.add_argument(
+        "--idempotency-key", help="Retry key; generated when omitted"
+    )
+    leaf_parsers.append(image_import)
     billing = _alias_parser(
         commands, "billing", aliases=["bl"], help="Read Billing Manager information"
     )
@@ -1062,13 +1149,14 @@ async def _wait_for_terminal(
 ) -> dict:
     started = time.monotonic()
     previous_phase = None
-    label = "Run" if resource == "run" else "Build"
+    if resource == "run":
+        label, get_resource = "Run", client.get_run
+    elif resource == "build":
+        label, get_resource = "Build", client.get_build
+    else:
+        label, get_resource = "Image Import", client.get_image_import
     while True:
-        result = (
-            await client.get_run(resource_id)
-            if resource == "run"
-            else await client.get_build(resource_id)
-        )
+        result = await get_resource(resource_id)
         phase = result.get("phase")
         if not isinstance(phase, str):
             raise ValueError(f"{label} {resource_id} response did not include a phase")
@@ -1332,6 +1420,97 @@ def _check_keycloak_dns(token_url: str) -> None:
         raise RuntimeError(f"Cannot resolve Keycloak host {parsed.hostname}.") from exc
 
 
+def _is_wait_command(args: argparse.Namespace) -> bool:
+    return args.command == "wait" or (
+        args.command == "image-import"
+        and args.volume_or_action == "wait"
+        and args.destination is None
+        and ":" not in (args.archive_or_id or "")
+    )
+
+
+async def _execute_image_import(
+    client: CustomerControllerClient,
+    args: argparse.Namespace,
+    progress: Callable[[str], None] | None,
+) -> dict:
+    action = args.volume_or_action
+    target = args.archive_or_id
+    options = {
+        name
+        for name in (
+            "idempotency_key",
+            "limit",
+            "cursor",
+            "phase",
+            "timeout",
+            "interval",
+        )
+        if getattr(args, name, None) is not None
+    }
+    if args.destination is not None:
+        if options - {"idempotency_key"}:
+            raise ValueError("image import submission takes only --idempotency-key")
+        repository, separator, tag = args.destination.rpartition(":")
+        if not separator or not repository or not tag:
+            raise ValueError("the image destination must be REPOSITORY:TAG")
+        if args.idempotency_key is None:
+            args.idempotency_key = uuid4().hex
+        key = args.idempotency_key
+        return {
+            "idempotencyKey": key,
+            "import": await client.create_image_import(
+                request={
+                    "archivePath": target,
+                    "volume": action,
+                    "image": {"repository": repository, "tag": tag},
+                },
+                idempotency_key=key,
+            ),
+        }
+    allowed = {
+        "list": {"limit", "cursor", "phase"},
+        "history": {"limit", "cursor", "phase"},
+        "get": set(),
+        "cancel": set(),
+        "logs": {"limit", "cursor"},
+        "wait": {"timeout", "interval"},
+    }
+    if action not in allowed or (target is not None and ":" in target):
+        raise ValueError("submit with image import VOLUME ARCHIVE REPOSITORY:TAG")
+    if options - allowed[action]:
+        raise ValueError(f"unsupported options for image import {action}")
+    if action in {"list", "history"}:
+        if target or (args.limit is not None and args.limit > 10):
+            raise ValueError(
+                f"image import {action} takes no ID and a limit from 1 to 10"
+            )
+        phases = args.phase
+        if action == "history" and not phases:
+            phases = sorted(_TERMINAL_PHASES)
+        return await client.list_image_imports(
+            limit=args.limit, cursor=args.cursor, phases=phases
+        )
+    if not target:
+        raise ValueError(f"image import {action} requires an Import ID")
+    if action == "get":
+        return await client.get_image_import(target)
+    if action == "cancel":
+        return await client.cancel_image_import(target)
+    if action == "logs":
+        return await client.get_image_import_logs(
+            target, limit=args.limit, cursor=args.cursor
+        )
+    return await _wait_for_terminal(
+        client,
+        resource="import",
+        resource_id=target,
+        timeout=args.timeout or 300.0,
+        interval=args.interval or 5.0,
+        progress=progress,
+    )
+
+
 async def _execute(
     client: CustomerControllerClient,
     args: argparse.Namespace,
@@ -1482,6 +1661,8 @@ async def _execute(
         return await client.list_builds(
             limit=args.limit, cursor=args.cursor, phases=args.phase
         )
+    if args.command == "image-import":
+        return await _execute_image_import(client, args, progress)
     if args.command == "images":
         return await client.list_images(repository=args.repository, limit=args.limit)
     if args.command == "build-history":
@@ -2251,6 +2432,42 @@ def _render(
         if next_cursor := result.get("nextCursor"):
             console.print(f"Next cursor: {next_cursor}")
         return
+    if isinstance(result, dict) and isinstance(result.get("import"), dict):
+        result = {**result["import"], "idempotencyKey": result.get("idempotencyKey")}
+    if isinstance(result, dict) and isinstance(result.get("importId"), str):
+        lines = [
+            f"Image Import {result['importId']}",
+            f"Phase: {result['phase']}",
+            result["image"],
+        ]
+        lines.extend(
+            f"{label}: {result[key]}"
+            for key, label in (
+                ("digest", "Digest"),
+                ("reason", "Reason"),
+                ("idempotencyKey", "Idempotency key"),
+            )
+            if result.get(key)
+        )
+        console.print(Panel.fit(Text("\n".join(lines)), title="OmniCloud"))
+        return
+    if isinstance(result, dict) and "imports" in result:
+        table = Table("Import ID", "Phase", "Image", "Accepted At", "Result")
+        for item in result["imports"]:
+            table.add_row(
+                item["importId"],
+                item["phase"],
+                item["image"],
+                item["acceptedAt"],
+                item.get("digest") or item.get("reason") or "",
+            )
+        if result["imports"]:
+            console.print(table)
+        else:
+            console.print("No Image Imports found.")
+        if next_cursor := result.get("nextCursor"):
+            console.print(f"Next cursor: {next_cursor}")
+        return
     if isinstance(result, dict) and "builds" in result:
         builds = result["builds"]
         if not builds:
@@ -2520,11 +2737,26 @@ async def _prompt(
     parser = _command_parser()
     known_run_ids = set(_cached_ids(tenant, "run"))
     known_build_ids = set(_cached_ids(tenant, "build"))
+    completion_endpoint = getattr(gsm_status, "url", GROUND)
+
+    def import_hints() -> dict:
+        return import_completion.hints(
+            completion_endpoint,
+            import_completion.identity_for_token(getattr(client, "access_token", None)),
+        )
 
     def complete(text: str, state: int) -> str | None:
-        candidates = _completion_candidates(
-            readline.get_line_buffer(), text, known_run_ids, known_build_ids
-        )
+        line = readline.get_line_buffer()[: readline.get_endidx()]
+        imports = _import_prompt_candidates(line, import_hints())
+        if imports is not None:
+            candidates = [
+                text + _completion_suffix(value[len(imports[1]) :], imports[0])
+                for value, _ in imports[2]
+            ]
+        else:
+            candidates = _completion_candidates(
+                line, text, known_run_ids, known_build_ids
+            )
         return candidates[state] if state < len(candidates) else None
 
     readline.parse_and_bind("set enable-keypad on")
@@ -2535,7 +2767,9 @@ async def _prompt(
         from omnicloud_cli.completion import CustomerCompleter
 
         session = PromptSession(
-            completer=CustomerCompleter(known_run_ids, known_build_ids),
+            completer=CustomerCompleter(
+                known_run_ids, known_build_ids, import_hints=import_hints
+            ),
             bottom_toolbar=getattr(gsm_status, "formatted_label", gsm_status.label),
             style=TERMINAL_STYLE,
         )
@@ -2632,6 +2866,9 @@ async def _prompt(
                 continue
             _remember_run_ids(result, known_run_ids, tenant=tenant)
             _remember_build_ids(result, known_build_ids, tenant=tenant)
+            import_completion.remember(
+                args, result, completion_endpoint, getattr(client, "access_token", None)
+            )
             if args.command == "billing":
                 _render_billing(result, args, as_json=False)
             else:
@@ -2896,6 +3133,12 @@ async def _run_session(
                 return 0
             _remember_run_ids(result, set(), tenant=args.tenant)
             _remember_build_ids(result, set(), tenant=args.tenant)
+            import_completion.remember(
+                args,
+                result,
+                getattr(args, "gsm_url", None),
+                getattr(client, "access_token", None),
+            )
             _render(
                 result,
                 as_json=args.json,
@@ -2905,7 +3148,7 @@ async def _run_session(
                 storage_action=getattr(args, "storage_command", None),
             )
             return int(
-                args.command == "wait"
+                _is_wait_command(args)
                 and isinstance(result, dict)
                 and result.get("phase") in {"Failed", "Canceled"}
             )
