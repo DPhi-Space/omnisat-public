@@ -23,7 +23,8 @@ from uuid import uuid4
 import argcomplete
 import httpx
 import yaml
-from argcomplete.completers import FilesCompleter
+from argcomplete.completers import FilesCompleter, SuppressCompleter
+from argcomplete.lexers import split_line
 from prompt_toolkit import PromptSession
 from rich.console import Console
 from rich.panel import Panel
@@ -31,7 +32,7 @@ from rich.table import Table
 from rich.text import Text
 from rich.tree import Tree
 
-from omnicloud_cli import exec_session
+from omnicloud_cli import exec_session, import_completion
 from omnicloud_cli.billing_manager import BillingManagerClient
 from omnicloud_cli.control_display import render_control
 from omnicloud_cli.customer_controller import CustomerControllerClient
@@ -446,6 +447,63 @@ def _cached_resource_id_completer(
         ]
         if resource in {"run", "build"}
         else []
+    )
+
+
+def _import_shell_completer(*, archive: bool = False):
+    def complete(
+        prefix: str, *, parsed_args: argparse.Namespace, **_: object
+    ) -> list[str]:
+        selected = getattr(parsed_args, "spacecraft", None)
+        endpoint = _SPACECRAFT_ENDPOINTS.get(selected) or getattr(
+            parsed_args, "gsm_url", None
+        )
+        if endpoint is None:
+            explicit = getattr(parsed_args, "config", None)
+            config_path = (
+                Path(explicit).expanduser()
+                if explicit
+                else Path(os.getenv("XDG_CONFIG_HOME", Path.home() / ".config"))
+                / "omnisat/config.json"
+            )
+            config = import_completion.read_json(config_path)
+            endpoint = config.get("endpoint") or config.get("gsm_url") or GROUND
+            if endpoint == "https://ground.dphispace.com":
+                endpoint = GROUND
+        endpoint = endpoint if isinstance(endpoint, str) else None
+        data = import_completion.hints(endpoint, import_completion.current_identity())
+        words = (
+            [parsed_args.volume_or_action]
+            if archive and parsed_args.volume_or_action
+            else []
+        )
+        return [
+            value
+            for value, _ in import_completion.candidates(
+                words, prefix, data, _BUILD_PHASES
+            )
+        ]
+
+    return complete
+
+
+def _completion_suffix(suffix: str, quote: str) -> str:
+    if quote == "'":
+        return suffix.replace("'", "'\\''") + "'"
+    if quote == '"':
+        return suffix.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return shlex.quote(suffix) if suffix else ""
+
+
+def _import_prompt_candidates(line: str, data: dict):
+    quote, prefix, _, words, _ = split_line(line)
+    canonical = _canonical_words(words[:2])
+    if canonical != ["image", "import"]:
+        return None
+    return (
+        quote,
+        prefix,
+        import_completion.candidates(words[2:], prefix, data, _BUILD_PHASES),
     )
 
 
@@ -943,9 +1001,18 @@ def _add_command_parsers(
         "Actions: list, history, get IMPORT-ID, wait IMPORT-ID, logs IMPORT-ID, cancel IMPORT-ID. "
         "Submit with VOLUME ARCHIVE REPOSITORY:TAG."
     )
-    image_import.add_argument("volume_or_action", metavar="VOLUME|ACTION")
-    image_import.add_argument("archive_or_id", nargs="?", metavar="ARCHIVE|IMPORT-ID")
-    image_import.add_argument("destination", nargs="?", metavar="REPOSITORY:TAG")
+    import_volume = image_import.add_argument(
+        "volume_or_action", metavar="VOLUME|ACTION"
+    )
+    import_volume.completer = _import_shell_completer()
+    import_archive = image_import.add_argument(
+        "archive_or_id", nargs="?", metavar="ARCHIVE|IMPORT-ID"
+    )
+    import_archive.completer = _import_shell_completer(archive=True)
+    import_destination = image_import.add_argument(
+        "destination", nargs="?", metavar="REPOSITORY:TAG"
+    )
+    import_destination.completer = SuppressCompleter()
     image_import.add_argument("--limit", type=_bounded_int(1, 1000))
     image_import.add_argument("--cursor")
     image_import.add_argument("--phase", action="append", choices=_BUILD_PHASES)
@@ -2663,11 +2730,26 @@ async def _prompt(
     parser = _command_parser()
     known_run_ids = set(_cached_ids(tenant, "run"))
     known_build_ids = set(_cached_ids(tenant, "build"))
+    completion_endpoint = getattr(gsm_status, "url", GROUND)
+
+    def import_hints() -> dict:
+        return import_completion.hints(
+            completion_endpoint,
+            import_completion.identity_for_token(getattr(client, "access_token", None)),
+        )
 
     def complete(text: str, state: int) -> str | None:
-        candidates = _completion_candidates(
-            readline.get_line_buffer(), text, known_run_ids, known_build_ids
-        )
+        line = readline.get_line_buffer()[: readline.get_endidx()]
+        imports = _import_prompt_candidates(line, import_hints())
+        if imports is not None:
+            candidates = [
+                text + _completion_suffix(value[len(imports[1]) :], imports[0])
+                for value, _ in imports[2]
+            ]
+        else:
+            candidates = _completion_candidates(
+                line, text, known_run_ids, known_build_ids
+            )
         return candidates[state] if state < len(candidates) else None
 
     readline.parse_and_bind("set enable-keypad on")
@@ -2678,7 +2760,9 @@ async def _prompt(
         from omnicloud_cli.completion import CustomerCompleter
 
         session = PromptSession(
-            completer=CustomerCompleter(known_run_ids, known_build_ids),
+            completer=CustomerCompleter(
+                known_run_ids, known_build_ids, import_hints=import_hints
+            ),
             bottom_toolbar=getattr(gsm_status, "formatted_label", gsm_status.label),
             style=TERMINAL_STYLE,
         )
@@ -2769,6 +2853,9 @@ async def _prompt(
                 continue
             _remember_run_ids(result, known_run_ids, tenant=tenant)
             _remember_build_ids(result, known_build_ids, tenant=tenant)
+            import_completion.remember(
+                args, result, completion_endpoint, getattr(client, "access_token", None)
+            )
             if args.command == "billing":
                 _render_billing(result, args, as_json=False)
             else:
@@ -3011,6 +3098,12 @@ async def _run_session(
                 return 0
             _remember_run_ids(result, set(), tenant=args.tenant)
             _remember_build_ids(result, set(), tenant=args.tenant)
+            import_completion.remember(
+                args,
+                result,
+                getattr(args, "gsm_url", None),
+                getattr(client, "access_token", None),
+            )
             _render(
                 result,
                 as_json=args.json,

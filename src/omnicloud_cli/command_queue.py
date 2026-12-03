@@ -17,6 +17,7 @@ from prompt_toolkit.formatted_text import fragment_list_to_text
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.patch_stdout import patch_stdout
 
+from omnicloud_cli import import_completion
 from omnicloud_cli.completion import CustomerCompleter
 from omnicloud_cli.gsm_connection import DevModeForbiddenError
 from omnicloud_cli.keycloak_auth import AuthenticationError
@@ -148,6 +149,17 @@ class CommandQueue:
         self.clock = SimulationClock(self)
         if self.transport is not None:
             self.transport.invalidate = self.notify
+
+    def import_hints(self):
+        clients = self.mode_clients.get(self.status.mode)
+        identity = (
+            import_completion.identity_for_token(
+                getattr(clients[0], "access_token", None)
+            )
+            if clients
+            else None
+        )
+        return import_completion.hints(getattr(self.options, "gsm_url", None), identity)
 
     def _status_credentials(self):
         client = self.clients[0] if self.clients else None
@@ -629,6 +641,12 @@ class CommandQueue:
             cli._remember_build_ids(
                 result, self.known_build_ids, tenant=self.options.tenant
             )
+            import_completion.remember(
+                record.args,
+                result,
+                getattr(self.options, "gsm_url", None),
+                getattr(client, "access_token", None),
+            )
             if self.render is not None:
                 self.render(record)
             else:
@@ -788,7 +806,10 @@ async def inline_queue_prompt(options, status, transport, session_options):
 
     session = PromptSession(
         completer=CustomerCompleter(
-            queue.known_run_ids, queue.known_build_ids, queue_controls=True
+            queue.known_run_ids,
+            queue.known_build_ids,
+            queue_controls=True,
+            import_hints=queue.import_hints,
         ),
         bottom_toolbar=queue.formatted_label,
         style=TERMINAL_STYLE,

@@ -166,6 +166,7 @@ class Workspace:
                 self.queue.known_run_ids,
                 self.queue.known_build_ids,
                 queue_controls=True,
+                import_hints=self.queue.import_hints,
             ),
             complete_while_typing=True,
             accept_handler=self.accept,
