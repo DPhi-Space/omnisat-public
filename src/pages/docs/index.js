@@ -7,6 +7,8 @@ const paths = [
   ["Space environment and simulation", "Learn how Softsat models communication, imaging, and shared spacecraft resources.", "/docs/concepts/space-environment"]
 ];
 
+const accessFormUrl = "https://forms.cloud.microsoft/e/m6kfMzYx7M";
+
 const captureImage = "/img/conops-capture.webp";
 const segmentationImage = "/img/conops-segmentation.webp";
 const spacecraftImage = "/img/omnisat-earth.webp";
@@ -33,9 +35,14 @@ export default function Home() {
               <p className="hero__copy">
                 Develop and test space applications in the OmniCloud test environment. Start with no previous OmniCloud knowledge.
               </p>
-              <Link className="button button--lg hero__cta" to="/docs/getting-started">
-                Getting started
-              </Link>
+              <div className="hero__actions">
+                <Link className="button button--lg hero__cta" to="/docs/getting-started">
+                  Getting started
+                </Link>
+                <a className="button button--lg hero__cta" href={accessFormUrl} target="_blank" rel="noopener noreferrer" aria-label="Request access (opens in a new tab)">
+                  Request access
+                </a>
+              </div>
             </div>
           </div>
         </section>

@@ -350,3 +350,9 @@
     padding-right: 1.5rem;
   }
 }
+
+.hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
