@@ -123,6 +123,27 @@ def make_workspace(monkeypatch):
     return factory
 
 
+@pytest.mark.parametrize("opened", [True, False])
+def test_dashboard_bypasses_paused_queue(make_workspace, monkeypatch, opened):
+    browser = Mock(return_value=opened)
+    monkeypatch.setattr(cli.webbrowser, "open_new_tab", browser)
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        view.queue.options.gsm_url = cli.GROUND
+        view.queue.pause_reason = "user"
+
+        view.handle("dashboard")
+
+        browser.assert_called_once_with("https://ground.public.dphispace.com/grafana/")
+        assert view.queue.records == []
+        assert view.queue.pause_reason == "user"
+        transcript = "\n".join(view.command_lines)
+        assert ("Could not open a browser" in transcript) == (not opened)
+        assert ("https://ground.public.dphispace.com/grafana/" in transcript) == (
+            not opened
+        )
+
+
 async def test_orbital_snapshot_bypasses_onboard_queue(make_workspace, monkeypatch):
     from test_orbit import snapshot
 

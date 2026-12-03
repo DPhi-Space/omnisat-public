@@ -10,6 +10,7 @@ import socket
 import ssl
 import sys
 import time
+import webbrowser
 from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import datetime
@@ -59,6 +60,7 @@ _RESET = "\033[0m"
 
 _COMPONENT_COLORS = ("cyan", "magenta", "green", "yellow", "blue", "red")
 _COMMANDS = (
+    "dashboard",
     "telemetry",
     "billing",
     "bl",
@@ -513,6 +515,9 @@ def _add_command_parsers(
         required=required,
         title="commands",
         metavar="COMMAND",
+    )
+    commands.add_parser(
+        "dashboard", help="Open the spacecraft dashboard in your browser"
     )
     telemetry = _alias_parser(
         commands, "telemetry", help="Read simulated orbital state through GSM"
@@ -2588,6 +2593,9 @@ async def _prompt(
                     pass
                 continue
             args = parser.parse_args(words)
+            if args.command == "dashboard":
+                _open_dashboard()
+                continue
             if args.command == "exec":
                 console.print(
                     "run exec must be run directly from a terminal: "
@@ -2662,7 +2670,22 @@ def _confirm_storage_delete(args: argparse.Namespace) -> None:
         raise RuntimeError("Deletion cancelled; no DELETE request was submitted")
 
 
+def _open_dashboard(endpoint: str | None = None) -> None:
+    url = _DASHBOARD_URLS.get(endpoint or GROUND)
+    if url is None:
+        raise ValueError("No dashboard is configured for the selected spacecraft.")
+    try:
+        opened = webbrowser.open_new_tab(url)
+    except (OSError, webbrowser.Error):
+        opened = False
+    if not opened:
+        raise ValueError(f"Could not open a browser. Open {url} manually.")
+
+
 async def _run(args: argparse.Namespace) -> int:
+    if args.command == "dashboard":
+        _open_dashboard(getattr(args, "gsm_url", None))
+        return 0
     if args.command == "logout":
         async with httpx.AsyncClient(trust_env=False) as client:
             await PublicLogin(client).logout()
@@ -2884,6 +2907,7 @@ _SPACECRAFT_ENDPOINTS = {
     "thor-devkit-stable": GROUND,
     "thor-devkit-01": "https://ground-devkit-01.public.dphispace.com",
 }
+_DASHBOARD_URLS = {GROUND: "https://ground.public.dphispace.com/grafana/"}
 
 
 def _parser() -> argparse.ArgumentParser:

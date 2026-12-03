@@ -1,9 +1,70 @@
 import json
 import sys
+from unittest.mock import Mock
 
 import pytest
 
 from omnicloud_cli import command_line
+
+
+@pytest.mark.parametrize(
+    "target",
+    [[], ["--spacecraft", "thor-devkit-stable"], ["--endpoint", command_line.GROUND]],
+)
+def test_dashboard_opens_in_one_shot_without_service_session(
+    monkeypatch, tmp_path, target
+):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["omnicloud-cli", *target, "--json", "dashboard"])
+    browser = Mock(return_value=True)
+    session = Mock(side_effect=AssertionError("dashboard must launch locally"))
+    monkeypatch.setattr(command_line.webbrowser, "open_new_tab", browser)
+    monkeypatch.setattr(command_line, "_run_session", session)
+
+    command_line.main()
+
+    browser.assert_called_once_with("https://ground.public.dphispace.com/grafana/")
+    session.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("config", "browser_available", "message"),
+    [
+        ({}, False, "https://ground.public.dphispace.com/grafana/"),
+        ({}, OSError(), "https://ground.public.dphispace.com/grafana/"),
+        (
+            {"endpoint": "https://ground-devkit-01.public.dphispace.com"},
+            True,
+            "No dashboard is configured for the selected spacecraft.",
+        ),
+    ],
+)
+def test_dashboard_failure(
+    monkeypatch, tmp_path, capsys, config, browser_available, message
+):
+    config_file = tmp_path / "config.json"
+    config_file.write_text(json.dumps(config))
+    monkeypatch.setattr(
+        sys, "argv", ["omnicloud-cli", "--config", str(config_file), "dashboard"]
+    )
+    browser = Mock(return_value=browser_available)
+    if isinstance(browser_available, OSError):
+        browser.side_effect = browser_available
+    monkeypatch.setattr(command_line.webbrowser, "open_new_tab", browser)
+
+    with pytest.raises(SystemExit) as error:
+        command_line.main()
+
+    assert error.value.code == 1
+    assert message in capsys.readouterr().err
+    assert browser.call_count == (0 if config else 1)
+
+
+def test_dashboard_help_and_completion():
+    assert "dashboard" in command_line._parser().format_help()
+    assert command_line._completion_candidates("dash", "dash", set(), set()) == [
+        "dashboard"
+    ]
 
 
 @pytest.mark.parametrize("endpoint_key", ["endpoint", "gsm_url"])

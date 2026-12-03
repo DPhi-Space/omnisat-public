@@ -4,6 +4,9 @@ The customer command shell submits service commands and reports their outcomes.
 
 ## Language
 
+**Spacecraft dashboard**:
+The Grafana view of telemetry for a selected spacecraft.
+
 **Operation**:
 A submitted service action with a globally unique session ID, captured mode, and isolated execution state.
 
