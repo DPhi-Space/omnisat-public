@@ -42,3 +42,33 @@ The build reads the live storage volume when the builder starts. Do not modify
 its Dockerfile or context until the build finishes. Build arguments are visible
 configuration, not secrets. OmniCloud rejects argument names that resemble
 passwords, tokens, credentials, or secrets.
+
+## Build dependencies
+
+Connected dependency fetching is enabled separately for Docker base images,
+Python wheels, and APT packages. Your tenant may have access to some or all of
+these dependency types. For each enabled type, OmniCloud reuses cached
+dependencies and fetches eligible dependencies on a cache miss. The first
+build with a new dependency may take longer.
+
+| Dependency | What to use in your Dockerfile | Where OmniCloud fetches it |
+| --- | --- | --- |
+| Docker base image | `FROM registry.dphi.space/base/<image>:<tag>` | Linux ARM64 Docker Official Images on Docker Hub |
+| Python package | `pip install <package>` | Public PyPI, compatible wheels only |
+| Debian package | `apt-get update` and `apt-get install <package>` on Debian 12 Bookworm | Signed Debian archives at `deb.debian.org` for `main`, updates, and security |
+| Ubuntu package | `apt-get update` and `apt-get install <package>` on Ubuntu 24.04 Noble | Signed Ubuntu ARM64 archives at `ports.ubuntu.com` for `main`, updates, and security |
+
+This example requires all three dependency types to be enabled for your tenant.
+It uses a shared Debian-based Python image, a Python wheel, and a Debian package.
+
+```dockerfile
+FROM registry.dphi.space/base/python:3.12-slim-bookworm
+
+RUN pip install six==1.17.0
+
+RUN apt-get update && apt-get install -y hello \
+    && rm -rf /var/lib/apt/lists/*
+```
+
+If a dependency is unavailable, use `build logs BUILD-ID` to identify it.
+Share the Build ID and the exact image tag or package version with support.

@@ -40,6 +40,9 @@ workloads, and current Workload Definition references are protected. See the
 
 ## 2. Uplink the build context
 
+Check the [supported build dependencies](../concepts/images.md#build-dependencies)
+when choosing a base image or adding packages to your Dockerfile.
+
 Uplink the Dockerfile and application into one remote directory:
 
 ```text
