@@ -40,6 +40,9 @@ workloads, and current Workload Definition references are protected. See the
 
 ## 2. Uplink the build context
 
+Review the [build dependency guidance](../concepts/images.md#build-dependencies)
+when preparing a workload for flight.
+
 Uplink the Dockerfile and application into one remote directory:
 
 ```text

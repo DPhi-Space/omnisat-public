@@ -42,3 +42,21 @@ The build reads the live storage volume when the builder starts. Do not modify
 its Dockerfile or context until the build finishes. Build arguments are visible
 configuration, not secrets. OmniCloud rejects argument names that resemble
 passwords, tokens, credentials, or secrets.
+
+## Build dependencies
+
+### Ground development
+
+During ground development on engineering models, OmniCloud can fetch eligible
+build dependencies from these upstream sources:
+
+- Linux ARM64 base images from [Docker Official Images on Docker Hub](https://hub.docker.com/search?image_filter=official).
+- Compatible Python wheels from the [Python Package Index (PyPI)](https://pypi.org/).
+- Signed Debian 12 (Bookworm) packages from the [Debian archives](https://deb.debian.org/).
+- Signed Ubuntu 24.04 (Noble) ARM64 packages from the [Ubuntu Ports archive](https://ports.ubuntu.com/ubuntu-ports/).
+
+### Flight model
+
+The onboard dependency cache is finalized before flight. Send any special
+dependency requests to our operators before flight, including the exact version
+or image tag your workload needs.
