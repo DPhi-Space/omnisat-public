@@ -10,6 +10,7 @@ import httpx
 from prompt_toolkit.formatted_text import fragment_list_to_text
 
 from omnicloud_cli.status_display import status_fragments
+from omnicloud_cli.support import VERSION_HEADER, annotate, ground_request_id
 
 
 class DevModeForbiddenError(RuntimeError):
@@ -49,7 +50,11 @@ class GSMStatus:
 
     async def _poll(self, token, refresh):
         url = self.url + "/gsm/status"
-        headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+        headers = {
+            "Authorization": "Bearer " + token,
+            "Accept": "application/json",
+            **VERSION_HEADER,
+        }
         response = await self.client.get(url, headers=headers)
         if response.status_code == 401 and refresh is not None:
             if self.credentials()[1] is not refresh:
@@ -228,8 +233,13 @@ class GSMTransport(httpx.AsyncBaseTransport):
             raise ValueError(
                 "Ground request destination does not match the configured origin"
             )
+        last_request_id = None
         while True:
-            await self.wait()
+            try:
+                await self.wait()
+            except RuntimeError as error:
+                raise annotate(error, request_id=last_request_id) from None
+            request.headers.update(VERSION_HEADER)
             request.headers["X-GSM-Mode"] = self.mode
             request.headers["Accept"] = "application/json"
             timeouts = request.extensions.setdefault("timeout", {})
@@ -245,12 +255,17 @@ class GSMTransport(httpx.AsyncBaseTransport):
                 self.invalidate()
             try:
                 response = await self.transport.handle_async_request(request)
-            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
-                raise self.unsent() from None
+            except (
+                httpx.ConnectError,
+                httpx.ConnectTimeout,
+                httpx.PoolTimeout,
+            ) as error:
+                raise annotate(self.unsent(), cause=error) from None
             except httpx.TransportError:
                 raise RuntimeError(
                     "Outcome unknown: execution may have occurred, but its response may have been lost. Do not automatically retry."
                 ) from None
+            last_request_id = ground_request_id(response)
             dispatch = response.headers.get("X-GSM-Dispatch")
             if (
                 self.mode == "dev"
@@ -267,7 +282,10 @@ class GSMTransport(httpx.AsyncBaseTransport):
                     and payload.get("error_code") == "dev_mode_forbidden"
                 ):
                     await response.aclose()
-                    raise DevModeForbiddenError(retry_safe=self.dispatched == 0)
+                    raise annotate(
+                        DevModeForbiddenError(retry_safe=self.dispatched == 0),
+                        response=response,
+                    )
             if dispatch == "not-sent" and response.status_code in (502, 503):
                 await response.aclose()
                 if (
@@ -285,17 +303,20 @@ class GSMTransport(httpx.AsyncBaseTransport):
                     if self.remaining is not None:
                         self.remaining -= time.monotonic() - started
                     continue
-                raise self.unsent()
+                raise annotate(self.unsent(), response=response)
             if dispatch == "outcome-unknown":
                 await response.aclose()
-                raise RuntimeError(
-                    "Outcome unknown: execution may have occurred, but its response may have been lost. Do not automatically retry."
+                raise annotate(
+                    RuntimeError(
+                        "Outcome unknown: execution may have occurred, but its response may have been lost. Do not automatically retry."
+                    ),
+                    response=response,
                 )
             self.dispatched += int(
                 response.status_code < 400 and "/keycloak/" not in request.url.path
             )
             if response.status_code < 400:
-                response.stream = OutcomeStream(response.stream)
+                response.stream = OutcomeStream(response.stream, last_request_id)
             return response
 
     async def aclose(self):
@@ -304,16 +325,21 @@ class GSMTransport(httpx.AsyncBaseTransport):
 
 
 class OutcomeStream(httpx.AsyncByteStream):
-    def __init__(self, stream):
+    def __init__(self, stream, request_id=None):
         self.stream = stream
+        self.request_id = request_id
 
     async def __aiter__(self):
         try:
             async for chunk in self.stream:
                 yield chunk
-        except httpx.TransportError:
-            raise RuntimeError(
-                "Outcome unknown: execution may have occurred, but its response may have been lost. Do not automatically retry."
+        except httpx.TransportError as error:
+            raise annotate(
+                RuntimeError(
+                    "Outcome unknown: execution may have occurred, but its response may have been lost. Do not automatically retry."
+                ),
+                cause=error,
+                request_id=self.request_id,
             ) from None
 
     async def aclose(self):
