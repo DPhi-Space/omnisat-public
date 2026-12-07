@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import httpx
 
 from omnicloud_cli.keycloak_auth import refresh_after_response
+from omnicloud_cli.support import annotate
 from omnicloud_cli.transfer_progress import report
 
 
@@ -18,16 +19,22 @@ class TransferGate:
     @staticmethod
     def check(response, *, submission=False):
         if response.status_code in {404, 405}:
-            raise RuntimeError(
-                "This endpoint requires an upgrade for REAL transfers."
-                if submission
-                else "Transfer ticket unavailable; the service may have restarted. Explicitly resubmit."
+            raise annotate(
+                RuntimeError(
+                    "This endpoint requires an upgrade for REAL transfers."
+                    if submission
+                    else "Transfer ticket unavailable; the service may have restarted. Explicitly resubmit."
+                ),
+                response=response,
             )
         response.raise_for_status()
         value = response.json()
         if value["phase"] in {"failed", "expired", "canceled"}:
-            raise RuntimeError(
-                value.get("reason") or "Transfer ended; explicitly resubmit."
+            raise annotate(
+                RuntimeError(
+                    value.get("reason") or "Transfer ended; explicitly resubmit."
+                ),
+                response=response,
             )
         return value
 
@@ -74,7 +81,9 @@ class TransferGate:
         async def heartbeat():
             while True:
                 await asyncio.sleep(value.get("heartbeat_seconds", 5))
-                self.check(await self.ticket_request("POST", url + "/keepalive", headers))
+                self.check(
+                    await self.ticket_request("POST", url + "/keepalive", headers)
+                )
 
         try:
             async with asyncio.TaskGroup() as tasks:
@@ -93,7 +102,9 @@ class TransferGate:
                             queue_position=value["queue_position"],
                         )
                         await asyncio.sleep(1)
-                        value = self.check(await self.ticket_request("GET", url, headers))
+                        value = self.check(
+                            await self.ticket_request("GET", url, headers)
+                        )
                     yield url, headers, value
                 finally:
                     keepalive.cancel()
@@ -129,14 +140,21 @@ class TransferGate:
                 response.raise_for_status()
             except httpx.HTTPStatusError as error:
                 if error.response.status_code < 500:
-                    raise RuntimeError(
-                        f"Upload rejected (HTTP {error.response.status_code}): "
-                        + error.response.text[:500]
-                        + ". Explicit retry restarts simulated progress."
+                    raise annotate(
+                        RuntimeError(
+                            f"Upload rejected (HTTP {error.response.status_code}): "
+                            + error.response.text[:500]
+                            + ". Explicit retry restarts simulated progress."
+                        ),
+                        response=error.response,
                     ) from None
-                raise RuntimeError(self.unknown_upload()) from None
-            except httpx.HTTPError:
-                raise RuntimeError(self.unknown_upload()) from None
+                raise annotate(
+                    RuntimeError(self.unknown_upload()), response=error.response
+                ) from None
+            except httpx.HTTPError as error:
+                raise annotate(
+                    RuntimeError(self.unknown_upload()), cause=error
+                ) from None
 
     @staticmethod
     def unknown_upload():
@@ -182,13 +200,19 @@ class TransferGate:
                     async for chunk in response.aiter_bytes(16 * 1024):
                         count += len(chunk)
                         if count > total:
-                            raise RuntimeError(
-                                "Download size changed; explicitly resubmit."
+                            raise annotate(
+                                RuntimeError(
+                                    "Download size changed; explicitly resubmit."
+                                ),
+                                response=response,
                             )
                         await asyncio.to_thread(destination.write, chunk)
                         report(progress, "downlink", count, total, "receiving")
                     if count != total:
-                        raise RuntimeError("Download incomplete; explicitly resubmit.")
+                        raise annotate(
+                            RuntimeError("Download incomplete; explicitly resubmit."),
+                            response=response,
+                        )
                     report(progress, "downlink", count, total, "saving")
                     return count
             raise RuntimeError("Downlink authentication retry failed")

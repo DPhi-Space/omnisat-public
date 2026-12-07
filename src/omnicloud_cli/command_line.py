@@ -46,6 +46,7 @@ from omnicloud_cli.status_display import (
     mode_text,
     prompt_fragments,
 )
+from omnicloud_cli.support import VERSION_HEADER, diagnostic, ground_request_id
 from omnicloud_cli.tls import PLATFORM_CA_PATHS as _PLATFORM_CA_PATHS
 from omnicloud_cli.tls import tls_context
 from omnicloud_cli.transfer_progress import TransferCallback
@@ -312,6 +313,15 @@ def _format_error(error: Exception) -> str:
         ) or error.response.headers.get("x-correlation-id")
         if correlation_id:
             context.append(f"Correlation ID: {correlation_id}")
+    request_id = (
+        ground_request_id(error.response)
+        if isinstance(error, httpx.HTTPStatusError)
+        else getattr(error, "ground_request_id", None)
+    )
+    if request_id:
+        context.append(f"GSM request ID: {request_id}")
+    elif reason := getattr(error, "ground_diagnostic", None) or diagnostic(error):
+        context.append(f"Local diagnostic: {reason}")
     summary = f"Error [{type(error).__name__}]: {message}"
     return "\n".join([summary, *context])
 
@@ -1341,6 +1351,7 @@ async def _session(
                         "Bearer " + authenticator.tokens.access_token
                     )
                     request.headers["Accept"] = "application/json"
+                    request.headers.update(VERSION_HEADER)
 
                 transfer_http.event_hooks["request"].append(apply_ground_identity)
 

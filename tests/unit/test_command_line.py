@@ -843,6 +843,26 @@ def test_error_formatting_includes_safe_http_diagnostics():
     )
 
 
+def test_ground_request_id_is_reported_only_in_canonical_form():
+    request = httpx.Request("GET", "https://ground.example/gsm/status")
+    response = httpx.Response(503, request=request)
+    error = httpx.HTTPStatusError("request failed", request=request, response=response)
+    response.headers["X-Request-ID"] = "a" * 32
+
+    assert "GSM request ID: " + "a" * 32 in command_line._format_error(error)
+
+    response.headers["X-Request-ID"] = "untrusted"
+    assert "GSM request ID" not in command_line._format_error(error)
+
+
+def test_ground_diagnostics_find_a_wrapped_dns_failure():
+    import socket
+
+    error = httpx.ConnectError("connection unavailable")
+    error.__cause__ = socket.gaierror("lookup failed")
+    assert "Local diagnostic: DNS lookup failed" in command_line._format_error(error)
+
+
 @pytest.mark.asyncio
 async def test_gateway_dns_failure_does_not_start_a_customer_session(monkeypatch):
     monkeypatch.setattr(
