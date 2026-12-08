@@ -4,5 +4,13 @@
   "dependencies": {
     "docusaurus-plugin-mcp-server": "2.7.2",
     "zod": "4.6.7"
+  },
+  "overrides": {
+    "@gleanwork/mcp-config-schema": {
+      "glob": {
+        ".": "14.0.8",
+        "minimatch": "11.0.11"
+      }
+    }
   }
 }
