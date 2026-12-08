@@ -244,7 +244,10 @@ test('the homepage and workload guide lead readers to concepts and Run ID recove
   assert.match(home, /<a\b[^>]*class="navbar__brand"[^>]*href="\/docs"/);
   for (const [route, title] of [
     ['/docs/getting-started', 'Getting started'],
-    ['/docs/guides/workloads', 'Run workloads'],
+    ['/docs/guides/workloads', 'Run a workload'],
+    ['/docs/guides/image-builds-storage', 'Build an image'],
+    ['/docs/guides/image-builds-storage#6-downlink-the-artifact', 'Retrieve a file'],
+    ['/docs/guides/troubleshooting', 'Troubleshoot a run'],
     ['/docs/concepts/space-environment', 'Space environment and simulation'],
     ['/docs/concepts/capabilities', 'Pilot capabilities'],
     ['/docs/examples/conops-imaging', 'Full pipeline imaging to insight'],

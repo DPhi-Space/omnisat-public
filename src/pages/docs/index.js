@@ -3,7 +3,10 @@ import Layout from "@theme/Layout";
 
 const paths = [
   ["Getting started", "Install omnicloud-cli, connect to the pilot, and complete your first workload.", "/docs/getting-started"],
-  ["Run workloads", "Package your program, submit work, and understand every lifecycle phase.", "/docs/guides/workloads"],
+  ["Build an image", "Package your application for OmniCloud.", "/docs/guides/image-builds-storage"],
+  ["Run a workload", "Submit work and follow its progress.", "/docs/guides/workloads"],
+  ["Retrieve a file", "Downlink an artifact to your workstation.", "/docs/guides/image-builds-storage#6-downlink-the-artifact"],
+  ["Troubleshoot a run", "Diagnose failed or stalled runs.", "/docs/guides/troubleshooting"],
   ["Space environment and simulation", "Learn how Softsat models communication, imaging, and shared spacecraft resources.", "/docs/concepts/space-environment"]
 ];
 
@@ -44,6 +47,17 @@ export default function Home() {
                 </a>
               </div>
             </div>
+          </div>
+        </section>
+        <section className="container" aria-labelledby="common-tasks">
+          <h2 id="common-tasks">Common tasks</h2>
+          <div className="paths">
+            {paths.map(([title, copy, to]) => (
+              <Link className="path-card" to={to} key={title}>
+                <h3>{title}</h3>
+                <p>{copy}</p>
+              </Link>
+            ))}
           </div>
         </section>
         <section className="why container" aria-labelledby="imaging-conops">
@@ -87,14 +101,6 @@ export default function Home() {
             <p>
               Softsat simulates spacecraft behavior on the ground. Its simulation fidelity is continually improving. See <Link to="/docs/concepts/space-environment">Space environment and simulation</Link> before planning those workflows.
             </p>
-        </section>
-        <section className="paths container">
-          {paths.map(([title, copy, to]) => (
-            <Link className="path-card" to={to} key={title}>
-              <h2>{title}</h2>
-              <p>{copy}</p>
-            </Link>
-          ))}
         </section>
       </main>
     </Layout>
