@@ -53,7 +53,20 @@ dphi> storage files default builds/demo
 
 ## 3. Start the image build
 
-The included build request points at those uplinked paths:
+Use `docs/examples/build-storage/image-build.yaml` to submit the build:
+
+```yaml
+volume: default
+dockerfilePath: builds/demo/Dockerfile
+contextPath: builds/demo
+image:
+  repository: demo/hello
+  tag: v1
+```
+
+`dockerfilePath` and `contextPath` are relative to the remote `default` volume.
+They match the paths from the uplink step. Pass the local YAML file to
+`build create`:
 
 <BuildAccepted />
 
