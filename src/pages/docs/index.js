@@ -52,7 +52,7 @@ export default function Home() {
             </div>
           </div>
         </section>
-        <section className="container" aria-labelledby="common-tasks">
+        <section className="container common-tasks" aria-labelledby="common-tasks">
           <h2 id="common-tasks">Common tasks</h2>
           <div className="paths">
             {paths.map(([title, copy, to]) => (
