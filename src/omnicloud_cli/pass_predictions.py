@@ -15,7 +15,8 @@ class PassPredictions:
         self.queue = queue
         self.value = None
         self.task = None
-        self.last_refresh = float("-inf")
+        self.next_refresh = float("-inf")
+        self.retry_delay = 2
         self.identity = None
         self.unsupported = False
         self.received = None
@@ -66,14 +67,15 @@ class PassPredictions:
         identity = (token, q.status.mode)
         if self.identity != identity:
             self.value = None
-            self.last_refresh = float("-inf")
+            self.next_refresh = float("-inf")
+            self.retry_delay = 2
             self.identity = identity
         headers = {"Authorization": "Bearer " + token, "X-GSM-Mode": q.status.mode}
         base = q.status.url + "/gsm/predictions/passes"
-        refresh = time.monotonic() - self.last_refresh >= 60
+        refresh = time.monotonic() >= self.next_refresh
+        retry = False
         try:
             if refresh:
-                self.last_refresh = time.monotonic()
                 response = await http.post(base + "/refresh", headers=headers)
             else:
                 response = await http.get(base, headers=headers)
@@ -124,9 +126,18 @@ class PassPredictions:
                 "refresh_pending": "forecast updating",
                 "run_changed": "forecast updating",
             }.get(value.get("reason"), "forecast unavailable")
+            retry = value["status"] == "unavailable" and value.get("reason") in {
+                "refresh_pending",
+                "run_changed",
+                "source_unavailable",
+            }
+            if not refresh and self.retry_delay > 2 and value["status"] == "current":
+                self.next_refresh = time.monotonic() + 60
+                self.retry_delay = 2
             self.value = value
             self.received = time.monotonic()
         except httpx.HTTPStatusError as exc:
+            retry = 500 <= exc.response.status_code < 600
             self.value = None
             self.unavailable_reason = {
                 401: "sign-in expired",
@@ -137,9 +148,13 @@ class PassPredictions:
         except AuthenticationError:
             self.value = None
             self.unavailable_reason = "sign-in expired"
-        except (httpx.HTTPError, ValueError, TypeError, KeyError):
+        except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+            retry = isinstance(exc, httpx.RequestError)
             self.value = None
             self.unavailable_reason = "forecast unavailable"
+        if refresh:
+            self.next_refresh = time.monotonic() + (self.retry_delay if retry else 60)
+            self.retry_delay = min(self.retry_delay * 2, 15) if retry else 2
         q.invalidate()
 
     def band_fragments(self, band, width, indent=0):
