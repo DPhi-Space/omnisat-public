@@ -32,7 +32,7 @@ def test_notice(tmp_path, monkeypatch, capsys, result):
     ]
     assert git.call_args.kwargs["timeout"] == 3
     assert capsys.readouterr().err == (
-        f"\n[WARNING] Official OmniCloud main is at {remote}. This checkout is at {local}.\n\n"
+        f"\n[WARNING] Official OmniCloud main is at {remote[:7]}. This checkout is at {local[:7]}.\n\n"
         if result == "different"
         else ""
     )
@@ -124,4 +124,4 @@ def test_notice_preserves_dirty_detached_fork(tmp_path, monkeypatch, capsys):
         git("status", "--porcelain"),
     )
     assert (tmp_path / "pyproject.toml").read_text() == "# local changes\n"
-    assert before[0] in capsys.readouterr().err
+    assert before[0][:7] in capsys.readouterr().err

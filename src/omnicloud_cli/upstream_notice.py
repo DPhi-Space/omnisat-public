@@ -45,8 +45,8 @@ def show_upstream_notice() -> None:
         console = Console(stderr=True)
         console.print()
         console.print(
-            f"[WARNING] Official OmniCloud main is at {upstream}. "
-            f"This checkout is at {local}.",
+            f"[WARNING] Official OmniCloud main is at {upstream[:7]}. "
+            f"This checkout is at {local[:7]}.",
             style="bold yellow",
             markup=False,
             highlight=False,
