@@ -364,3 +364,24 @@
   flex-wrap: wrap;
   gap: 1rem;
 }
+
+.navbar-github-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+  min-width: 2.5rem;
+  font-size: 0;
+}
+
+.navbar-github-link::before {
+  content: "";
+  width: 1.375rem;
+  height: 1.375rem;
+  background-color: currentColor;
+  mask: url("/img/github-mark.svg") center / contain no-repeat;
+}
+
+.navbar-github-link > svg {
+  display: none;
+}

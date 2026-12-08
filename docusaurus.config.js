@@ -104,9 +104,9 @@ const config = {
         },
         {
           href: "https://github.com/DPhi-Space/omnisat-public",
-          label: "Go to Git",
+          label: "GitHub",
           position: "right",
-          className: "button button--secondary button--outline"
+          className: "navbar-github-link"
         }
       ]
     },
