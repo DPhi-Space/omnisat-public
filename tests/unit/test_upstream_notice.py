@@ -32,7 +32,7 @@ def test_notice(tmp_path, monkeypatch, capsys, result):
     ]
     assert git.call_args.kwargs["timeout"] == 3
     assert capsys.readouterr().err == (
-        f"Official OmniCloud main is at {remote}. This checkout is at {local}.\n"
+        f"\n[WARNING] Official OmniCloud main is at {remote}. This checkout is at {local}.\n\n"
         if result == "different"
         else ""
     )

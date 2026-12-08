@@ -3,8 +3,9 @@
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
+
+from rich.console import Console
 
 _OFFICIAL_REPO = "https://github.com/DPhi-Space/omnisat-public.git"
 _MAIN = "refs/heads/main"
@@ -41,7 +42,14 @@ def show_upstream_notice() -> None:
         return
     upstream, _, ref = remote.partition("\t")
     if ref == _MAIN and _SHA.fullmatch(upstream) and upstream != local:
-        print(
-            f"Official OmniCloud main is at {upstream}. This checkout is at {local}.",
-            file=sys.stderr,
+        console = Console(stderr=True)
+        console.print()
+        console.print(
+            f"[WARNING] Official OmniCloud main is at {upstream}. "
+            f"This checkout is at {local}.",
+            style="bold yellow",
+            markup=False,
+            highlight=False,
+            soft_wrap=True,
         )
+        console.print()
