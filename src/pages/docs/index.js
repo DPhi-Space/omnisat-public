@@ -12,6 +12,7 @@ const accessFormUrl = "https://forms.cloud.microsoft/e/m6kfMzYx7M";
 const captureImage = "/img/conops-capture.webp";
 const segmentationImage = "/img/conops-segmentation.webp";
 const spacecraftImage = "/img/omnisat-earth.webp";
+const spacecraftMobileImage = "/img/omnisat-earth-mobile.webp";
 
 export default function Home() {
   return (
@@ -24,9 +25,11 @@ export default function Home() {
           <img
             className="hero__image"
             src={spacecraftImage}
+            srcSet={`${spacecraftMobileImage} 896w, ${spacecraftImage} 1920w`}
+            sizes="100vw"
             alt="OmniSat spacecraft above Earth"
-            width="1400"
-            height="788"
+            width="1920"
+            height="1080"
           />
           <div className="hero__grid">
             <p className="eyebrow">OMNICLOUD / CONTROLLED PILOT</p>
