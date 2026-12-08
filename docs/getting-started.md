@@ -128,6 +128,22 @@ from the repository folder with:
 ./run.sh
 ```
 
+When you open the interactive CLI, it briefly checks the official repository.
+If its `main` commit differs from your checkout, the CLI prints both commit
+IDs and continues signing in.
+
+To update a clean `main` checkout whose `origin` is the official repository,
+run these commands from your repository directory:
+
+```bash
+git pull --ff-only origin main
+.venv/bin/python -m pip install -e .
+```
+
+If you have local changes, local commits, or a fork, review the changes on
+[official main](https://github.com/DPhi-Space/omnisat-public/tree/main)
+before integrating them.
+
 To leave the client, type `quit` (or `exit`, or press Ctrl-D).
 
 :::warning

@@ -50,6 +50,7 @@ from omnicloud_cli.support import VERSION_HEADER, diagnostic, ground_request_id
 from omnicloud_cli.tls import PLATFORM_CA_PATHS as _PLATFORM_CA_PATHS
 from omnicloud_cli.tls import tls_context
 from omnicloud_cli.transfer_progress import TransferCallback
+from omnicloud_cli.upstream_notice import show_upstream_notice
 
 console = OutputConsole()
 _DEFAULT_GSM_URL = "https://ground.public.dphispace.com"
@@ -3328,6 +3329,14 @@ def main() -> None:
                     "Service endpoint must be an HTTP(S) origin without credentials, path, query or fragment."
                 )
             parsed.gsm_url = parsed.gsm_url.rstrip("/")
+        if (
+            parsed.command is None
+            and not parsed.json
+            and not os.environ.get("_ARGCOMPLETE")
+            and sys.stdin.isatty()
+            and sys.stdout.isatty()
+        ):
+            show_upstream_notice()
         exit_code = asyncio.run(_run(parsed))
         if exit_code:
             parser.exit(exit_code)
