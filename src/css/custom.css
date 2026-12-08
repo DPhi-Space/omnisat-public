@@ -222,6 +222,10 @@
   max-width: 720px;
 }
 
+.common-tasks {
+  padding-top: clamp(2rem, 4vw, 4rem);
+}
+
 .paths {
   display: grid;
   gap: 1rem;
