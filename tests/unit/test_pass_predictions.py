@@ -50,7 +50,7 @@ async def test_refresh_idle_cached_read_active_and_mode_identity():
         await predictions.poll(http)
         assert calls[-1].method == "POST"
         q.active = object()
-        predictions.last_refresh = float("-inf")
+        predictions.next_refresh = float("-inf")
         await predictions.poll(http)
         assert calls[-1].method == "POST"
         q.active = None
@@ -59,7 +59,7 @@ async def test_refresh_idle_cached_read_active_and_mode_identity():
         assert calls[-1].method == "GET"
         q.pending = []
         q.status.connection = "disconnected"
-        predictions.last_refresh = float("-inf")
+        predictions.next_refresh = float("-inf")
         await predictions.poll(http)
         assert calls[-1].method == "POST"
         q.status.mode = "dev"
@@ -211,3 +211,74 @@ async def test_forecast_auth_failure_explains_missing_pass():
     ) as http:
         await p.poll(http)
     assert "sign-in expired" in fragment_list_to_text(p.band_fragments("sband", 100))
+
+
+@pytest.mark.parametrize("recover_from_cache", [False, True])
+async def test_real_pending_refresh_recovers_without_contact(
+    monkeypatch, recover_from_cache
+):
+    clock = SimpleNamespace(now=100)
+    monkeypatch.setattr(
+        "omnicloud_cli.pass_predictions.time",
+        SimpleNamespace(monotonic=lambda: clock.now),
+    )
+    q = queue()
+    q.status.connection = "disconnected"
+    p = PassPredictions(q)
+    calls = []
+    current = forecast()
+    current["bands"]["xband"] = None
+
+    def upstream(request):
+        calls.append(request.method)
+        assert request.headers["x-gsm-mode"] == "real"
+        if clock.now >= (101 if recover_from_cache else 102):
+            return httpx.Response(200, json=current)
+        return httpx.Response(
+            200, json={"status": "unavailable", "reason": "refresh_pending"}
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as http:
+        await p.poll(http)
+        assert p.unavailable_reason == "forecast updating"
+        clock.now += 1
+        await p.poll(http)
+        if not recover_from_cache:
+            clock.now += 1
+            await p.poll(http)
+        assert calls == (
+            ["POST", "GET"] if recover_from_cache else ["POST", "GET", "POST"]
+        )
+        assert "Lausanne" in fragment_list_to_text(p.band_fragments("sband", 100))
+        assert "none in forecast" in fragment_list_to_text(
+            p.band_fragments("xband", 100)
+        )
+        clock.now += 59
+        await p.poll(http)
+        assert calls[-1] == "GET"
+        clock.now += 1
+        await p.poll(http)
+        assert calls[-1] == "POST"
+
+
+async def test_transient_refresh_backoff_is_capped(monkeypatch):
+    clock = SimpleNamespace(now=100)
+    monkeypatch.setattr(
+        "omnicloud_cli.pass_predictions.time",
+        SimpleNamespace(monotonic=lambda: clock.now),
+    )
+    p = PassPredictions(queue())
+    calls = []
+
+    def upstream(request):
+        calls.append(request.method)
+        return httpx.Response(503)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as http:
+        for delay in (2, 4, 8, 15, 15):
+            await p.poll(http)
+            due = clock.now + delay
+            clock.now = due - 1
+            await p.poll(http)
+            clock.now = due
+    assert calls == ["POST", "GET"] * 5
