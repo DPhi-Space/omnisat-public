@@ -27,21 +27,7 @@ for states and the [imaging guide](../guides/imaging.md) for a complete request.
 | `deadline` | Send an object with `kind: "expire_at"`. Supply `expire_at` as an ISO 8601 mission timestamp or omit that timestamp to use mission time plus two hours. |
 | `duration_s` | Optional line-imaging duration in seconds. The default is one second. The maximum is five seconds for high resolution and ten for low resolution. The reserved window also includes pointing, command, and any band-stagger time. |
 
-## Unsupported request options
-
-These options are recognized by the request schema. Admission returns HTTP
-`422` with the indicated JSON `detail` for an otherwise supported request.
-
-| Option | Meaning | Response detail | Supported request |
-| --- | --- | --- | --- |
-| `imaging.snapshot` | Requests snapshot frames using `frames` and `exposure_us`. | `snapshot` | Omit `snapshot` and use line imaging. |
-| `timing.kind=at_time` | Requests capture at the specified `timing.at` timestamp. | `at_time` | Use `timing.kind=asap` and omit `timing.at`. |
-| `delivery=live` | Selects live delivery. | `live` | Use `delivery=offline` and fetch the Delivered product. |
-
-For other HTTP `422` responses, inspect `detail` and check the request fields.
-For HTTP `404`, check the ID and the workload's Tenant. A cancellation can
-return HTTP `409` if the capture can no longer be cancelled. Read the current
-status before retrying.
+When setting the duration, bear in mind that 1 second corresponds to roughly 7 kilometers on ground along-track.
 
 ## Retrieve and verify a Delivered product
 
