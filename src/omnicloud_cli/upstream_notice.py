@@ -52,3 +52,8 @@ def show_upstream_notice() -> None:
         console.print()
         console.print(warning, soft_wrap=True)
         console.print()
+        console.print("Press Enter to continue.", style="bold")
+        try:
+            input()
+        except EOFError:
+            return

@@ -130,7 +130,7 @@ from the repository folder with:
 
 When you open the interactive CLI, it briefly checks the official repository.
 If its `main` commit differs from your checkout, the CLI prints both commit
-IDs and continues signing in.
+IDs. Press Enter to acknowledge the notice and continue signing in.
 
 To update a clean `main` checkout whose `origin` is the official repository,
 run these commands from your repository directory:

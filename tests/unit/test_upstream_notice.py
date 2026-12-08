@@ -23,8 +23,11 @@ def test_notice(tmp_path, monkeypatch, capsys, result):
     git = Mock(side_effect=[Mock(stdout=local), outcome])
     monkeypatch.setattr(upstream_notice.subprocess, "run", git)
 
+    acknowledge = Mock(return_value="")
+    monkeypatch.setattr("builtins.input", acknowledge)
     upstream_notice.show_upstream_notice()
 
+    assert acknowledge.call_count == (1 if result == "different" else 0)
     assert git.call_args.args[0][-3:] == [
         "--exit-code",
         upstream_notice._OFFICIAL_REPO,
@@ -32,7 +35,7 @@ def test_notice(tmp_path, monkeypatch, capsys, result):
     ]
     assert git.call_args.kwargs["timeout"] == 3
     assert capsys.readouterr().err == (
-        f"\n[WARNING] Official OmniCloud main is at {remote[:7]}. This checkout is at {local[:7]}.\n\n"
+        f"\n[WARNING] Official OmniCloud main is at {remote[:7]}. This checkout is at {local[:7]}.\n\nPress Enter to continue.\n"
         if result == "different"
         else ""
     )
@@ -117,6 +120,7 @@ def test_notice_preserves_dirty_detached_fork(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(upstream_notice, "__file__", str(tmp_path / "src/pkg/check.py"))
     monkeypatch.setattr(upstream_notice.subprocess, "run", intercept)
+    monkeypatch.setattr("builtins.input", lambda: "")
     upstream_notice.show_upstream_notice()
     assert before == (
         git("rev-parse", "HEAD"),
