@@ -55,6 +55,21 @@ build dependencies from these upstream sources:
 - Signed Debian 12 (Bookworm) packages from the [Debian archives](https://deb.debian.org/).
 - Signed Ubuntu 24.04 (Noble) ARM64 packages from the [Ubuntu Ports archive](https://ports.ubuntu.com/ubuntu-ports/).
 
+This ground-development example installs a Python wheel and a Debian package
+in the same image:
+
+```dockerfile
+FROM registry.dphi.space/base/python:3.12-slim-bookworm
+
+RUN python -m pip install --no-cache-dir pyserial==3.5
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tree \
+    && rm -rf /var/lib/apt/lists/*
+
+CMD ["sh", "-c", "python --version && python -c 'import serial; print(serial.__version__)' && tree --version"]
+```
+
 ### Flight model
 
 The onboard dependency cache is finalized before flight. Send any special
