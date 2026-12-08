@@ -40,7 +40,21 @@ const config = {
   projectName: "omnisat-public",
   trailingSlash: false,
   onBrokenLinks: "throw",
-  themes: ["@docusaurus/theme-mermaid"],
+  themes: [
+    "@docusaurus/theme-mermaid",
+    [
+      require.resolve("@easyops-cn/docusaurus-search-local"),
+      {
+        hashed: "filename",
+        language: "en",
+        docsRouteBasePath: "/docs",
+        indexDocs: true,
+        indexBlog: false,
+        indexPages: false,
+        searchBarPosition: "right"
+      }
+    ]
+  ],
   plugins: [require.resolve('./scripts/publication-plugin.cjs')],
   markdown: {
     mermaid: true,
