@@ -14,7 +14,6 @@ access can differ between tenants.
 | Imaging | Available | Capture Request API from a workload; an operator-approved OmniCloud test environment example selects a target and retrieves a verified TIFF Product. |
 | Current orbital state | Requires upgraded GSM | Read simulated position, velocity and ground location with `telemetry orbit`, including outside contact. |
 | Historical telemetry | Available | A finite workload queries retained metrics and logs for analysis, never current control. |
-| Full-pipeline imaging CONOPS | Available | Composes imaging, GPU segmentation, a capture-window record, LLM inference, and stored results. Current end-to-end validation is pending. |
 
 The [full-pipeline imaging CONOPS](../examples/conops-imaging/README.md) is a full and advanced example usage
 that showcases the full capabilities onboard OmniSat.

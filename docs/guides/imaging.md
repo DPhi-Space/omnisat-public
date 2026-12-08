@@ -38,8 +38,6 @@ Cancel with `POST /capture/cancel` while the capture is still `queued` or
 See the [Camera API reference](../reference/camera-api.md) for supported fields,
 authentication scopes, and admission errors.
 
-When setting the duration, bear in mind that 1 second corresponds to roughly 7 kilometers on ground along-track. Across-track width is fixed (12.3 kilometers for high resolution, 19.4 for low).
-
 Status responses may still echo unused schema fields as `null`; ignore them.
 
 ## What to expect
@@ -79,13 +77,17 @@ Pixel values come from **Sentinel-2 L2A**, treat products as demo / engineering 
   temporally consistent**.
 - Delivered products are **not orthorectified onto a UTM grid**. They follow the
   instrument pushbroom geometry.
-- Approximate ground sample distance: **1.5 m** for high resolution (`PAN`),
-  **10 m** for low resolution. Native 20 m / 60 m Sentinel bands are upsampled
-  onto the 10 m grid.
 - High-resolution detail is produced by a **super-resolution model** applied to
   Sentinel-2 data, then resampled to the commanded scene. It is **not**
   measured 1.5 m imagery and must **not** be treated as scientifically proven
   or scientifically valid data.
+
+Here are the supported configurations:
+
+| Resolution | Bands | GSD | Across-track swath |
+| --- | --- | --- | --- |
+| `high` | Panchromatic (`PAN`) | 1.5 m | 12.3 km |
+| `low` | Sentinel-2 L2A (`B01`, `B02`, `B03`, `B04`, `B05`, `B06`, `B07`, `B08` `B09`, `B8A`, `B11`, and `B12`) | 10 m | 19.4 km |
 
 ## Examples
 
