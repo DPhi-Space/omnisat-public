@@ -1382,3 +1382,32 @@ async def test_commands_scroll_while_frozen_and_reconcile_on_cancel(make_workspa
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_customer_telemetry_snapshots_bypass_onboard_queue(
+    make_workspace, monkeypatch
+):
+    from test_customer_telemetry import links, stations
+
+    calls = []
+
+    async def read(options, command, **kwargs):
+        calls.append(command.telemetry_command)
+        kwargs["render_snapshot"](
+            stations() if command.telemetry_command == "stations" else links()
+        )
+        return 0
+
+    monkeypatch.setattr(cli, "_run_telemetry", read)
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        view.queue.pause_reason = "user"
+        for command in ("telemetry stations", "telemetry links"):
+            view.handle(command)
+            await view.orbit_task
+        assert calls == ["stations", "links"]
+        assert not view.queue.records
+        assert view.queue.pause_reason == "user"
+        view.response_text()
+        assert "Simulated ground stations" in view.ansi
+        assert "Communication links" in view.ansi

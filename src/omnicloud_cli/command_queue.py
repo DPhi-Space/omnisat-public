@@ -65,7 +65,7 @@ def capture_inputs(args):
         )
     if args.command == "telemetry":
         raise ValueError(
-            "Orbital telemetry is a foreground read, not a queued onboard command."
+            "Ground telemetry is a foreground read, not a queued onboard command."
         )
     for name in ("workload", "request"):
         path = getattr(args, name, None)
@@ -860,7 +860,7 @@ async def inline_queue_prompt(options, status, transport, session_options):
                     else:
                         command = parser.parse_args(words)
                         if command.command == "telemetry":
-                            await cli._run_orbit(
+                            await cli._run_telemetry(
                                 options,
                                 command,
                                 password=queue.password,

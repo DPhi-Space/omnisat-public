@@ -34,7 +34,7 @@ the matching spacecraft role issued by the public sign-in service.
 | `build` | `b` | `create`, `list`, `history`, `get`, `logs`, `cancel`, `wait` |
 | `image` | `i` | `list`, `import` |
 | `storage` | `s` | `create`, `get`, `list`, `summary`, `delete`, `files`, `uplink`, `downlink` |
-| `telemetry` | — | `orbit` (optional `--watch`, `--json`) |
+| `telemetry` | — | `orbit`, `stations`, `links`. All accept `--json`. Orbit and links also accept `--watch`. |
 | `billing` | `bl` | `control get`, `plan`, `usage`, `statement current`, `statement list`, `statement get`, `statement history` |
 
 Run `help RESOURCE ACTION` in the interactive shell or this command without
@@ -69,6 +69,15 @@ It uses the default or explicitly configured GSM endpoint. Add `--watch` for upd
 Ctrl+C, or `--json` for a snapshot/JSON lines. It uses ground authentication and
 remains available outside contact. See [orbital telemetry](../guides/telemetry.md#current-orbital-state-through-gsm)
 for fields, reference frames, freshness and deployment requirements.
+
+## Ground stations and link observations
+
+`telemetry stations` lists the simulated stations in the selected run.
+`telemetry links` reads GEO ISL, S-band uplink, and X-band downlink separately.
+Both are foreground GSM reads and use the same ground sign-in as orbital
+telemetry. `telemetry links --watch --json` emits one JSON object per line until
+Ctrl+C. See [station and link telemetry](../guides/telemetry.md#ground-stations-and-link-observations-through-gsm)
+for payload fields, run matching, and freshness.
 
 ## Accepting work
 

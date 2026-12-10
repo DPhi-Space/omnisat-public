@@ -67,3 +67,13 @@ The human identity under which the onboard system authorizes and audits requests
 **Account Link**:
 An operator-approved association between a Customer Account and its onboard
 Tenant User in the same Tenant.
+
+**Station catalogue**:
+The verified simulated ground stations and their locations for one simulator run.
+
+**Band capability**:
+A verified radio band and direction configured for a station in the selected run.
+
+**Link observation**:
+A time-stamped report of GEO ISL or radio link state. A current radio observation
+may identify its active station within the same simulator run.
