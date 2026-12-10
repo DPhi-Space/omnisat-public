@@ -591,21 +591,31 @@ def _add_command_parsers(
     )
     commands.add_parser("docs", help="Open the OmniSat documentation in your browser")
     telemetry = _alias_parser(
-        commands, "telemetry", help="Read simulated orbital state through GSM"
+        commands, "telemetry", help="Read ground telemetry through GSM"
     )
     telemetry_commands = telemetry.add_subparsers(
         dest="telemetry_command", required=True
     )
-    orbit = telemetry_commands.add_parser(
-        "orbit", help="Read current simulated position and velocity"
-    )
-    orbit.add_argument("--watch", action="store_true", help="Update until Ctrl+C")
-    orbit.add_argument(
-        "--json",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help="Print a JSON snapshot or JSON lines in watch mode",
-    )
+    for name, description in (
+        ("orbit", "Read current simulated position and velocity"),
+        ("stations", "Read the simulated ground station catalogue"),
+        ("links", "Read current communication link observations"),
+    ):
+        resource = telemetry_commands.add_parser(name, help=description)
+        if name == "stations":
+            resource.set_defaults(watch=False)
+        else:
+            resource.add_argument(
+                "--watch", action="store_true", help="Update until Ctrl+C"
+            )
+        resource.add_argument(
+            "--json",
+            action="store_true",
+            default=argparse.SUPPRESS,
+            help="Print a JSON snapshot"
+            if name == "stations"
+            else "Print a JSON snapshot or JSON lines in watch mode",
+        )
     storage = _alias_parser(
         commands, "storage", aliases=["s"], help="Manage tenant storage"
     )
@@ -2952,7 +2962,7 @@ async def _run(args: argparse.Namespace) -> int:
             await PublicLogin(client).logout()
         return 0
     if args.command == "telemetry":
-        return await _run_orbit(args, args)
+        return await _run_telemetry(args, args)
     _confirm_storage_delete(args)
     if not getattr(args, "gsm_url", None):
         try:
@@ -2988,10 +2998,43 @@ async def _run_orbit(
 ):
     from omnicloud_cli.orbit import OrbitClient, orbital_view
 
+    return await _run_ground_read(
+        options,
+        command,
+        client_factory=OrbitClient,
+        view=orbital_view,
+        render_snapshot=render_snapshot,
+        authenticator=authenticator,
+    )
+
+
+async def _run_telemetry(options, command, **kwargs):
+    if command.telemetry_command == "orbit":
+        return await _run_orbit(options, command, **kwargs)
+
+    from functools import partial
+
+    from omnicloud_cli.customer_telemetry import CustomerTelemetryClient, customer_view
+
+    return await _run_ground_read(
+        options,
+        command,
+        client_factory=partial(
+            CustomerTelemetryClient, resource=command.telemetry_command
+        ),
+        view=customer_view,
+        render_snapshot=kwargs.get("render_snapshot"),
+        authenticator=kwargs.get("authenticator"),
+    )
+
+
+async def _run_ground_read(
+    options, command, *, client_factory, view, render_snapshot, authenticator
+):
     endpoint = getattr(options, "gsm_url", None)
     if not endpoint:
         raise ValueError(
-            "Orbital telemetry requires a GSM --endpoint (or endpoint configuration)."
+            "Ground telemetry requires a GSM --endpoint (or endpoint configuration)."
         )
     stopped = False
     task = asyncio.current_task()
@@ -3009,7 +3052,7 @@ async def _run_orbit(
             follow_redirects=False,
             timeout=getattr(options, "request_timeout", 120.0),
         ) as http:
-            client = OrbitClient(
+            client = client_factory(
                 http, endpoint, options.tenant, _setting("CLIENT_ID", "customer-cli")
             )
             with _sigint_handler(stop):
@@ -3021,7 +3064,7 @@ async def _run_orbit(
                 if not command.watch and render_snapshot is not None:
                     render_snapshot(await client.snapshot())
                 else:
-                    await orbital_view(
+                    await view(
                         client,
                         watch=command.watch,
                         as_json=getattr(command, "json", False),

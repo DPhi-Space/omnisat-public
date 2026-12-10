@@ -65,6 +65,47 @@ orbital state. Normal customer token validation and the expected Tenant ID still
 apply. This is simulator truth for observation, not received flight telemetry,
 subsystem health, an orbit prediction, or historical metrics.
 
+## Ground stations and link observations through GSM
+
+Use the same CLI endpoint and sign-in as `telemetry orbit`. These commands run
+outside the onboard queue and work outside satellite contact. They require a
+GSM deployment that supports the corresponding ground telemetry routes.
+
+```bash
+omnicloud-cli telemetry stations --json
+omnicloud-cli telemetry links --json
+omnicloud-cli telemetry links --watch --json
+```
+
+`stations` returns `run_id`, `status`, and `stations`. Each station has
+`station_id`, `name`, `latitude_deg`, `longitude_deg`, `altitude_m`, and
+`band_capabilities`. Available catalogues can be empty. An unavailable
+catalogue has a null station list. A station with unknown band capabilities
+has a null `band_capabilities` field and still has coordinates. When known,
+capabilities are a list of entries with `band` and `direction`.
+
+`links` returns `run_id` and three entries under `links`, named `geo_isl`,
+`sband_uplink`, and `xband_downlink`. Each entry carries:
+
+| Field | Meaning |
+| --- | --- |
+| `freshness` | `current`, `stale`, or `unavailable`. |
+| `available` | A boolean when the evidence is current, otherwise null. |
+| `observed_at`, `age_seconds` | Wall-clock receipt time in UTC and age in seconds, when known. |
+| `simulation_time` | Source simulation time for a radio observation. GEO ISL has no simulation timestamp. |
+| `active_station_id` | The station ID reported by fresh radio evidence, or null. |
+
+The watch polls about once a second and emits the same JSON shape as a
+snapshot. During a temporary GSM failure, retained link observations become
+stale, and their availability and station IDs are cleared. Links without an
+observation remain unavailable. The watch resumes on a successful read and
+stops on authentication or invalid response errors. Ctrl+C ends the watch.
+
+For a map, fetch the catalogue when the orbit or link stream reports a new run
+ID. Join a fresh radio `active_station_id` to a catalogue entry only when both
+responses have the same non-null `run_id`. A station's configured bands or
+predicted visibility alone cannot establish that it has an active link.
+
 ## Query historical telemetry
 
 Call the telemetry API from a workload using the authentication pattern in

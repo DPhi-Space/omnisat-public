@@ -661,7 +661,7 @@ class Workspace:
                         cli._open_dashboard(self.queue.options.gsm_url)
                     elif command.command == "telemetry":
                         if self.orbit_task is not None:
-                            raise ValueError("An orbital view is already active.")
+                            raise ValueError("A telemetry view is already active.")
                         self.orbit_task = asyncio.create_task(
                             self.foreground_orbit(command)
                         )
@@ -680,14 +680,19 @@ class Workspace:
 
     async def foreground_orbit(self, command):
         from omnicloud_cli import command_line as cli
+        from omnicloud_cli.customer_telemetry import customer_table
         from omnicloud_cli.orbit import orbital_table
 
         def render(value):
             self.append(
                 lambda console: console.print(
-                    json.dumps(value)
+                    json.dumps(value, allow_nan=False)
                     if getattr(command, "json", False)
-                    else orbital_table(value),
+                    else (
+                        orbital_table(value)
+                        if command.telemetry_command == "orbit"
+                        else customer_table(command.telemetry_command, value)
+                    ),
                     markup=False,
                 )
             )
@@ -695,7 +700,7 @@ class Workspace:
         try:
             if command.watch or not self.queue.password:
                 async with in_terminal():
-                    await cli._run_orbit(
+                    await cli._run_telemetry(
                         self.queue.options,
                         command,
                         password=self.queue.password,
@@ -707,9 +712,13 @@ class Workspace:
                         render_snapshot=render,
                     )
                 if command.watch:
-                    self.message("Orbital watch stopped.")
+                    self.message(
+                        "Orbital watch stopped."
+                        if command.telemetry_command == "orbit"
+                        else "Link watch stopped."
+                    )
             else:
-                await cli._run_orbit(
+                await cli._run_telemetry(
                     self.queue.options,
                     command,
                     password=self.queue.password,
