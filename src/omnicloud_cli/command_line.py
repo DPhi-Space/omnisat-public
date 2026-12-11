@@ -578,7 +578,7 @@ def _command_completions(line: str, text: str) -> list[str] | None:
 
 
 def _add_command_parsers(
-    parser: argparse.ArgumentParser, *, required: bool
+    parser: argparse.ArgumentParser, *, required: bool, foreground: bool = True
 ) -> argparse._SubParsersAction:
     commands = parser.add_subparsers(
         dest="command",
@@ -848,9 +848,16 @@ def _add_command_parsers(
         metavar="1..1000",
         help="Number of log entries to return (default: server-defined)",
     )
-    run_logs.add_argument(
+    pagination = run_logs.add_mutually_exclusive_group() if foreground else run_logs
+    pagination.add_argument(
         "--cursor", metavar="CURSOR", help="Opaque cursor from the previous page"
     )
+    if foreground:
+        pagination.add_argument(
+            "--follow",
+            action="store_true",
+            help="Follow new log lines until the Run finishes",
+        )
     run_exec = _alias_parser(
         run_actions,
         "exec",
@@ -1211,7 +1218,7 @@ def _command_parser() -> argparse.ArgumentParser:
         description="Commands available in the authenticated OmniCloud shell.",
         epilog="Interactive shell commands: help [COMMAND], clear, quit, exit.",
     )
-    _add_command_parsers(parser, required=True)
+    _add_command_parsers(parser, required=True, foreground=False)
     return parser
 
 
@@ -2983,7 +2990,7 @@ async def _run(args: argparse.Namespace) -> int:
         raise ValueError(
             "Interactive terminal access is unavailable through GSM."
         )
-    if args.command in {"inspect", "inspect-build"}:
+    if _follows_run_logs(args) or args.command in {"inspect", "inspect-build"}:
         # A background status poll can leave a DNS lookup running after the read
         # completes. The transport still checks contact before dispatch in REAL.
         return await _run_session(args)
@@ -3101,6 +3108,10 @@ async def _run_ground_read(
     return 0
 
 
+def _follows_run_logs(args):
+    return args.command == "logs" and getattr(args, "follow", False)
+
+
 async def _run_session(
     args: argparse.Namespace,
     status: GSMStatus | None = None,
@@ -3134,10 +3145,13 @@ async def _run_session(
         session_options["password"] = password
     command_transport = None
     if getattr(args, "gsm_url", None):
+        connection_timeout = args.connection_timeout
+        if _follows_run_logs(args):
+            connection_timeout = min(connection_timeout or 5, 5)
         command_transport = GSMTransport(
             args.gsm_url,
             args.mode,
-            args.connection_timeout,
+            connection_timeout,
             tls_context,
             args.request_timeout,
         )
@@ -3145,7 +3159,7 @@ async def _run_session(
             command_transport=command_transport,
             gsm_url=args.gsm_url,
             mode=args.mode,
-            connection_timeout=args.connection_timeout,
+            connection_timeout=connection_timeout,
             request_timeout=args.request_timeout,
         )
     try:
@@ -3183,6 +3197,20 @@ async def _run_session(
                 )
             if status is not None:
                 status.credentials = lambda: (client.access_token, None)
+            if _follows_run_logs(args):
+                from omnicloud_cli.run_log_follow import follow_run_logs
+
+                await follow_run_logs(
+                    client,
+                    run_id=args.run_id,
+                    component=args.component_name,
+                    limit=args.limit,
+                    as_json=args.json,
+                    begin_poll=command_transport.begin_command
+                    if command_transport
+                    else lambda: None,
+                )
+                return 0
             # Login has its own wait budget. Idle prompt time consumes none of it.
             if command_transport is not None:
                 command_transport.begin_command()
