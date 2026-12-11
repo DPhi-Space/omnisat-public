@@ -194,7 +194,7 @@ def _lost_links(latest, elapsed):
     return {"run_id": latest["run_id"] if latest is not None else None, "links": links}
 
 
-async def customer_view(client, *, watch, as_json, console):
+def customer_reader(client, *, watch):
     latest = None
     received = 0.0
 
@@ -212,6 +212,11 @@ async def customer_view(client, *, watch, as_json, console):
         latest, received = value, time.monotonic()
         return value
 
+    return read
+
+
+async def customer_view(client, *, watch, as_json, console):
+    read = customer_reader(client, watch=watch)
     if watch and not as_json:
         with Live(console=resolve_console(console), auto_refresh=False) as live:
             while True:

@@ -201,3 +201,147 @@ def test_station_parser_is_snapshot_only_and_keeps_global_json():
     assert args.json and not args.watch
     with pytest.raises(SystemExit):
         cli._command_parser().parse_args(["telemetry", "stations", "--watch"])
+
+
+async def test_combined_watch_polls_independently_and_cancels_both_tasks(capsys):
+    from omnicloud_cli.telemetry_watch import TelemetryWatch
+
+    links_started = asyncio.Event()
+    links_cancelled = asyncio.Event()
+    orbit_polled = asyncio.Event()
+    forever = asyncio.Event()
+
+    async def upstream(request):
+        if request.url.path.endswith("/links"):
+            assert request.extensions["timeout"]["read"] == 5
+            links_started.set()
+            try:
+                await forever.wait()
+            finally:
+                links_cancelled.set()
+        await links_started.wait()
+        orbit_polled.set()
+        return httpx.Response(
+            200,
+            json={
+                "status": "unavailable",
+                "observation": None,
+                "age_seconds": None,
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as http:
+        watcher = TelemetryWatch(http, "https://ground.test", "tenant", "cli")
+        watcher.auth = Auth()
+        task = asyncio.create_task(watcher.run())
+        try:
+            await asyncio.wait_for(orbit_polled.wait(), 2)
+            assert json.loads(capsys.readouterr().out) == {
+                "resource": "orbit",
+                "snapshot": {
+                    "status": "unavailable",
+                    "observation": None,
+                    "age_seconds": None,
+                },
+            }
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert links_cancelled.is_set()
+
+
+async def test_combined_watch_keeps_orbit_when_links_are_unsupported(capsys):
+    from omnicloud_cli.telemetry_watch import TelemetryWatch
+
+    orbit_count = 0
+    orbit_continued = asyncio.Event()
+
+    async def upstream(request):
+        nonlocal orbit_count
+        if request.url.path.endswith("/links"):
+            return httpx.Response(404)
+        orbit_count += 1
+        if orbit_count == 2:
+            orbit_continued.set()
+        return httpx.Response(
+            200,
+            json={
+                "status": "unavailable",
+                "observation": None,
+                "age_seconds": None,
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as http:
+        watcher = TelemetryWatch(http, "https://ground.test", "tenant", "cli")
+        watcher.auth = Auth()
+        task = asyncio.create_task(watcher.run())
+        try:
+            await asyncio.wait_for(orbit_continued.wait(), 3)
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+    records = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert sum(record["resource"] == "orbit" for record in records) == 2
+    errors = [
+        record["error"]["code"] for record in records if record["resource"] == "links"
+    ]
+    assert errors == ["unsupported"]
+
+
+async def test_combined_watch_refreshes_one_rejected_token_once(capsys):
+    from omnicloud_cli.telemetry_watch import TelemetryWatch
+
+    rejected = set()
+    updated = set()
+    both_rejected = asyncio.Event()
+    both_updated = asyncio.Event()
+
+    async def upstream(request):
+        resource = request.url.path.rsplit("/", 1)[1]
+        if request.headers["Authorization"] == "Bearer first":
+            rejected.add(resource)
+            if len(rejected) == 2:
+                both_rejected.set()
+            await both_rejected.wait()
+            return httpx.Response(401)
+        assert request.headers["Authorization"] == "Bearer refreshed"
+        updated.add(resource)
+        if len(updated) == 2:
+            both_updated.set()
+        payload = (
+            links()
+            if resource == "links"
+            else {
+                "status": "unavailable",
+                "observation": None,
+                "age_seconds": None,
+            }
+        )
+        return httpx.Response(200, json=payload)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as http:
+        watcher = TelemetryWatch(http, "https://ground.test", "tenant", "cli")
+        watcher.auth = Auth()
+        task = asyncio.create_task(watcher.run())
+        try:
+            await asyncio.wait_for(both_updated.wait(), 2)
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert watcher.auth.refreshes == ["cli"]
+    assert {
+        json.loads(line)["resource"] for line in capsys.readouterr().out.splitlines()
+    } == {
+        "orbit",
+        "links",
+    }
+
+
+def test_telemetry_watch_command_parses():
+    command = cli._command_parser().parse_args(["telemetry", "watch", "--json"])
+    assert command.telemetry_command == "watch"
+    assert command.watch and command.json
