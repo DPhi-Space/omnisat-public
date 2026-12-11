@@ -184,6 +184,35 @@ pagination contract.
 `demo/hello`. Build responses return the fully qualified image reference, such
 as `registry.dphi.space/tenant-a/demo/hello:v1`, for use in workload YAML.
 
+## Follow Workload Run logs
+
+```bash
+omnicloud-cli run logs RUN-ID --component-name NAME --follow
+omnicloud-cli --json run logs RUN-ID --component-name NAME --follow --limit 100
+```
+
+Start follow from a terminal as a standalone CLI invocation. Use a one-shot
+`run logs` read with `--cursor` to browse older pages. Follow starts at the
+latest retained page, waits five seconds between polls, and reads up to three
+pages per poll to catch up. The follow default is 100 entries per page.
+When the prior boundary cannot be recovered, the follower reports a gap and
+continues with available output. The log API reads retained output, so late
+entries older than the last observed timestamp may be missed.
+
+Follow uses the configured spacecraft, mode, and public sign-in. In REAL mode,
+reads continue to respect contact availability. The follower retries transient
+read failures until contact returns, reports authentication and permission
+errors, and ends after a final successful log read for a terminal Run. Use
+Ctrl+C to stop at any time.
+
+With `--json`, stdout is a stream of flushed JSON records, one per line.
+
+| `type` | Fields |
+| --- | --- |
+| `log` | `timestamp`, `componentName`, and `line` |
+| `gap` | `reason` is `continuity_unavailable` when bounded catch-up cannot establish continuity |
+| `status` | `state` is `connected`, `reconnecting`, or `finished`. A finished record also has the terminal Run `phase`. |
+
 ## Storage volumes
 
 ```bash
