@@ -1202,3 +1202,56 @@ async def test_inline_mode_commands_and_shortcut_preserve_active_operation(
             release.set()
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_activity_tracks_captured_mode_waits_and_run_acceptance(
+    setup_queue, monkeypatch, tmp_path
+):
+    from omnicloud_cli.activity import ActivityRecorder, list_activity
+
+    queue, _, _ = setup_queue
+    spacecraft = "thor-devkit-stable"
+    history = tmp_path / "activity" / "history.sqlite3"
+    queue.activity = ActivityRecorder(spacecraft, history)
+    queue.render = lambda record: None
+    release = asyncio.Event()
+
+    async def execute(_client, _args, **_kwargs):
+        queued.context.waiting = True
+        queue.notify()
+        await release.wait()
+        queued.context.waiting = False
+        queue.notify()
+        return {"run": {"runId": "run-accepted", "phase": "Pending"}}
+
+    monkeypatch.setattr(cli, "_execute", execute)
+    monkeypatch.setattr(cli.import_completion, "remember", lambda *_args: None)
+    workload = tmp_path / "workload.yaml"
+    workload.write_text("spec: {components: []}\n")
+    queued = queue.submit(
+        cli._command_parser().parse_args(["run", "create", str(workload)])
+    )
+    queue.status.mode = "dev"
+
+    def summaries():
+        try:
+            return list_activity(spacecraft, path=history)
+        except RuntimeError:
+            return []
+
+    def has_state(state):
+        return any(row["state"] == state for row in summaries())
+
+    worker = asyncio.create_task(queue.run())
+    try:
+        await eventually(lambda: has_state("waiting_for_contact"))
+        assert summaries()[0]["mode"] == "real"
+        release.set()
+        await eventually(lambda: has_state("completed"))
+        row = summaries()[0]
+        assert row["operation"] == "run create"
+        assert row["source"] == "interactive"
+        assert row["run_id"] == "run-accepted"
+    finally:
+        await queue.close(worker)
+        queue.activity.close()

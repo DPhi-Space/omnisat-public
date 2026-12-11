@@ -30,6 +30,13 @@ class DevModeForbiddenError(RuntimeError):
         super().__init__(message)
 
 
+def has_unknown_outcome(error):
+    if isinstance(error, DevModeForbiddenError):
+        return not error.retry_safe
+    detail = str(error)
+    return "Outcome unknown" in detail or "earlier requests may have executed" in detail
+
+
 class GSMStatus:
     """Poll the public status endpoint without exposing request details."""
 

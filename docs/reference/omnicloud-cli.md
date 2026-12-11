@@ -29,6 +29,7 @@ the matching spacecraft role issued by the public sign-in service.
 
 | Resource | Alias | Actions |
 | --- | --- | --- |
+| `activity` | — | `list` (standalone CLI) |
 | `workload` | `wl`, `w` | `list`, `get`, `create`, `update`, `start` |
 | `run` | `r` | `list`, `history`, `create`, `get`, `logs`, `exec`, `cancel`, `wait` |
 | `build` | `b` | `create`, `list`, `history`, `get`, `logs`, `cancel`, `wait` |
@@ -337,6 +338,39 @@ only for an approved development endpoint. Billing reads require Billing Reader
 access; Control Status requires the corresponding Usage Control permission. The
 CLI derives Tenant identity from the signed-in token and never accepts a Tenant
 override for these reads.
+
+## Inspect local operation history
+
+```bash
+omnicloud-cli activity list
+omnicloud-cli --json activity list
+omnicloud-cli activity list --all-spacecraft
+omnicloud-cli --no-activity --json run list
+```
+
+Activity lists customer service operations started by this OS user, including
+interactive queue submissions and one-shot commands. It reads local state without
+signing in or connecting to GSM. The default view includes both DEV and REAL for
+the selected spacecraft. Use `--all-spacecraft` for the other spacecraft recorded
+on this workstation. Pass `--no-activity` before an automated command to omit it
+from history.
+
+JSON output has a `version` of 1 and an `operations` array. Each entry contains a
+stable local `id`, an `operation` name, `spacecraft`, `mode` (`dev` or `real`),
+`source` (`interactive` or `one_shot`), and a `state` (`pending`,
+`waiting_for_contact`, `active`, `completed`, `failed`, `canceled`, or `unknown`).
+The four UTC timestamps are `submitted_at`, `started_at`, `finished_at`, and
+`updated_at`. A timestamp that has not occurred is null. `run_id` is null unless
+the command returned one. Use `run get` for the current phase of that Run. The
+operation outcome reports what happened to the local command.
+
+If a CLI process disappears, its last recorded state stays visible and
+`session_ended` becomes true after its local heartbeat expires. History keeps
+live operations and up to 200 other summaries updated in the last 24 hours.
+Older entries are hidden immediately and pruned on the next write. The store
+does not save command arguments, credentials, output, or logs. Writes are
+best-effort, so a crash or unavailable state directory can leave a summary
+missing or incomplete without affecting the original operation.
 
 ## Concurrent operation queues
 
