@@ -616,6 +616,16 @@ def _add_command_parsers(
             if name == "stations"
             else "Print a JSON snapshot or JSON lines in watch mode",
         )
+    watch = telemetry_commands.add_parser(
+        "watch", help="Stream orbit and links together as JSON lines"
+    )
+    watch.set_defaults(watch=True)
+    watch.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Output JSON lines (the only supported format)",
+    )
     storage = _alias_parser(
         commands, "storage", aliases=["s"], help="Manage tenant storage"
     )
@@ -3011,6 +3021,18 @@ async def _run_orbit(
 async def _run_telemetry(options, command, **kwargs):
     if command.telemetry_command == "orbit":
         return await _run_orbit(options, command, **kwargs)
+
+    if command.telemetry_command == "watch":
+        from omnicloud_cli.telemetry_watch import TelemetryWatch, watch_view
+
+        return await _run_ground_read(
+            options,
+            command,
+            client_factory=TelemetryWatch,
+            view=watch_view,
+            render_snapshot=None,
+            authenticator=kwargs.get("authenticator"),
+        )
 
     from functools import partial
 

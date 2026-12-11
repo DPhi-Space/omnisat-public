@@ -18,10 +18,15 @@ class OrbitalUnavailable(RuntimeError):
     pass
 
 
+class TelemetryUnsupported(OrbitalUnavailable):
+    pass
+
+
 class GroundTelemetryClient:
     resource = "orbit"
     feature = "orbital telemetry"
     invalid_response = "GSM returned an invalid orbital observation."
+    request_timeout = None
 
     def __init__(self, http, endpoint, tenant, client_id="customer-cli"):
         self.http = http
@@ -42,7 +47,7 @@ class GroundTelemetryClient:
 
     def check_support(self, response, *, authentication=False):
         if response.status_code in (404, 405):
-            raise OrbitalUnavailable(
+            raise TelemetryUnsupported(
                 f"This GSM does not support {self.feature}. Ask the operator to upgrade it."
             )
         if response.status_code == 503:
@@ -61,12 +66,18 @@ class GroundTelemetryClient:
 
     async def snapshot(self):
         for attempt in range(2):
+            timeout = (
+                {}
+                if self.request_timeout is None
+                else {"timeout": self.request_timeout}
+            )
             response = await self.http.get(
                 f"{self.endpoint}/gsm/telemetry/{self.resource}",
                 headers={
                     "Authorization": "Bearer " + self.auth.tokens.access_token,
                     "Accept": "application/json",
                 },
+                **timeout,
             )
             self.check_support(response)
             if response.status_code == 401 and attempt == 0:
@@ -161,8 +172,8 @@ def orbital_table(value):
     return table
 
 
-async def orbital_view(client, *, watch, as_json, console):
-    """Render JSON lines or a foreground live view, preserving stale evidence."""
+def orbital_reader(client, *, watch):
+    """Read orbital snapshots, preserving stale evidence in watch mode."""
     latest = None
     received = None
 
@@ -193,6 +204,11 @@ async def orbital_view(client, *, watch, as_json, console):
         latest, received = copy.deepcopy(value), time.monotonic()
         return value
 
+    return read
+
+
+async def orbital_view(client, *, watch, as_json, console):
+    read = orbital_reader(client, watch=watch)
     if not watch or as_json:
         while True:
             value = await read()

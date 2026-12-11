@@ -106,6 +106,24 @@ ID. Join a fresh radio `active_station_id` to a catalogue entry only when both
 responses have the same non-null `run_id`. A station's configured bands or
 predicted visibility alone cannot establish that it has an active link.
 
+## Watch orbit and links together
+
+```bash
+omnicloud-cli telemetry watch --json
+```
+
+Use this command when an application needs both feeds. It signs in once
+and polls the two existing GSM endpoints independently. Each flushed JSON
+line has a `resource` field (`orbit` or `links`) and a `snapshot` field
+with the same payload as the corresponding single-resource watch. The two
+resources can arrive in either order. Join them by run ID as described above.
+
+When a feed encounters an error outside its normal stale or unavailable
+snapshot handling, the line has an `error` object with `code` and `message`
+instead of a snapshot. `unavailable` is retried. `unsupported` stops polling
+that resource. `signin` indicates that the session needs reauthentication.
+A resource error does not block the other feed. Ctrl+C stops both feeds.
+
 ## Query historical telemetry
 
 Call the telemetry API from a workload using the authentication pattern in
