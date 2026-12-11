@@ -19,7 +19,7 @@ from prompt_toolkit.patch_stdout import patch_stdout
 
 from omnicloud_cli import import_completion
 from omnicloud_cli.completion import CustomerCompleter
-from omnicloud_cli.gsm_connection import DevModeForbiddenError
+from omnicloud_cli.gsm_connection import DevModeForbiddenError, has_unknown_outcome
 from omnicloud_cli.keycloak_auth import AuthenticationError
 from omnicloud_cli.presentation import render_record
 from omnicloud_cli.status_display import (
@@ -117,6 +117,8 @@ class CommandQueue:
         self.options, self.status, self.transport = options, status, transport
         self.session_options, self.output = dict(session_options), output
         self.records = []
+        self.activity = getattr(options, "activity_recorder", None)
+        self.activity_records = {}
         self.queues = {
             (mode, name): QueueState(name, mode)
             for mode in ("real", "dev")
@@ -188,7 +190,17 @@ class CommandQueue:
     def pending(self):
         return [record for record in self.records if record.state == "pending"]
 
+    def publish_activity(self):
+        for record_id, (record, operation) in list(self.activity_records.items()):
+            state = record.state
+            if state == "active" and record.context and record.context.waiting:
+                state = "waiting_for_contact"
+            operation.observe(state, result=record.result)
+            if operation.summary.finished_at is not None:
+                del self.activity_records[record_id]
+
     def notify(self):
+        self.publish_activity()
         self.predictions.changed()
         self.clock.changed()
         for state in self.queues.values():
@@ -274,7 +286,9 @@ class CommandQueue:
             else (
                 [10, 6, 18, 16]
                 if width >= 80
-                else ([10, 5, 16, 12] if width >= 60 else [10, 5, max(3, width - 32), 8])
+                else (
+                    [10, 5, 16, 12] if width >= 60 else [10, 5, max(3, width - 32), 8]
+                )
             )
         )
         detail_width = widths[3]
@@ -400,6 +414,12 @@ class CommandQueue:
             len(self.records) + 1, args, mode=self.status.mode, queue_name=queue_name
         )
         self.records.append(record)
+        if self.activity is not None:
+            operation = self.activity.start(
+                args, mode=record.mode, source="interactive"
+            )
+            if operation is not None:
+                self.activity_records[record.id] = (record, operation)
         self.acceptance(
             f"#{record.id} [{record.mode} {record.queue_name}] {record.args.command} queued"
         )
@@ -702,9 +722,7 @@ class CommandQueue:
                     )
                 )
             )
-            unknown = "Outcome unknown" in str(
-                error
-            ) or "earlier requests may have executed" in str(error)
+            unknown = has_unknown_outcome(error)
             if authenticating:
                 self.authentication = "not authenticated"
                 record.error = "Authentication could not complete."
@@ -751,6 +769,7 @@ class CommandQueue:
                 )
         for record in self.pending:
             record.state = "canceled"
+        self.publish_activity()
         worker.cancel()
         await asyncio.gather(worker, return_exceptions=True)
         if self.progress_timer is not None:

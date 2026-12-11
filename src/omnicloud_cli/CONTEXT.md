@@ -8,7 +8,16 @@ The customer command shell submits service commands and reports their outcomes.
 The Grafana view of telemetry for a selected spacecraft.
 
 **Operation**:
-A submitted service action with a globally unique session ID, captured mode, and isolated execution state.
+A service action submitted from the interactive queue or as a one-shot command.
+Its mode is captured at submission.
+
+**Operation summary**:
+The last observed local state and timing of a submitted operation. A summary
+can identify a Run returned by the operation.
+
+**Workload Run**:
+An execution of a workload accepted by OmniCloud. A Run has its own phase
+after the operation that submitted it has finished.
 
 **Mode queue**:
 The FIFO for one operation type in one captured mode. DEV and REAL queues progress independently, with at most one active operation in each.
