@@ -20,6 +20,7 @@ Everything you need is in `docs/examples/conops-imaging/`:
 | [`Dockerfile`](reference/dockerfile.md) | Builds the application on the OmniCloud PyTorch base image. |
 | [`image-build.yaml`](reference/image-build.md) | Describes how to build the container image. |
 | [`workload.yaml`](reference/workload.md) | Describes the GPU job. Replace `tenant-a` before submitting it. |
+| `configure-python.sh` | Installs and verifies the Python dependencies. |
 | `mobile_sam.pt` | MobileSAM model weights, downloaded separately before the build. |
 
 The linked reference pages contain the complete approved sources. Agents can
@@ -83,25 +84,26 @@ the application files to that directory:
 ```text
 dphi> storage uplink default docs/examples/conops-imaging/Dockerfile Dockerfile.conops-imaging
 dphi> storage uplink default docs/examples/conops-imaging/conops_imaging.py conops-imaging/conops_imaging.py
+dphi> storage uplink default docs/examples/conops-imaging/configure-python.sh conops-imaging/configure-python.sh
 dphi> storage uplink default docs/examples/conops-imaging/mobile_sam.pt conops-imaging/mobile_sam.pt
 dphi> storage files default conops-imaging
 ```
 
 The target catalog is already included in `conops_imaging.py`, so these are the
-only three files you need to uplink.
+only four files you need to uplink.
 
 ## 2. Build the image
 
-The build installs `ultralytics` from the Python package index configured by
-the OmniCloud builder. Keep credentials out of build arguments and use the
-builder's package index.
+The ARM64 image uses Ultralytics 8.3.200 and headless OpenCV 4.11.0.86 from
+the Python package index configured by the OmniCloud builder. Keep credentials
+out of build arguments. The Dockerfile adapts the Ultralytics wheel's OpenCV
+requirement to match the installed headless package.
 
-The Dockerfile installs the MobileSAM dependencies in `/opt/conops-venv` and
-reuses the PyTorch and CUDA packages already provided by the base image. This
-prevents `pip` from replacing the platform's GPU-enabled PyTorch with a generic
-build that might not support the GPU. The Dockerfile also checks the PyTorch and
-NumPy installation during the build, so an incompatible image fails before you
-submit a workload.
+The MobileSAM environment in `/opt/conops-venv` reuses the base image's GPU-enabled
+PyTorch (`2.8.0a0+34c6371d24.nv25.8`), torchvision (`0.23.0a0+428a54c9`), and
+NumPy (`1.26.4`). The build runs `pip check`, performs a headless PNG round trip,
+and checks that PyTorch can consume a NumPy array. The build logs list the
+installed versions.
 
 ```text
 dphi> build create docs/examples/conops-imaging/image-build.yaml --idempotency-key conops-imaging-v1

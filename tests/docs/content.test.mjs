@@ -251,7 +251,7 @@ test('the homepage and workload guide lead readers to concepts and Run ID recove
     ['/docs/concepts/space-environment', 'Space environment and simulation'],
     ['/docs/concepts/capabilities', 'Pilot capabilities'],
     ['/docs/examples/conops-imaging', 'Full pipeline imaging to insight'],
-    ['https://github.com/DPhi-Space/omnisat-public', 'Go to Git'],
+    ['https://github.com/DPhi-Space/omnisat-public', 'GitHub'],
   ]) {
     const links = [...home.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
     assert(links.some(([, href, text]) => href === route && text.includes(title)), title);
