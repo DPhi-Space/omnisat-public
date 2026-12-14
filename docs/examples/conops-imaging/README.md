@@ -100,9 +100,10 @@ out of build arguments. The Dockerfile adapts the Ultralytics wheel's OpenCV
 requirement to match the installed headless package.
 
 The MobileSAM environment in `/opt/conops-venv` reuses the base image's GPU-enabled
-PyTorch, torchvision, and NumPy. The build runs `pip check`, performs a headless PNG
-round trip and checks that PyTorch can consume a NumPy array. The build logs list
-the exact versions.
+PyTorch (`2.8.0a0+34c6371d24.nv25.8`), torchvision (`0.23.0a0+428a54c9`), and
+NumPy (`1.26.4`). The build runs `pip check`, performs a headless PNG round trip,
+and checks that PyTorch can consume a NumPy array. The build logs list the
+installed versions.
 
 ```text
 dphi> build create docs/examples/conops-imaging/image-build.yaml --idempotency-key conops-imaging-v1
