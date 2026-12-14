@@ -95,6 +95,7 @@ These actions accept `--idempotency-key`:
 
 - `workload create`
 - `workload start`
+- `workload delete NAME [--yes]`
 - `run create`
 - `build create`
 

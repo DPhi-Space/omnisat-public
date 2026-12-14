@@ -7,6 +7,7 @@ import signal
 import time
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -1001,7 +1002,7 @@ async def test_storage_dispatch_is_thin_and_does_not_confirm(
 ):
     monkeypatch.setattr(
         command_line,
-        "_confirm_storage_delete",
+        "_confirm_delete",
         lambda _: pytest.fail("dispatch must not confirm"),
     )
     args = command_line._command_parser().parse_args(["storage", *words])
@@ -1343,11 +1344,29 @@ async def test_delete_refusal_precedes_dns_auth_and_dispatch(monkeypatch, answer
     assert reads == ([] if answer == "nonTTY" else [""])
 
 
+@pytest.mark.asyncio
+async def test_workload_delete_confirms_before_dispatch(monkeypatch, capsys):
+    monkeypatch.setattr(command_line.sys, "stdin", SimpleNamespace(isatty=lambda: False))
+    args = command_line._parser().parse_args(["workload", "delete", "example"])
+    with pytest.raises(RuntimeError, match="requires --yes"):
+        await command_line._run(args)
+
+    monkeypatch.setattr(command_line.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr("builtins.input", lambda prompt="": "yes")
+    command_line._confirm_delete(args)
+    assert "Existing Runs are kept" in capsys.readouterr().err
+
+    delete = AsyncMock(return_value={"name": "example", "status": "Deleted"})
+    result = await command_line._execute(SimpleNamespace(delete_definition=delete), args)
+    delete.assert_awaited_once_with("example")
+    assert result == {"name": "example", "status": "Deleted"}
+
+
 @pytest.mark.parametrize("answer", ["y", "yes", " YES ", "Y"])
 def test_terminal_delete_confirmation_uses_stderr(monkeypatch, capsys, answer):
     monkeypatch.setattr(command_line.sys, "stdin", SimpleNamespace(isatty=lambda: True))
     monkeypatch.setattr("builtins.input", lambda prompt="": answer)
-    command_line._confirm_storage_delete(
+    command_line._confirm_delete(
         command_line._command_parser().parse_args(
             ["storage", "delete", "datasets", "--json"]
         )
@@ -1367,6 +1386,7 @@ def test_terminal_delete_confirmation_uses_stderr(monkeypatch, capsys, answer):
     "words",
     [
         ["storage", "delete", "datasets", "--yes"],
+        ["workload", "delete", "example", "--yes"],
         ["storage", "create", "datasets", "1Gi"],
         ["storage", "get", "datasets"],
         ["storage", "list"],
@@ -1383,7 +1403,7 @@ def test_confirmation_bypass_does_not_inspect_or_read_stdin(monkeypatch, capsys,
     monkeypatch.setattr(
         "builtins.input", lambda prompt="": pytest.fail("bypass must not read stdin")
     )
-    command_line._confirm_storage_delete(
+    command_line._confirm_delete(
         command_line._command_parser().parse_args(words)
     )
     captured = capsys.readouterr()

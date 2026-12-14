@@ -79,6 +79,11 @@ def capture_inputs(args):
                 args.input_spec = cli._workload_spec(path)
             else:
                 args.input_request = cli._build_request(path)
+    if args.command == "delete-definition" and not args.yes:
+        raise ValueError(
+            "Queued Workload Definition deletion requires --yes; use a one-shot command "
+            "for interactive confirmation."
+        )
     if args.command == "storage":
         action = args.storage_command
         if action == "delete" and not args.yes:

@@ -29,6 +29,26 @@ async def test_client_lists_workloads_through_the_customer_gateway():
 
 
 @pytest.mark.asyncio
+async def test_client_deletes_definition_through_the_customer_gateway():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "DELETE"
+        assert request.url.path == "/customer-controller/api/v1/workloads/saved"
+        assert request.headers["Authorization"] == "Bearer tenant-token"
+        assert request.content == b""
+        return httpx.Response(204)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        base_url="https://api.dphi.space/customer-controller/",
+    ) as http_client:
+        result = await CustomerControllerClient(
+            http_client, access_token="tenant-token"
+        ).delete_definition("saved")
+
+    assert result == {"name": "saved", "status": "Deleted"}
+
+
+@pytest.mark.asyncio
 async def test_client_lists_eligible_storage_volumes():
     async def handler(request: httpx.Request) -> httpx.Response:
         assert request.url == "https://controller.example/api/v1/storage/pvcs"

@@ -308,6 +308,10 @@ class CustomerControllerClient:
             await self._request("GET", f"/api/v1/workloads/{definition_name}")
         ).json()
 
+    async def delete_definition(self, definition_name: str) -> dict:
+        await self._request("DELETE", f"/api/v1/workloads/{quote(definition_name, safe='')}")
+        return {"name": definition_name, "status": "Deleted"}
+
     async def list_active_runs(
         self,
         *,

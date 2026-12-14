@@ -24,7 +24,7 @@ for the imaging contract.
 | Purpose | Method and public path |
 | --- | --- |
 | Definitions | `GET, POST /customer-controller/api/v1/workloads` |
-| One definition | `GET, PUT /customer-controller/api/v1/workloads/{name}` |
+| One definition | `GET, PUT, DELETE /customer-controller/api/v1/workloads/{name}` |
 | Start a definition | `POST /customer-controller/api/v1/workloads/{name}/run` |
 | Runs | `GET /customer-controller/api/v1/workloads/runs` |
 | Run detail | `GET /customer-controller/api/v1/workloads/runs/{runId}` |
