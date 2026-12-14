@@ -6,15 +6,16 @@ Generated from `docs/examples/conops-imaging/image-build.yaml`. Do not edit dire
 
 ```yaml
 # Image Build for the CONOPS imaging example. See README.md beside this file.
-# Download the MobileSAM weights, then uplink the three sources:
+# Download the MobileSAM weights, then uplink the four sources:
 #   curl --fail --location \
 #     --output ./docs/examples/conops-imaging/mobile_sam.pt \
 #     https://raw.githubusercontent.com/ChaoningZhang/MobileSAM/f706ad9c4eb7f219c00d9050e46328518ffb65d2/weights/mobile_sam.pt
 #   storage uplink default ./docs/examples/conops-imaging/Dockerfile Dockerfile.conops-imaging
 #   storage uplink default ./docs/examples/conops-imaging/conops_imaging.py conops-imaging/conops_imaging.py
+#   storage uplink default ./docs/examples/conops-imaging/configure-python.sh conops-imaging/configure-python.sh
 #   storage uplink default ./docs/examples/conops-imaging/mobile_sam.pt conops-imaging/mobile_sam.pt
 #
-# Store the Dockerfile at the volume root. Store the Python file and weights in the
+# Store the Dockerfile at the volume root. Store the shell script, Python file, and weights in the
 # conops-imaging directory used as the build context.
 volume: default
 dockerfilePath: Dockerfile.conops-imaging

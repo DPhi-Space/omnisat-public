@@ -20,6 +20,7 @@ Everything you need is in `docs/examples/conops-imaging/`:
 | [`Dockerfile`](reference/dockerfile.md) | Builds the application on the OmniCloud PyTorch base image. |
 | [`image-build.yaml`](reference/image-build.md) | Describes how to build the container image. |
 | [`workload.yaml`](reference/workload.md) | Describes the GPU job. Replace `tenant-a` before submitting it. |
+| `configure-python.sh` | Installs and verifies the Python dependencies. |
 | `mobile_sam.pt` | MobileSAM model weights, downloaded separately before the build. |
 
 The linked reference pages contain the complete approved sources. Agents can
@@ -83,12 +84,13 @@ the application files to that directory:
 ```text
 dphi> storage uplink default docs/examples/conops-imaging/Dockerfile Dockerfile.conops-imaging
 dphi> storage uplink default docs/examples/conops-imaging/conops_imaging.py conops-imaging/conops_imaging.py
+dphi> storage uplink default docs/examples/conops-imaging/configure-python.sh conops-imaging/configure-python.sh
 dphi> storage uplink default docs/examples/conops-imaging/mobile_sam.pt conops-imaging/mobile_sam.pt
 dphi> storage files default conops-imaging
 ```
 
 The target catalog is already included in `conops_imaging.py`, so these are the
-only three files you need to uplink.
+only four files you need to uplink.
 
 ## 2. Build the image
 
