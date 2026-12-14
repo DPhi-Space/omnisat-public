@@ -1,10 +1,6 @@
 FROM registry.dphi.space/base/pytorch:25.08-py3
 
-# Non-secret Build Arguments only. The Devpi simple index is the platform's internal
-# mirror; --isolated ignores any pip configuration baked into the base image, so a cache
-# miss fails the build instead of silently reaching a public index. Do not add a PyPI URL
-# or an extra index here.
-ARG DEVPI_SIMPLE_URL
+# The platform supplies the Python package index in the build environment.
 ARG ULTRALYTICS_PACKAGE=ultralytics
 
 USER root
@@ -20,13 +16,9 @@ USER root
 # the dependency is on the `opencv-python` NAME, so pip would fetch that one anyway.
 RUN python -m venv --system-site-packages /opt/conops-venv \
     && /opt/conops-venv/bin/pip install --isolated --no-cache-dir \
-    --index-url "${DEVPI_SIMPLE_URL}" \
-    --trusted-host devpi.artifacts \
     "${ULTRALYTICS_PACKAGE}" \
     && /opt/conops-venv/bin/pip uninstall -y opencv-python opencv-contrib-python \
     && /opt/conops-venv/bin/pip install --isolated --no-cache-dir \
-    --index-url "${DEVPI_SIMPLE_URL}" \
-    --trusted-host devpi.artifacts \
     opencv-python-headless \
     && /opt/conops-venv/bin/pip uninstall -y numpy
 

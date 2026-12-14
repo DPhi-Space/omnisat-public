@@ -29,12 +29,13 @@ the matching spacecraft role issued by the public sign-in service.
 
 | Resource | Alias | Actions |
 | --- | --- | --- |
+| `activity` | — | `list` (standalone CLI) |
 | `workload` | `wl`, `w` | `list`, `get`, `create`, `update`, `start` |
 | `run` | `r` | `list`, `history`, `create`, `get`, `logs`, `exec`, `cancel`, `wait` |
 | `build` | `b` | `create`, `list`, `history`, `get`, `logs`, `cancel`, `wait` |
 | `image` | `i` | `list`, `import` |
 | `storage` | `s` | `create`, `get`, `list`, `summary`, `delete`, `files`, `uplink`, `downlink` |
-| `telemetry` | — | `orbit` (optional `--watch`, `--json`) |
+| `telemetry` | — | `orbit`, `stations`, `links`. All accept `--json`. Orbit and links also accept `--watch`. |
 | `billing` | `bl` | `control get`, `plan`, `usage`, `statement current`, `statement list`, `statement get`, `statement history` |
 
 Run `help RESOURCE ACTION` in the interactive shell or this command without
@@ -69,6 +70,15 @@ It uses the default or explicitly configured GSM endpoint. Add `--watch` for upd
 Ctrl+C, or `--json` for a snapshot/JSON lines. It uses ground authentication and
 remains available outside contact. See [orbital telemetry](../guides/telemetry.md#current-orbital-state-through-gsm)
 for fields, reference frames, freshness and deployment requirements.
+
+## Ground stations and link observations
+
+`telemetry stations` lists the simulated stations in the selected run.
+`telemetry links` reads GEO ISL, S-band uplink, and X-band downlink separately.
+Both are foreground GSM reads and use the same ground sign-in as orbital
+telemetry. `telemetry links --watch --json` emits one JSON object per line until
+Ctrl+C. See [station and link telemetry](../guides/telemetry.md#ground-stations-and-link-observations-through-gsm)
+for payload fields, run matching, and freshness.
 
 ## Accepting work
 
@@ -174,6 +184,35 @@ pagination contract.
 `image list --repository` accepts a tenant-relative repository such as
 `demo/hello`. Build responses return the fully qualified image reference, such
 as `registry.dphi.space/tenant-a/demo/hello:v1`, for use in workload YAML.
+
+## Follow Workload Run logs
+
+```bash
+omnicloud-cli run logs RUN-ID --component-name NAME --follow
+omnicloud-cli --json run logs RUN-ID --component-name NAME --follow --limit 100
+```
+
+Start follow from a terminal as a standalone CLI invocation. Use a one-shot
+`run logs` read with `--cursor` to browse older pages. Follow starts at the
+latest retained page, waits five seconds between polls, and reads up to three
+pages per poll to catch up. The follow default is 100 entries per page.
+When the prior boundary cannot be recovered, the follower reports a gap and
+continues with available output. The log API reads retained output, so late
+entries older than the last observed timestamp may be missed.
+
+Follow uses the configured spacecraft, mode, and public sign-in. In REAL mode,
+reads continue to respect contact availability. The follower retries transient
+read failures until contact returns, reports authentication and permission
+errors, and ends after a final successful log read for a terminal Run. Use
+Ctrl+C to stop at any time.
+
+With `--json`, stdout is a stream of flushed JSON records, one per line.
+
+| `type` | Fields |
+| --- | --- |
+| `log` | `timestamp`, `componentName`, and `line` |
+| `gap` | `reason` is `continuity_unavailable` when bounded catch-up cannot establish continuity |
+| `status` | `state` is `connected`, `reconnecting`, or `finished`. A finished record also has the terminal Run `phase`. |
 
 ## Storage volumes
 
@@ -328,6 +367,39 @@ only for an approved development endpoint. Billing reads require Billing Reader
 access; Control Status requires the corresponding Usage Control permission. The
 CLI derives Tenant identity from the signed-in token and never accepts a Tenant
 override for these reads.
+
+## Inspect local operation history
+
+```bash
+omnicloud-cli activity list
+omnicloud-cli --json activity list
+omnicloud-cli activity list --all-spacecraft
+omnicloud-cli --no-activity --json run list
+```
+
+Activity lists customer service operations started by this OS user, including
+interactive queue submissions and one-shot commands. It reads local state without
+signing in or connecting to GSM. The default view includes both DEV and REAL for
+the selected spacecraft. Use `--all-spacecraft` for the other spacecraft recorded
+on this workstation. Pass `--no-activity` before an automated command to omit it
+from history.
+
+JSON output has a `version` of 1 and an `operations` array. Each entry contains a
+stable local `id`, an `operation` name, `spacecraft`, `mode` (`dev` or `real`),
+`source` (`interactive` or `one_shot`), and a `state` (`pending`,
+`waiting_for_contact`, `active`, `completed`, `failed`, `canceled`, or `unknown`).
+The four UTC timestamps are `submitted_at`, `started_at`, `finished_at`, and
+`updated_at`. A timestamp that has not occurred is null. `run_id` is null unless
+the command returned one. Use `run get` for the current phase of that Run. The
+operation outcome reports what happened to the local command.
+
+If a CLI process disappears, its last recorded state stays visible and
+`session_ended` becomes true after its local heartbeat expires. History keeps
+live operations and up to 200 other summaries updated in the last 24 hours.
+Older entries are hidden immediately and pruned on the next write. The store
+does not save command arguments, credentials, output, or logs. Writes are
+best-effort, so a crash or unavailable state directory can leave a summary
+missing or incomplete without affecting the original operation.
 
 ## Concurrent operation queues
 

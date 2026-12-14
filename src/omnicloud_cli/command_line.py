@@ -37,7 +37,12 @@ from omnicloud_cli import exec_session, import_completion
 from omnicloud_cli.billing_manager import BillingManagerClient
 from omnicloud_cli.control_display import render_control
 from omnicloud_cli.customer_controller import CustomerControllerClient
-from omnicloud_cli.gsm_connection import BorrowedTransport, GSMStatus, GSMTransport
+from omnicloud_cli.gsm_connection import (
+    BorrowedTransport,
+    GSMStatus,
+    GSMTransport,
+    has_unknown_outcome,
+)
 from omnicloud_cli.presentation import OutputConsole
 from omnicloud_cli.public_login import GROUND, PublicLogin
 from omnicloud_cli.status_display import (
@@ -578,7 +583,7 @@ def _command_completions(line: str, text: str) -> list[str] | None:
 
 
 def _add_command_parsers(
-    parser: argparse.ArgumentParser, *, required: bool
+    parser: argparse.ArgumentParser, *, required: bool, foreground: bool = True
 ) -> argparse._SubParsersAction:
     commands = parser.add_subparsers(
         dest="command",
@@ -591,20 +596,40 @@ def _add_command_parsers(
     )
     commands.add_parser("docs", help="Open the OmniSat documentation in your browser")
     telemetry = _alias_parser(
-        commands, "telemetry", help="Read simulated orbital state through GSM"
+        commands, "telemetry", help="Read ground telemetry through GSM"
     )
     telemetry_commands = telemetry.add_subparsers(
         dest="telemetry_command", required=True
     )
-    orbit = telemetry_commands.add_parser(
-        "orbit", help="Read current simulated position and velocity"
+    for name, description in (
+        ("orbit", "Read current simulated position and velocity"),
+        ("stations", "Read the simulated ground station catalogue"),
+        ("links", "Read current communication link observations"),
+    ):
+        resource = telemetry_commands.add_parser(name, help=description)
+        if name == "stations":
+            resource.set_defaults(watch=False)
+        else:
+            resource.add_argument(
+                "--watch", action="store_true", help="Update until Ctrl+C"
+            )
+        resource.add_argument(
+            "--json",
+            action="store_true",
+            default=argparse.SUPPRESS,
+            help="Print a JSON snapshot"
+            if name == "stations"
+            else "Print a JSON snapshot or JSON lines in watch mode",
+        )
+    watch = telemetry_commands.add_parser(
+        "watch", help="Stream orbit and links together as JSON lines"
     )
-    orbit.add_argument("--watch", action="store_true", help="Update until Ctrl+C")
-    orbit.add_argument(
+    watch.set_defaults(watch=True)
+    watch.add_argument(
         "--json",
         action="store_true",
         default=argparse.SUPPRESS,
-        help="Print a JSON snapshot or JSON lines in watch mode",
+        help="Output JSON lines (the only supported format)",
     )
     storage = _alias_parser(
         commands, "storage", aliases=["s"], help="Manage tenant storage"
@@ -828,9 +853,16 @@ def _add_command_parsers(
         metavar="1..1000",
         help="Number of log entries to return (default: server-defined)",
     )
-    run_logs.add_argument(
+    pagination = run_logs.add_mutually_exclusive_group() if foreground else run_logs
+    pagination.add_argument(
         "--cursor", metavar="CURSOR", help="Opaque cursor from the previous page"
     )
+    if foreground:
+        pagination.add_argument(
+            "--follow",
+            action="store_true",
+            help="Follow new log lines until the Run finishes",
+        )
     run_exec = _alias_parser(
         run_actions,
         "exec",
@@ -1191,7 +1223,7 @@ def _command_parser() -> argparse.ArgumentParser:
         description="Commands available in the authenticated OmniCloud shell.",
         epilog="Interactive shell commands: help [COMMAND], clear, quit, exit.",
     )
-    _add_command_parsers(parser, required=True)
+    _add_command_parsers(parser, required=True, foreground=False)
     return parser
 
 
@@ -2951,8 +2983,15 @@ async def _run(args: argparse.Namespace) -> int:
         async with httpx.AsyncClient(trust_env=False) as client:
             await PublicLogin(client).logout()
         return 0
+    if args.command == "activity":
+        from omnicloud_cli.activity import list_activity, render_activity
+
+        spacecraft = _spacecraft_name(args.gsm_url)
+        records = list_activity(spacecraft, all_spacecraft=args.all_spacecraft)
+        render_activity(records, as_json=args.json, console=console)
+        return 0
     if args.command == "telemetry":
-        return await _run_orbit(args, args)
+        return await _run_telemetry(args, args)
     _confirm_storage_delete(args)
     if not getattr(args, "gsm_url", None):
         try:
@@ -2963,7 +3002,7 @@ async def _run(args: argparse.Namespace) -> int:
         raise ValueError(
             "Interactive terminal access is unavailable through GSM."
         )
-    if args.command in {"inspect", "inspect-build"}:
+    if _follows_run_logs(args) or args.command in {"inspect", "inspect-build"}:
         # A background status poll can leave a DNS lookup running after the read
         # completes. The transport still checks contact before dispatch in REAL.
         return await _run_session(args)
@@ -2988,10 +3027,55 @@ async def _run_orbit(
 ):
     from omnicloud_cli.orbit import OrbitClient, orbital_view
 
+    return await _run_ground_read(
+        options,
+        command,
+        client_factory=OrbitClient,
+        view=orbital_view,
+        render_snapshot=render_snapshot,
+        authenticator=authenticator,
+    )
+
+
+async def _run_telemetry(options, command, **kwargs):
+    if command.telemetry_command == "orbit":
+        return await _run_orbit(options, command, **kwargs)
+
+    if command.telemetry_command == "watch":
+        from omnicloud_cli.telemetry_watch import TelemetryWatch, watch_view
+
+        return await _run_ground_read(
+            options,
+            command,
+            client_factory=TelemetryWatch,
+            view=watch_view,
+            render_snapshot=None,
+            authenticator=kwargs.get("authenticator"),
+        )
+
+    from functools import partial
+
+    from omnicloud_cli.customer_telemetry import CustomerTelemetryClient, customer_view
+
+    return await _run_ground_read(
+        options,
+        command,
+        client_factory=partial(
+            CustomerTelemetryClient, resource=command.telemetry_command
+        ),
+        view=customer_view,
+        render_snapshot=kwargs.get("render_snapshot"),
+        authenticator=kwargs.get("authenticator"),
+    )
+
+
+async def _run_ground_read(
+    options, command, *, client_factory, view, render_snapshot, authenticator
+):
     endpoint = getattr(options, "gsm_url", None)
     if not endpoint:
         raise ValueError(
-            "Orbital telemetry requires a GSM --endpoint (or endpoint configuration)."
+            "Ground telemetry requires a GSM --endpoint (or endpoint configuration)."
         )
     stopped = False
     task = asyncio.current_task()
@@ -3009,7 +3093,7 @@ async def _run_orbit(
             follow_redirects=False,
             timeout=getattr(options, "request_timeout", 120.0),
         ) as http:
-            client = OrbitClient(
+            client = client_factory(
                 http, endpoint, options.tenant, _setting("CLIENT_ID", "customer-cli")
             )
             with _sigint_handler(stop):
@@ -3021,7 +3105,7 @@ async def _run_orbit(
                 if not command.watch and render_snapshot is not None:
                     render_snapshot(await client.snapshot())
                 else:
-                    await orbital_view(
+                    await view(
                         client,
                         watch=command.watch,
                         as_json=getattr(command, "json", False),
@@ -3034,6 +3118,10 @@ async def _run_orbit(
         if not command.watch:
             raise KeyboardInterrupt from None
     return 0
+
+
+def _follows_run_logs(args):
+    return args.command == "logs" and getattr(args, "follow", False)
 
 
 async def _run_session(
@@ -3069,10 +3157,13 @@ async def _run_session(
         session_options["password"] = password
     command_transport = None
     if getattr(args, "gsm_url", None):
+        connection_timeout = args.connection_timeout
+        if _follows_run_logs(args):
+            connection_timeout = min(connection_timeout or 5, 5)
         command_transport = GSMTransport(
             args.gsm_url,
             args.mode,
-            args.connection_timeout,
+            connection_timeout,
             tls_context,
             args.request_timeout,
         )
@@ -3080,9 +3171,22 @@ async def _run_session(
             command_transport=command_transport,
             gsm_url=args.gsm_url,
             mode=args.mode,
-            connection_timeout=args.connection_timeout,
+            connection_timeout=connection_timeout,
             request_timeout=args.request_timeout,
         )
+    recorder = getattr(args, "activity_recorder", None)
+    operation = (
+        recorder.start(args, mode=args.mode, source="one_shot") if recorder else None
+    )
+    if operation and command_transport is not None:
+
+        def observe_transport():
+            if operation.summary.finished_at is None:
+                operation.observe(
+                    "waiting_for_contact" if command_transport.waiting else "active"
+                )
+
+        command_transport.invalidate = observe_transport
     try:
         if status is not None and args.command is None:
             from omnicloud_cli.command_queue import queue_prompt
@@ -3106,7 +3210,7 @@ async def _run_session(
             billing_client,
         ):
             if args.command == "exec":
-                return await exec_session.run_exec(
+                exit_code = await exec_session.run_exec(
                     exec_session.exec_url(
                         controller_url,
                         args.run_id,
@@ -3116,8 +3220,25 @@ async def _run_session(
                     access_token=client.access_token,
                     ssl_context=tls_context,
                 )
+                if operation:
+                    operation.observe("failed" if exit_code else "completed")
+                return exit_code
             if status is not None:
                 status.credentials = lambda: (client.access_token, None)
+            if _follows_run_logs(args):
+                from omnicloud_cli.run_log_follow import follow_run_logs
+
+                await follow_run_logs(
+                    client,
+                    run_id=args.run_id,
+                    component=args.component_name,
+                    limit=args.limit,
+                    as_json=args.json,
+                    begin_poll=command_transport.begin_command
+                    if command_transport
+                    else lambda: None,
+                )
+                return 0
             # Login has its own wait budget. Idle prompt time consumes none of it.
             if command_transport is not None:
                 command_transport.begin_command()
@@ -3140,6 +3261,15 @@ async def _run_session(
             result = await _execute(
                 client, args, billing_client=billing_client, progress=progress
             )
+            failed_wait = (
+                _is_wait_command(args)
+                and isinstance(result, dict)
+                and result.get("phase") in {"Failed", "Canceled"}
+            )
+            if operation:
+                operation.observe(
+                    "failed" if failed_wait else "completed", result=result
+                )
             if args.command == "billing":
                 _render_billing(result, args, as_json=args.json)
                 return 0
@@ -3159,12 +3289,19 @@ async def _run_session(
                 file_tree_root=_file_tree_root(args),
                 storage_action=getattr(args, "storage_command", None),
             )
-            return int(
-                _is_wait_command(args)
-                and isinstance(result, dict)
-                and result.get("phase") in {"Failed", "Canceled"}
-            )
+            return int(failed_wait)
 
+    except asyncio.CancelledError:
+        if operation and operation.summary.finished_at is None:
+            dispatched = (
+                command_transport is not None and command_transport.service_started
+            )
+            operation.observe("unknown" if dispatched else "canceled")
+        raise
+    except Exception as error:
+        if operation and operation.summary.finished_at is None:
+            operation.observe("unknown" if has_unknown_outcome(error) else "failed")
+        raise
     finally:
         if command_transport is not None:
             await command_transport.aclose()
@@ -3176,6 +3313,12 @@ _SPACECRAFT_ENDPOINTS = {
 }
 _DASHBOARD_URLS = {GROUND: "https://ground.public.dphispace.com/grafana/"}
 _DOCS_URL = "https://omnisat.dphispace.com/docs"
+
+
+def _spacecraft_name(endpoint):
+    return next(
+        (name for name, url in _SPACECRAFT_ENDPOINTS.items() if url == endpoint), None
+    )
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -3213,7 +3356,22 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--json", action="store_true", help="Print one-shot results as JSON"
     )
+    parser.add_argument(
+        "--no-activity",
+        action="store_true",
+        help="Skip recording local operation history",
+    )
     commands = _add_command_parsers(parser, required=False)
+    activity = commands.add_parser("activity", help="Inspect local operation history")
+    activity_commands = activity.add_subparsers(dest="activity_action", required=True)
+    listing = activity_commands.add_parser(
+        "list", help="List active and recent local operations"
+    )
+    listing.add_argument(
+        "--all-spacecraft",
+        action="store_true",
+        help="Include operations for every spacecraft",
+    )
     commands.add_parser("logout", help="Revoke the saved public sign-in")
     return parser
 
@@ -3337,7 +3495,18 @@ def main() -> None:
             and sys.stdout.isatty()
         ):
             show_upstream_notice()
-        exit_code = asyncio.run(_run(parsed))
+        recorder = None
+        if not parsed.no_activity:
+            from omnicloud_cli.activity import ActivityRecorder, operation_name
+
+            if parsed.command is None or operation_name(parsed):
+                recorder = ActivityRecorder(_spacecraft_name(parsed.gsm_url))
+                parsed.activity_recorder = recorder
+        try:
+            exit_code = asyncio.run(_run(parsed))
+        finally:
+            if recorder is not None:
+                recorder.close()
         if exit_code:
             parser.exit(exit_code)
     except (httpx.HTTPError, RuntimeError, ValueError) as error:

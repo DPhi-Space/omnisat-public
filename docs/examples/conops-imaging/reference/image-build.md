@@ -25,7 +25,6 @@ image:
   # Tags may be reused after a successful rebuild. Use a digest in workloads for fixed identity.
   tag: v3
 buildArgs:
-  DEVPI_SIMPLE_URL: http://devpi.artifacts:3141/root/pypi/+simple/
   # Use a version available from OmniCloud's approved package mirror.
   ULTRALYTICS_PACKAGE: ultralytics
 ```

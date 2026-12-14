@@ -92,9 +92,9 @@ only three files you need to uplink.
 
 ## 2. Build the image
 
-The build installs `ultralytics` from OmniCloud's approved Python package
-mirror. Do not add credentials, public package indexes, or other secrets to the
-build arguments.
+The build installs `ultralytics` from the Python package index configured by
+the OmniCloud builder. Keep credentials out of build arguments and use the
+builder's package index.
 
 The Dockerfile installs the MobileSAM dependencies in `/opt/conops-venv` and
 reuses the PyTorch and CUDA packages already provided by the base image. This

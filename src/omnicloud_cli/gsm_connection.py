@@ -13,6 +13,10 @@ from omnicloud_cli.status_display import status_fragments
 from omnicloud_cli.support import VERSION_HEADER, annotate, ground_request_id
 
 
+class GSMRequestInterrupted(RuntimeError):
+    """A request could not be sent or its response could not be confirmed."""
+
+
 class DevModeForbiddenError(RuntimeError):
     """A definite ground mode refusal, rather than an authentication failure."""
 
@@ -28,6 +32,13 @@ class DevModeForbiddenError(RuntimeError):
                 "have executed; inspect the outcome before retrying."
             )
         super().__init__(message)
+
+
+def has_unknown_outcome(error):
+    if isinstance(error, DevModeForbiddenError):
+        return not error.retry_safe
+    detail = str(error)
+    return "Outcome unknown" in detail or "earlier requests may have executed" in detail
 
 
 class GSMStatus:
@@ -178,7 +189,9 @@ class GSMTransport(httpx.AsyncBaseTransport):
             if not self.dispatched
             else "Command incomplete; earlier requests may have executed"
         )
-        return RuntimeError(prefix + ": connection unavailable or waiting timed out.")
+        return GSMRequestInterrupted(
+            prefix + ": connection unavailable or waiting timed out."
+        )
 
     async def wait(self):
         try:
@@ -262,7 +275,7 @@ class GSMTransport(httpx.AsyncBaseTransport):
             ) as error:
                 raise annotate(self.unsent(), cause=error) from None
             except httpx.TransportError:
-                raise RuntimeError(
+                raise GSMRequestInterrupted(
                     "Outcome unknown: execution may have occurred, but its response may have been lost. Do not automatically retry."
                 ) from None
             last_request_id = ground_request_id(response)
@@ -307,7 +320,7 @@ class GSMTransport(httpx.AsyncBaseTransport):
             if dispatch == "outcome-unknown":
                 await response.aclose()
                 raise annotate(
-                    RuntimeError(
+                    GSMRequestInterrupted(
                         "Outcome unknown: execution may have occurred, but its response may have been lost. Do not automatically retry."
                     ),
                     response=response,
@@ -335,7 +348,7 @@ class OutcomeStream(httpx.AsyncByteStream):
                 yield chunk
         except httpx.TransportError as error:
             raise annotate(
-                RuntimeError(
+                GSMRequestInterrupted(
                     "Outcome unknown: execution may have occurred, but its response may have been lost. Do not automatically retry."
                 ),
                 cause=error,
