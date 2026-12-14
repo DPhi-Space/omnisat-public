@@ -24,7 +24,4 @@ image:
   repository: conops/imaging
   # Tags may be reused after a successful rebuild. Use a digest in workloads for fixed identity.
   tag: v3
-buildArgs:
-  # Use a version available from OmniCloud's approved package mirror.
-  ULTRALYTICS_PACKAGE: ultralytics
 ```

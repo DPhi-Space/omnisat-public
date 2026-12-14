@@ -92,16 +92,15 @@ only three files you need to uplink.
 
 ## 2. Build the image
 
-The build installs `ultralytics` from the Python package index configured by
-the OmniCloud builder. Keep credentials out of build arguments and use the
-builder's package index.
+The ARM64 image uses Ultralytics 8.3.200 and headless OpenCV 4.11.0.86 from
+the Python package index configured by the OmniCloud builder. Keep credentials
+out of build arguments. The Dockerfile adapts the Ultralytics wheel's OpenCV
+requirement to match the installed headless package.
 
-The Dockerfile installs the MobileSAM dependencies in `/opt/conops-venv` and
-reuses the PyTorch and CUDA packages already provided by the base image. This
-prevents `pip` from replacing the platform's GPU-enabled PyTorch with a generic
-build that might not support the GPU. The Dockerfile also checks the PyTorch and
-NumPy installation during the build, so an incompatible image fails before you
-submit a workload.
+The MobileSAM environment in `/opt/conops-venv` reuses the base image's GPU-enabled
+PyTorch, torchvision, and NumPy. The build runs `pip check`, performs a headless PNG
+round trip and checks that PyTorch can consume a NumPy array. The build logs list
+the exact versions.
 
 ```text
 dphi> build create docs/examples/conops-imaging/image-build.yaml --idempotency-key conops-imaging-v1
