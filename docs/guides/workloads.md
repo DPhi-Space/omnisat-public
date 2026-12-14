@@ -80,6 +80,17 @@ dphi> workload start report --idempotency-key report-run-003
 
 Updating a definition never changes a run that OmniCloud has already accepted.
 
+Delete a saved definition with `workload delete NAME`. Use `--yes` in scripts or
+queued commands. Previously accepted Runs and their billing records remain
+available under their existing IDs. Deleting the definition removes its
+references from Storage Volume deletion checks. Other definitions and active
+Pods still protect their volumes. An accepted Run whose Pod has yet to start
+may still need a referenced volume.
+
+If the first Run is still materializing, wait for it to be created and retry.
+A concurrent change may also require inspecting the latest definition before
+retrying.
+
 ## Use an imported image
 
 Follow [Import an uplinked Docker image](../reference/omnicloud-cli.md#import-an-uplinked-docker-image)

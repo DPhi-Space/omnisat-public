@@ -723,6 +723,17 @@ async def test_real_session_refresh_partial_command_loss_and_new_budget(
         await transport.aclose()
 
 
+def test_queued_workload_delete_requires_explicit_confirmation(setup_queue):
+    queue, _, _ = setup_queue
+    with pytest.raises(ValueError, match="requires --yes"):
+        submit(queue, "workload delete saved")
+
+    record = submit(queue, "workload delete saved --yes")
+    assert record.args.command == "delete-definition"
+    assert record.args.definition_name == "saved"
+    assert record.args.yes
+
+
 def test_queued_storage_delete_requires_explicit_confirmation(setup_queue):
     queue, _, _ = setup_queue
     with pytest.raises(ValueError, match="--yes"):

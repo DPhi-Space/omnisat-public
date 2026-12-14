@@ -768,6 +768,14 @@ def _add_command_parsers(
         metavar="WORKLOAD-YAML",
         help="YAML file containing a top-level spec",
     )
+    definition_delete = _alias_parser(
+        workload_actions, "delete", help="Delete a saved Workload Definition; keep existing Runs"
+    )
+    definition_delete.set_defaults(command="delete-definition")
+    definition_delete.add_argument("definition_name", metavar="WORKLOAD-NAME")
+    definition_delete.add_argument(
+        "--yes", action="store_true", help="Confirm deletion for queued or scripted use"
+    )
     definition_start = _alias_parser(
         workload_actions, "start", help="Accept a Workload Run"
     )
@@ -1638,6 +1646,8 @@ async def _execute(
         raise ValueError(f"unsupported storage action: {args.storage_command}")
     if args.command == "get":
         return await client.get_definition(args.definition_name)
+    if args.command == "delete-definition":
+        return await client.delete_definition(args.definition_name)
     if args.command == "runs":
         return await client.list_active_runs(
             limit=args.limit,
@@ -2885,7 +2895,7 @@ async def _prompt(
                     "omnicloud-cli run exec RUN-ID"
                 )
                 continue
-            _confirm_storage_delete(args)
+            _confirm_delete(args)
             if command_transport is not None:
                 command_transport.begin_command()
             command_task = asyncio.create_task(
@@ -2933,14 +2943,27 @@ async def _prompt(
                 console.print("Use: help [COMMAND]")
 
 
-def _confirm_storage_delete(args: argparse.Namespace) -> None:
-    if args.command != "storage" or args.storage_command != "delete" or args.yes:
+def _confirm_delete(args: argparse.Namespace) -> None:
+    if args.command == "delete-definition":
+        resource = "Workload Definition"
+        message = (
+            f"Delete Workload Definition {args.definition_name!r}? Existing Runs are kept. "
+            "Its Storage Volumes are kept."
+        )
+    elif args.command == "storage" and args.storage_command == "delete":
+        resource = "storage"
+        message = (
+            f"Permanently delete Storage Volume {args.name!r}? No backup or recovery is provided. "
+            "Deletion may interrupt uplinks, downlinks, archives, or listings."
+        )
+    else:
+        return
+    if args.yes:
         return
     if not sys.stdin.isatty():
-        raise RuntimeError("Non-interactive storage deletion requires --yes")
+        raise RuntimeError(f"Non-interactive {resource} deletion requires --yes")
     print(
-        f"Permanently delete Storage Volume {args.name!r}? No backup or recovery is provided. "
-        "Deletion may interrupt uplinks, downlinks, archives, or listings.\nConfirm deletion [y/N]: ",
+        f"{message}\nConfirm deletion [y/N]: ",
         end="",
         file=sys.stderr,
         flush=True,
@@ -2992,7 +3015,7 @@ async def _run(args: argparse.Namespace) -> int:
         return 0
     if args.command == "telemetry":
         return await _run_telemetry(args, args)
-    _confirm_storage_delete(args)
+    _confirm_delete(args)
     if not getattr(args, "gsm_url", None):
         try:
             return await _run_session(args)

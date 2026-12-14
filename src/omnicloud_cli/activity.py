@@ -28,6 +28,7 @@ _OPERATIONS = {
     "get": "workload get",
     "create": "workload create",
     "update": "workload update",
+    "delete-definition": "workload delete",
     "start": "workload start",
     "runs": "run list",
     "history": "run history",
