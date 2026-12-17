@@ -7,7 +7,7 @@ See rendered [uplink](../../reference/cli-output.md#uplink-result),
 [downlink](../../reference/cli-output.md#downlink-result) examples for the CLI
 wrappers used below. Historical API result data remains in the downlinked file.
 
-This finite workload queries one historical battery measurement and Customer
+This finite workload queries the historical spacecraft roll angle and Customer
 Controller logs from the previous 15 minutes. It writes the unmodified API
 responses, query strings, and log time bounds to
 `/data/results/telemetry-query.json`.
@@ -47,5 +47,5 @@ After the run reaches `Succeeded`, retrieve the result:
 dphi> storage downlink default results/telemetry-query.json ./telemetry-query.json
 ```
 
-An empty metric or log result is valid. It means no matching historical data
-was retained for the query time rather than that the workload failed.
+An empty metric or log result is valid. It means the query found no matching
+samples or log entries. The workload can still succeed.

@@ -39,14 +39,17 @@ watch. It can also precede the resource name for standalone commands.
 | --- | --- |
 | `observation.run_id` | Simulator run identity; observations from different runs are never combined. |
 | `observation.simulation_time` | Source observation time, RFC 3339 UTC; this is simulation time, not workstation time. |
-| `observation.frame` | Cartesian vector reference frame. The current SGP4 backend emits TEME, despite the legacy topic name containing `icrf`. |
+| `observation.frame` | Check this before comparing vectors. SGP4 emits TEME and newer simulation runs can use J2000. |
 | `observation.position_km` | Cartesian `x`, `y`, `z` position in km. |
 | `observation.velocity_km_s` | Cartesian `x`, `y`, `z` velocity in km/s in the same frame. |
 | `observation.latitude_deg`, `longitude_deg`, `altitude_km` | Ground location: angles in degrees and altitude in km. |
-| `age_seconds` | Wall-clock seconds since GSM received the latest complete orbital observation. |
+| `age_seconds` | Elapsed seconds since Ground received the latest complete, advancing observation. |
 | `status` | `current`, `stale` or `unavailable`. |
 
-Ground position and vectors must share a source timestamp and run identity.
+Ground position and vectors share a source timestamp and run identity.
+Mission UTC can be historical. The interactive SIM footer samples it once
+a minute and clears on an unavailable or stale response. Use watch for
+second-by-second observations. Compare only points in the same run and frame.
 An observation is stale immediately on feed disconnection, or after five seconds
 without a newer complete observation by default. Duplicate observations do not
 refresh freshness. A paused simulation can therefore show stale data even while
@@ -131,7 +134,7 @@ Call the telemetry API from a workload using the authentication pattern in
 
 For a complete workload, follow the
 [historical telemetry example](../examples/telemetry/README.md). It queries the
-historical battery percentage and recent Customer Controller logs, then saves
+historical spacecraft roll angle and recent Customer Controller logs, then saves
 both responses to `/data`.
 
 ## Available query types

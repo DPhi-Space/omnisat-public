@@ -7,6 +7,7 @@ from pathlib import Path
 
 GATEWAY = "https://api.dphi.space"
 OUTPUT = Path("/data/results/telemetry-query.json")
+METRIC_QUERY = 'telemetry_value{name="obc.satellite.orientation.roll"}'
 
 
 def request_json(
@@ -57,12 +58,8 @@ def main() -> None:
     log_end = datetime.now(UTC)
     log_start = log_end - timedelta(minutes=15)
     result = {
-        "metricQuery": 'telemetry_value{name="obc.satellite.eps.status.battery_percent"}',
-        "metrics": telemetry_query(
-            "metrics",
-            'telemetry_value{name="obc.satellite.eps.status.battery_percent"}',
-            token,
-        ),
+        "metricQuery": METRIC_QUERY,
+        "metrics": telemetry_query("metrics", METRIC_QUERY, token),
         "logQuery": '{service="customer-controller"}',
         "logStart": log_start.isoformat(),
         "logEnd": log_end.isoformat(),
