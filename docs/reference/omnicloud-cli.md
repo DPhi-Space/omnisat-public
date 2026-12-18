@@ -813,6 +813,21 @@ new width and preserves the viewed response block where possible.
 
 ### REAL uploads
 
+**Station profile (v2)**
+
+Keep the source file unchanged and the CLI open. Ground coordinates the request
+over GEO ISL, then stages your file at the station when it reaches the front
+of the queue. S-band can continue during a GEO outage and resume at the same
+station on another pass. The default limit is 500,000,000 bytes.
+
+Wait for confirmed import before starting a job that uses the file. A full
+radio transfer can still be waiting for GEO, destination validation or a write.
+If import fails, correct the problem and submit again. If the outcome is unknown,
+inspect the destination first. See [REAL file transfers](../guides/image-builds-storage.md#real-file-transfers)
+for commands and cancellation behaviour.
+
+**Earlier pilot profile**
+
 `storage uplink` waits in a shared S-band FIFO before sending the file. The initial
 total file limit is **500 MB (500,000,000 bytes)**; your environment may configure
 a different limit. It is a total-file limit, not a per-pass limit: a file can
@@ -842,6 +857,17 @@ If the outcome is uncertain, inspect the destination before retrying.
 Cancellation is refused once the final upload starts.
 
 ### REAL downloads
+
+**Station profile (v2)**
+
+Ground requests the file over GEO ISL. The onboard service checks access and
+stages the file or directory archive on the spacecraft. The default limit is
+1,000,000,000 bytes including archive overhead. Once prepared, the transfer can
+finish with GEO offline. A station must receive one complete X-band transmission.
+If it misses the file, submit a new request from the beginning. The CLI verifies
+the bytes before replacing your local file. Cleanup can wait until GEO returns.
+
+**Earlier pilot profile**
 
 `storage downlink PVC PATH LOCAL-PATH` first fetches the file into a temporary,
 private ground cache, then waits in the shared X-band FIFO before receiving it.
@@ -885,8 +911,10 @@ With a GSM endpoint, the CLI validates credentials and tenant through ground
 login before opening the workspace. A rejected login exits without opening it.
 The in-memory session is reused for commands, refresh and orbital reads.
 REAL service requests still wait for GEO ISL contact; login and pass forecasts do
-not. Forecast refresh uses the onboard Orbit Service through GSM's direct gateway
-access, while geometric visibility remains distinct from usable radio contact.
+not. On the v2 station profile, Ground estimates station visibility from a current
+read-only spacecraft observation and the station catalogue. A forecast does
+not reserve pointing or confirm a usable link. Earlier pilot deployments use
+the onboard Orbit Service through the direct gateway for forecasts.
 The footer uses fixed-width `REAL` and `DEV` labels.
 
 The right side of the footer shows `SIM MM-DD HH:MM UTC`, sampled at login
