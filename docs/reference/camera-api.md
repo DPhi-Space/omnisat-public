@@ -30,7 +30,9 @@ For **SoftSat v2**, the service sets line-imaging time to two seconds for
 high-resolution PAN and three seconds for low-resolution imaging. Omit
 `duration_s`. A new request that includes it, even as `null`, returns HTTP
 `422` with detail `duration`. Low resolution requires an enabled instrument.
-Confirm the profile available in your environment with the operator.
+Specify each low-resolution band at most once. TIFF planes follow the order
+of the requested bands. Confirm the profile available in your environment
+with the operator.
 
 ## Retrieve and verify a Delivered product
 

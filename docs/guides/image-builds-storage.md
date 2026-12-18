@@ -209,7 +209,8 @@ storage downlink default outputs/result.tif result.tif
 ```
 
 Leave the CLI running. Your request can wait for several contacts. Ground coordinates
-new work over GEO ISL. The S and X queues run independently and can continue without
+new work over GEO ISL (shown as `waiting_idrs` or `IDRS` during preparation).
+The S and X queues run independently and can continue without
 GEO once prepared. A predicted pass cannot guarantee usable airtime. Scheduled
 activities and battery recovery can interrupt station pointing.
 
@@ -222,9 +223,17 @@ activities and battery recovery can interrupt station pointing.
   1,000,000,000 bytes including archive overhead. One X attempt must arrive intact.
   After a missed reception, request a new attempt from the beginning. The CLI
   checks the received size and checksum before replacing a local file.
-- **Cancellation** stops the Ground request. The onboard operation may already
-  be in progress. Cleanup or confirmation can wait for GEO. Temporary staging
-  expires after 48 hours even with an active session.
+- **Cancellation** with `queue cancel ID` asks Ground to stop a waiting transfer.
+  Check the result. If onboard work may have started or the reply is lost,
+  the CLI pauses that queue. Inspect the outcome before resuming. Cleanup
+  or confirmation can wait for GEO.
+
+The simulated gross rates are 800 kbit/s for S and 350 Mbit/s for X.
+A 10 MB upload needs at least 100 seconds of usable S airtime, plus staging,
+contact waits and import. A Ground restart loses the ticket. Check the
+destination before resubmitting an upload. The default onboard reservation
+lasts up to 48 hours. Temporary radio copies can remain for 48 hours after
+the last transfer activity.
 
 Other pilot deployments may use the earlier multi-pass download model. DEV mode
 retains its direct route.

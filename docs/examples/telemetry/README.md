@@ -14,7 +14,8 @@ responses, query strings, and log time bounds to
 
 Use a Tenant account with DEV access, permission to uplink and downlink files
 on `default`, and permission to submit Workload Runs. The workload identity
-also needs read access to historical metrics and logs.
+needs `telemetry.read`. The roll query can return public spacecraft samples.
+The log query can return only Customer Controller entries for your Tenant.
 
 From the repository root, uplink the application. If the CLI shows a device
 code, open the verification URL and complete the browser sign-in described in

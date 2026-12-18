@@ -10,7 +10,7 @@ The GSM deployment must support orbital telemetry and have ground authentication
 configured. Otherwise the CLI reports that an operator upgrade or configuration
 is required.
 
-From the repository root, using your assigned username and Tenant ID:
+After setup, sign in through the browser when prompted and run the following command.
 
 ```bash
   omnicloud-cli --endpoint https://ground.public.dphispace.com \
@@ -176,14 +176,15 @@ Metrics are currently retained for 15 days. Log retention is not defined by
 this documentation, and logs can be lost before collection during runtime
 rotation or node loss. Store important reports in `/data` and retrieve them.
 
-The snapshot endpoint is a lossy legacy reconstruction with a short lookback.
-It can omit stale values and cannot reconstruct arbitrary strings. Prefer
-purpose-built service status endpoints for current operation state.
+With `telemetry.read`, a workload can query its Tenant’s metrics and logs
+and selected public spacecraft measurements, including roll. Ground link
+observations and the CLI’s REAL or DEV setting belong to the Ground interface.
+The legacy snapshot endpoint requires administrator access.
 
 ## Predicted ground visibility
 
-When enabled for your environment, the interactive CLI shows a second status line
-with the next S-band and X-band visibility windows in **simulation time (UTC)**.
+When enabled for your environment, the interactive CLI shows the next S-band and
+X-band visibility windows beside their queues in **simulation time (UTC)**.
 Predictions refresh automatically after sign-in, including while operations wait for
 connectivity or transfer capacity. Forecast requests reuse the session token-refresh
 handler. Unavailable forecasts show a reason beside the band queue.
@@ -191,8 +192,8 @@ On the v2 radio profile, Ground uses current orbit observations and the active
 station catalogue. Visibility estimates remain available without GEO contact while
 observations stay fresh. Legacy deployments require GEO ISL to refresh a forecast
 in REAL mode and may show cached forecasts outside contact.
-If a forecast is missing, expired, or unavailable to your account, the line shows
-“estimate unavailable”. Narrow terminals shorten the details.
+A missing or expired forecast shows an unavailable indicator. Narrow terminals
+shorten the details.
 
 A predicted window means the spacecraft is geometrically visible from a ground
 station. It does not guarantee that the radio is powered, correctly pointed, or

@@ -424,7 +424,7 @@ Use `queue list|pause|resume|clear [commands|uplink|downlink]`; omitting the tar
 selects all three queues in the selected mode. Add `--mode dev|real|all` to
 target a different mode (`real` is also accepted). List defaults to both
 modes. Pause stops new dispatch, and clear cancels pending work.
-`queue cancel ID` cancels pending or safely undispatched active work. An unknown
+`queue cancel ID` cancels pending work or requests a stop when safe. An unknown
 outcome pauses its queue; inspect remote state before resuming. Resume does not
 replay the uncertain operation.
 
@@ -544,8 +544,8 @@ through GSM.
 Interactive gateway sessions show a live GEO ISL status below the prompt.
 The status reflects observed connectivity: connected, disconnected, unknown, or
 status unavailable. In dev mode, direct access remains available independently of
-the observed communication status. The CLI does not currently predict the next
-communication window.
+the observed communication status. The CLI shows S-band and X-band visibility forecasts where available.
+There is no GEO ISL forecast.
 
 ### Status symbols and mode colors
 
@@ -599,7 +599,7 @@ and responses the remaining three quarters. Only `--layout right` (also the
 JSON `layout` default) is supported. Unsuitable terminals retain a line-oriented
 fallback; direct sessions and one-shot/JSON commands keep their existing presentation.
 
-`mode` displays the selected mode. `mode real` (or `mode real`) and
+`mode` displays the selected mode. `mode real` and
 `mode dev` set it in both full-screen and inline sessions. Use these portable
 commands on macOS as well. Ctrl-Space is an optional Linux convenience using
 the same mode setter. Mode changes update the prompt, borders and status for
@@ -708,7 +708,7 @@ Use `queue cancel ID` for dispatch-safety checks and refusal explanations.
 | `queue list [TARGET]` | Inspect operation history in submission order. |
 | `queue pause [TARGET]` | Prevent new dispatch; let active operations finish. |
 | `queue resume [TARGET]` | Acknowledge pauses without replaying uncertain operations. |
-| `queue cancel ID` | Cancel pending work or active work before any service send begins. |
+| `queue cancel ID` | Cancel pending work, stop local waiting or request cancellation of a waiting transfer. |
 | `queue clear [TARGET]` | Cancel pending operations; leave active operations alone. |
 | `login` | Reset the failed sign-in, then use `queue resume` to continue with device approval. |
 | `help`, `clear`, `quit` | Remain available while disconnected or executing. |
@@ -763,8 +763,16 @@ explicit pre-dispatch refusal is allowed.
 
 `queue cancel ID` stops local authentication or connectivity waiting, records one
 cancellation, and advances to the next command unless paused. It does not undo
-any token issuance. Cancellation is refused once any service send begins, even
-if no response has arrived or the service permits a retry. Canceled work is never replayed.
+any token issuance. Once a command has started an onboard service request,
+the CLI refuses cancellation even while waiting for a reply.
+
+A waiting REAL station transfer can already have triggered onboard preparation.
+The CLI requests cancellation from Ground and keeps the operation active while
+it waits for the reply. If Ground confirms cancellation before onboard preparation,
+the operation becomes `canceled`. If Ground cannot confirm cancellation or onboard
+work may have started, the operation becomes `unknown` and its queue pauses.
+Check the outcome before using `queue resume`. Once the CLI starts sending the
+upload or receiving the download, it refuses local cancellation.
 
 Ctrl-C clears prompt input without canceling background execution; use queue
 controls to manage work. Quit/EOF discards pending commands and closes
@@ -819,6 +827,9 @@ Keep the source file unchanged and the CLI open. Ground coordinates the request
 over GEO ISL, then stages your file at the station when it reaches the front
 of the queue. S-band can continue during a GEO outage and resume at the same
 station on another pass. The default limit is 500,000,000 bytes.
+The initial `sending` percentage measures staging at Ground. The later
+`S` percentage measures radio progress. `waiting_s` means waiting for usable
+S-band contact and `confirming` can include waiting for GEO ISL to return.
 
 Wait for confirmed import before starting a job that uses the file. A full
 radio transfer can still be waiting for GEO, destination validation or a write.
@@ -864,7 +875,8 @@ Ground requests the file over GEO ISL. The onboard service checks access and
 stages the file or directory archive on the spacecraft. The default limit is
 1,000,000,000 bytes including archive overhead. Once prepared, the transfer can
 finish with GEO offline. A station must receive one complete X-band transmission.
-If it misses the file, submit a new request from the beginning. The CLI verifies
+During `waiting_x`, Ground is waiting for a complete receipt. If the attempt
+fails, submit a new request from byte zero. The CLI verifies
 the bytes before replacing your local file. Cleanup can wait until GEO returns.
 
 **Earlier pilot profile**
