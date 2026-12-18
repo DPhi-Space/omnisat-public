@@ -703,8 +703,9 @@ async def test_shutdown_stops_worker_after_uncertain_station_cancellation(
 
 
 @pytest.mark.parametrize("outcome", ["timeout", "restart", "never_started", "denied"])
-async def test_station_poll_loss_reconciles_before_next_download(
-    peer, queue_factory, tmp_path, monkeypatch, outcome
+@pytest.mark.parametrize("direction", ["downlink", "uplink"])
+async def test_station_poll_loss_reconciles_before_next_transfer(
+    peer, queue_factory, tmp_path, monkeypatch, outcome, direction
 ):
     import httpx
 
@@ -727,7 +728,7 @@ async def test_station_poll_loss_reconciles_before_next_download(
     submissions = []
 
     async def handler(request):
-        if request.path == "/gsm/transfers/downlink":
+        if request.path == f"/gsm/transfers/{direction}":
             submissions.append(request)
             if len(submissions) == 2:
                 return 403, {}, {}
@@ -737,7 +738,9 @@ async def test_station_poll_loss_reconciles_before_next_download(
             heartbeats += 1
             if heartbeats == 1:
                 phase = (
-                    "waiting_x" if outcome in {"timeout", "restart"} else "waiting_idrs"
+                    "waiting_x"
+                    if direction == "downlink" and outcome in {"timeout", "restart"}
+                    else "waiting_idrs"
                 )
                 return 200, station_ticket(phase), {}
             if outcome == "restart":
@@ -748,7 +751,7 @@ async def test_station_poll_loss_reconciles_before_next_download(
                     station_ticket("failed", reason="Refused", outcome_unknown=False),
                     {},
                 )
-            return 200, station_ticket("waiting_x"), {}
+            return 200, station_ticket("waiting_idrs"), {}
         if request.method == "DELETE":
             if outcome in {"restart", "denied"}:
                 return 404, {}, {}
@@ -760,14 +763,19 @@ async def test_station_poll_loss_reconciles_before_next_download(
 
     peer.handler = handler
     queue, _ = queue_factory()
-    command = f"storage downlink pvc remote {tmp_path / 'result'}"
+    if direction == "uplink":
+        source = tmp_path / "input"
+        source.write_bytes(b"abc")
+        command = f"storage uplink pvc {source} remote"
+    else:
+        command = f"storage downlink pvc remote {tmp_path / 'result'}"
     first, second = submit(queue, command), submit(queue, command)
     await eventually(lambda: first.state in {"failed", "unknown"})
     if outcome in {"timeout", "restart"}:
         assert first.state == "unknown" and second.state == "pending"
-        assert queue.queues["real", "downlink"].pause_reason == "unknown outcome"
+        assert queue.queues["real", direction].pause_reason == "unknown outcome"
         assert len(submissions) == 1
-        queue.control(["resume", "downlink"])
+        queue.control(["resume", direction])
     else:
         assert first.state == "failed"
     await eventually(lambda: second.state == "failed")

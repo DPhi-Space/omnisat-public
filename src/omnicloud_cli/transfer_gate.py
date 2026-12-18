@@ -113,7 +113,7 @@ class TransferGate:
 
         async def poll(method, suffix=""):
             nonlocal preparation_possible, lost_status
-            if station and direction == "downlink" and method == "POST":
+            if station and method == "POST":
                 # A keepalive can start preparation even if its reply is lost.
                 preparation_possible = True
             try:
