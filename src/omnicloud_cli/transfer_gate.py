@@ -112,10 +112,14 @@ class TransferGate:
             )
 
         async def poll(method, suffix=""):
+            nonlocal preparation_possible, lost_status
+            if station and direction == "downlink" and method == "POST":
+                # A keepalive can start preparation even if its reply is lost.
+                preparation_possible = True
             try:
                 reply = await self.ticket_request(method, url + suffix, credentials())
-                if sent and not reply.is_success:
-                    raise TransferOutcomeUnknown(self.unknown_upload())
+                if sent or preparation_possible:
+                    reply.raise_for_status()
                 return self.check(reply, staged=sent)
             except (
                 httpx.HTTPError,
@@ -126,9 +130,10 @@ class TransferGate:
             ) as exc:
                 if sent:
                     raise TransferOutcomeUnknown(self.unknown_upload()) from exc
+                lost_status = preparation_possible
                 raise
 
-        sent = canceled = False
+        sent = canceled = lost_status = preparation_possible = False
 
         async def heartbeat():
             while True:
@@ -191,20 +196,26 @@ class TransferGate:
                 if not station:
                     raise
                 canceled = True
-            if station and canceled:
-                self.check_cancellation(reply, ticket_id)
+            if station and (canceled or lost_status):
+                self.check_cancellation(reply, ticket_id, canceled=canceled)
 
     @staticmethod
-    def check_cancellation(reply, ticket_id):
+    def check_cancellation(reply, ticket_id, *, canceled):
         if reply is not None and reply.status_code == 200:
             try:
                 value = reply.json()
             except ValueError:
                 value = None
             if isinstance(value, dict) and value.get("id") == ticket_id:
-                if value.get("phase") == "canceled":
-                    if value.get("outcome_unknown") is False:
-                        raise TransferCanceled
+                phase = value.get("phase")
+                if value.get("outcome_unknown") is False:
+                    if phase == "canceled":
+                        if canceled:
+                            raise TransferCanceled
+                        return  # Preserve the original poll error.
+                    if not canceled and phase in ("failed", "expired"):
+                        TransferGate.check(reply)  # Report the definite failure.
+                if phase == "canceled":
                     raise TransferOutcomeUnknown(
                         "Ground canceled. Onboard outcome unconfirmed."
                     )

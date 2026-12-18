@@ -700,3 +700,76 @@ async def test_shutdown_stops_worker_after_uncertain_station_cancellation(
     await asyncio.wait_for(queue.close(queue.test_worker), 3)
     assert queue.test_worker.done() and record.state == "unknown"
     assert sum(r.method == "DELETE" for r in peer.requests) == 1
+
+
+@pytest.mark.parametrize("outcome", ["timeout", "restart", "never_started", "denied"])
+async def test_station_poll_loss_reconciles_before_next_download(
+    peer, queue_factory, tmp_path, monkeypatch, outcome
+):
+    import httpx
+
+    from omnicloud_cli.transfer_gate import TransferGate
+
+    original = TransferGate.ticket_request
+    heartbeats = 0
+
+    async def request(self, method, url, headers):
+        reply = await original(self, method, url, headers)
+        if (
+            url.endswith("/keepalive")
+            and heartbeats == 2
+            and outcome in {"timeout", "never_started"}
+        ):
+            raise httpx.ReadTimeout("Lost heartbeat reply")
+        return reply
+
+    monkeypatch.setattr(TransferGate, "ticket_request", request)
+    submissions = []
+
+    async def handler(request):
+        if request.path == "/gsm/transfers/downlink":
+            submissions.append(request)
+            if len(submissions) == 2:
+                return 403, {}, {}
+            return 200, station_ticket("queued"), {}
+        if request.path.endswith("/keepalive"):
+            nonlocal heartbeats
+            heartbeats += 1
+            if heartbeats == 1:
+                phase = (
+                    "waiting_x" if outcome in {"timeout", "restart"} else "waiting_idrs"
+                )
+                return 200, station_ticket(phase), {}
+            if outcome == "restart":
+                return 404, {}, {}
+            if outcome == "denied":
+                return (
+                    200,
+                    station_ticket("failed", reason="Refused", outcome_unknown=False),
+                    {},
+                )
+            return 200, station_ticket("waiting_x"), {}
+        if request.method == "DELETE":
+            if outcome in {"restart", "denied"}:
+                return 404, {}, {}
+            return (
+                200,
+                station_ticket("canceled", outcome_unknown=outcome == "timeout"),
+                {},
+            )
+
+    peer.handler = handler
+    queue, _ = queue_factory()
+    command = f"storage downlink pvc remote {tmp_path / 'result'}"
+    first, second = submit(queue, command), submit(queue, command)
+    await eventually(lambda: first.state in {"failed", "unknown"})
+    if outcome in {"timeout", "restart"}:
+        assert first.state == "unknown" and second.state == "pending"
+        assert queue.queues["real", "downlink"].pause_reason == "unknown outcome"
+        assert len(submissions) == 1
+        queue.control(["resume", "downlink"])
+    else:
+        assert first.state == "failed"
+    await eventually(lambda: second.state == "failed")
+    assert len(submissions) == 2
+    assert not (tmp_path / "result").exists()
