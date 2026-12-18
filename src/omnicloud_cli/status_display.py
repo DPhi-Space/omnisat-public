@@ -133,6 +133,7 @@ def transfer_fragments(progress, width, *, tick=0):
         "receiving",
         "complete",
         "simulating",
+        "uplinking",
     }
     percent = (
         min(100, int(100 * progress.transferred / progress.total))
@@ -144,6 +145,8 @@ def transfer_fragments(progress, width, *, tick=0):
     detail = f"{percent}%" if known else progress.phase
     if progress.phase == "simulating":
         detail = f"sim {percent}%"
+    elif progress.phase == "uplinking":
+        detail = f"S {percent}%"
     elif progress.phase == "queued":
         detail = f"queue #{progress.queue_position}"
     elif progress.phase == "fetch_queued":
@@ -182,6 +185,10 @@ def transfer_fragments(progress, width, *, tick=0):
             "authenticating": "auth",
             "waiting_channel": "wait",
             "fetch_queued": "fetch queue",
+            "waiting_idrs": "IDRS",
+            "waiting_equipment": "SDR",
+            "waiting_s": "S pass",
+            "waiting_x": "X receive",
         }.get(progress.phase, progress.phase)
         base = f"{label} {short}"
         if len(base) > width:

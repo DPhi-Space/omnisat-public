@@ -187,14 +187,17 @@ with the next S-band and X-band visibility windows in **simulation time (UTC)**.
 Predictions refresh automatically after sign-in, including while operations wait for
 connectivity or transfer capacity. Forecast requests reuse the session token-refresh
 handler. Unavailable forecasts show a reason beside the band queue.
-In REAL mode, fetching a new forecast requires an GEO ISL connection and your
-existing pass-prediction permission. Cached forecasts remain readable outside contact.
+On the v2 radio profile, Ground uses current orbit observations and the active
+station catalogue. Visibility estimates remain available without GEO contact while
+observations stay fresh. Legacy deployments require GEO ISL to refresh a forecast
+in REAL mode and may show cached forecasts outside contact.
 If a forecast is missing, expired, or unavailable to your account, the line shows
 “estimate unavailable”. Narrow terminals shorten the details.
 
 A predicted window means the spacecraft is geometrically visible from a ground
 station. It does not guarantee that the radio is powered, correctly pointed, or
 available for your request. Both bands can share the same visibility window.
-Observed usable contact determines when data can move; earlier requests in the
-FIFO queue may use that capacity, and a large file may require multiple passes.
+Earlier requests in each queue may use the available capacity. On v2, a large
+S upload may span several visits to the same station. X requires a complete
+reception in a single attempt.
 The displayed window is therefore **not a transfer-completion estimate**.

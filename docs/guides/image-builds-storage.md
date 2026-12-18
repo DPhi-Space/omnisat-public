@@ -199,10 +199,32 @@ Request a missing package, version, or special requirement through
 [software@dphispace.com](mailto:software@dphispace.com). No package-cache URL
 or installation command is required for the current customer workflow.
 
-### REAL downlinks on the Thor pilot
+### REAL file transfers
 
-Thor attempts X-band service during ground-station passes. Downloads can wait between
-passes or continue across several passes. Safety and scheduled spacecraft Activities
-take priority. X-band pointing can temporarily interrupt GEO ISL command contact; the CLI's
-three queues wait independently for their required links. Wait for a transfer to finish
-before submitting work that depends on its file. DEV mode retains its direct route.
+On the v2 radio profile, use the same commands as in DEV.
+
+```text
+storage uplink default input.json inputs/input.json
+storage downlink default outputs/result.tif result.tif
+```
+
+Leave the CLI running. Your request can wait for several contacts. Ground coordinates
+new work over GEO ISL. The S and X queues run independently and can continue without
+GEO once prepared. A predicted pass cannot guarantee usable airtime. Scheduled
+activities and battery recovery can interrupt station pointing.
+
+- **Uplink** stages one nonempty file, up to 500,000,000 bytes, at the station.
+  An interrupted S transfer resumes at that station. The spacecraft checks your
+  destination and permissions at import. Wait for confirmation before starting a
+  dependent job. A failed import requires a new submission. If the result is
+  unknown, inspect the destination before deciding whether to retry.
+- **Downlink** stages the file or directory archive onboard. The limit is
+  1,000,000,000 bytes including archive overhead. One X attempt must arrive intact.
+  After a missed reception, request a new attempt from the beginning. The CLI
+  checks the received size and checksum before replacing a local file.
+- **Cancellation** stops the Ground request. The onboard operation may already
+  be in progress. Cleanup or confirmation can wait for GEO. Temporary staging
+  expires after 48 hours even with an active session.
+
+Other pilot deployments may use the earlier multi-pass download model. DEV mode
+retains its direct route.

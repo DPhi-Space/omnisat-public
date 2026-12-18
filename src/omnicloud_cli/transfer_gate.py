@@ -1,6 +1,7 @@
 """Shared session-bound ticket lifecycle, with direction-specific byte delivery."""
 
 import asyncio
+import hashlib
 from contextlib import asynccontextmanager
 
 import httpx
@@ -47,7 +48,10 @@ class TransferGate:
             response = await self.http.request(
                 method,
                 url,
-                headers={**headers, "Authorization": f"Bearer {self.client.access_token}"},
+                headers={
+                    **headers,
+                    "Authorization": f"Bearer {self.client.access_token}",
+                },
             )
         return response
 
@@ -78,18 +82,39 @@ class TransferGate:
         url = base + "/" + value["id"]
         headers = {"X-Transfer-Receipt": value["receipt"], "X-GSM-Mode": "real"}
 
+        station = value.get("transport") == "station"
+        stage = station and direction == "uplink"
+
+        def credentials():
+            return (
+                {**headers, "Authorization": f"Bearer {self.client.access_token}"}
+                if station
+                else headers
+            )
+
+        async def poll(method, suffix="", *, committed=False):
+            try:
+                reply = await self.ticket_request(method, url + suffix, credentials())
+                if committed and not reply.is_success:
+                    raise RuntimeError(self.unknown_upload())
+                return self.check(reply)
+            except (httpx.HTTPError, ValueError, KeyError) as exc:
+                if committed:
+                    raise RuntimeError(self.unknown_upload()) from exc
+                raise
+
+        sent = False
+
         async def heartbeat():
             while True:
                 await asyncio.sleep(value.get("heartbeat_seconds", 5))
-                self.check(
-                    await self.ticket_request("POST", url + "/keepalive", headers)
-                )
+                await poll("POST", "/keepalive", committed=sent)
 
         try:
             async with asyncio.TaskGroup() as tasks:
                 keepalive = tasks.create_task(heartbeat())
                 try:
-                    while value["phase"] != "ready":
+                    while value["phase"] != ("staging" if stage else "ready"):
                         fetching = value["phase"] in {"fetching", "fetch_queued"}
                         report(
                             progress,
@@ -102,10 +127,24 @@ class TransferGate:
                             queue_position=value["queue_position"],
                         )
                         await asyncio.sleep(1)
-                        value = self.check(
-                            await self.ticket_request("GET", url, headers)
-                        )
+                        value = await poll("GET")
                     yield url, headers, value
+                    if stage:
+                        sent = True
+                        # A station accepted the bytes. Only a committed import is success.
+                        while True:
+                            value = await poll("GET", committed=True)
+                            if value["phase"] == "completed":
+                                break
+                            report(
+                                progress,
+                                direction,
+                                value["earned_bytes"],
+                                value["total_bytes"],
+                                value["phase"],
+                                queue_position=value["queue_position"],
+                            )
+                            await asyncio.sleep(1)
                 finally:
                     keepalive.cancel()
         except ExceptionGroup as error:
@@ -113,7 +152,8 @@ class TransferGate:
         finally:
             try:
                 await asyncio.wait_for(
-                    self.http.delete(url, headers=headers), timeout=3
+                    self.http.delete(url, headers=credentials()),
+                    timeout=3,
                 )
             except (httpx.HTTPError, TimeoutError):
                 pass  # Abrupt disconnects fall back to the ground lease.
@@ -121,7 +161,7 @@ class TransferGate:
     async def upload(self, volume, path, total, content, progress):
         async with self.ticket(
             "uplink", {"volume": volume, "path": path, "size": total}, progress
-        ) as (url, headers, _):
+        ) as (url, headers, value):
             report(progress, "uplink", total, total, "authenticating")
             if self.client._refresh_access_token is not None:
                 self.client._access_token = await self.client._refresh_access_token()
@@ -138,6 +178,10 @@ class TransferGate:
                     timeout=None,
                 )
                 response.raise_for_status()
+                if value.get("transport") == "station" and response.status_code != 202:
+                    raise RuntimeError(
+                        "Station staging was not confirmed. Inspect before retrying."
+                    )
             except httpx.HTTPStatusError as error:
                 if error.response.status_code < 500:
                     raise annotate(
@@ -195,9 +239,16 @@ class TransferGate:
                         await response.aread()
                     response.raise_for_status()
                     self.before_send()
+                    digest = (
+                        hashlib.sha256()
+                        if value.get("transport") == "station"
+                        else None
+                    )
                     count = 0
                     report(progress, "downlink", 0, total, "receiving")
                     async for chunk in response.aiter_bytes(16 * 1024):
+                        if digest:
+                            digest.update(chunk)
                         count += len(chunk)
                         if count > total:
                             raise annotate(
@@ -212,6 +263,10 @@ class TransferGate:
                         raise annotate(
                             RuntimeError("Download incomplete; explicitly resubmit."),
                             response=response,
+                        )
+                    if digest and digest.hexdigest() != value.get("sha256"):
+                        raise RuntimeError(
+                            "Downlink checksum mismatch. Destination left unchanged."
                         )
                     report(progress, "downlink", count, total, "saving")
                     return count
