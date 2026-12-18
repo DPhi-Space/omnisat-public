@@ -261,7 +261,7 @@ failure to find masks does not establish that product delivery failed. A valid
 simulated product does not establish physical image acquisition.
 
 For simulated **Sentinel-2 L2A** scenes, the following limitations apply. High-resolution PAN is
-super-resolved demo imagery (about 1.5 m GSD), not scientifically valid data;
+super-resolved demo imagery with geometry-dependent sampling, not scientifically valid data;
 low-resolution bands are on a 10 m grid with coarser Sentinel bands upsampled.
 Products are not UTM-orthorectified, and footprints that cross Sentinel tiles
 may stitch acquisitions that are not temporally consistent. Full disclaimer:

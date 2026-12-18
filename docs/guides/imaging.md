@@ -84,11 +84,15 @@ products as engineering imagery and keep these limitations in mind.
   measured 1.5 m imagery and must **not** be treated as scientifically proven
   or scientifically valid data.
 
-SoftSat v2 uses the following nominal sensor dimensions.
+These are approximate sampling distances at nadir. The PAN example assumes
+a 550 km altitude and a 1.41° field of view. LOW uses a 580 km reference
+range. Actual ground coverage varies with attitude and range. For geographic
+PAN images the simulator samples a 2.5 m reconstructed grid at detector
+positions. Detector spacing does not imply equivalent optical detail.
 
 | Resolution | Bands | GSD | Pixels per line | Across-track swath |
 | --- | --- | --- | --- | --- |
-| `high` | Panchromatic (`PAN`) | 1.5 m | 8,256 | 12.4 km |
+| `high` | Panchromatic (`PAN`) | 1.64 m | 8,256 | 13.5 km |
 | `low` | Sentinel-2 L2A (`B01`, `B02`, `B03`, `B04`, `B05`, `B06`, `B07`, `B08`, `B09`, `B8A`, `B11`, and `B12`) | 10 m | 1,940 | 19.4 km |
 
 ## Examples
