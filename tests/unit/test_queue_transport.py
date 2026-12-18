@@ -157,6 +157,7 @@ async def queue_factory(peer, monkeypatch):
         queue.clock.run = idle
         queue.predictions.run = idle
         worker = asyncio.create_task(queue.run())
+        queue.test_worker = worker
         queues.append((queue, worker))
         return queue, output
 
@@ -571,3 +572,131 @@ async def test_cancel_real_wait_does_not_cancel_active_dev_command(peer, queue_f
         await eventually(lambda: dev.state == "completed")
     finally:
         release.set()
+
+
+def station_ticket(phase, **updates):
+    return {
+        "id": "ticket",
+        "receipt": "test-receipt",
+        "transport": "station",
+        "phase": phase,
+        "earned_bytes": 0,
+        "total_bytes": 3,
+        "queue_position": 1,
+        "heartbeat_seconds": 0.05,
+        **updates,
+    }
+
+
+@pytest.mark.parametrize("unknown", [True, False, None])
+async def test_station_import_controls_next_upload_to_same_path(
+    peer, queue_factory, tmp_path, unknown
+):
+    puts = []
+    source = tmp_path / "input"
+    source.write_bytes(b"abc")
+
+    async def handler(request):
+        if request.path == "/gsm/transfers/uplink":
+            return 200, station_ticket("staging"), {}
+        if request.method == "PUT":
+            puts.append(request.body)
+            return 202, {}, {}
+        if request.path == "/gsm/transfers/ticket" and request.method == "GET":
+            if len(puts) == 1:
+                result = station_ticket("failed", reason="Import reply lost.")
+                if unknown is not None:
+                    result["outcome_unknown"] = unknown
+                return 200, result, {}
+            return 200, station_ticket("completed"), {}
+        if request.path.endswith("/keepalive"):
+            return 200, station_ticket("confirming"), {}
+
+    peer.handler = handler
+    queue, _ = queue_factory()
+    command = f"storage uplink pvc {source} same-path"
+    first, second = submit(queue, command), submit(queue, command)
+    await eventually(lambda: first.state in {"unknown", "failed"})
+    if unknown is not False:
+        assert first.state == "unknown" and second.state == "pending"
+        assert puts == [b"abc"]
+        assert queue.queues["real", "uplink"].pause_reason == "unknown outcome"
+        queue.control(["resume", "uplink"])
+    else:
+        assert first.state == "failed"
+    await eventually(lambda: second.state == "completed")
+    assert puts == [b"abc", b"abc"]
+
+
+@pytest.mark.parametrize(
+    "outcome", ["confirmed", "unconfirmed", "legacy", "lost", "busy"]
+)
+async def test_station_cancel_waits_for_ground_after_heartbeat(
+    peer, queue_factory, tmp_path, outcome
+):
+    heartbeat, deleting, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    destination = tmp_path / "saved"
+    destination.write_bytes(b"original")
+
+    async def handler(request):
+        if request.path.endswith("/keepalive"):
+            heartbeat.set()
+        if request.method == "DELETE":
+            deleting.set()
+            await release.wait()
+            if outcome in {"lost", "busy"}:
+                return (404 if outcome == "lost" else 409), {}, {}
+            value = station_ticket("canceled")
+            if outcome != "legacy":
+                value["outcome_unknown"] = outcome == "unconfirmed"
+            return 200, value, {}
+        if request.path.startswith("/gsm/transfers/"):
+            return 200, station_ticket("waiting_idrs"), {}
+
+    peer.handler = handler
+    queue, output = queue_factory()
+    command = f"storage downlink pvc remote {destination}"
+    first, second = submit(queue, command), submit(queue, command)
+    await asyncio.wait_for(heartbeat.wait(), 3)
+    if outcome == "confirmed":
+        queue.control(["pause", "downlink"])
+    queue.control(["cancel", str(first.id)])
+    await asyncio.wait_for(deleting.wait(), 3)
+    assert first.state == "active"
+    with pytest.raises(ValueError, match="in progress"):
+        queue.control(["cancel", str(first.id)])
+    release.set()
+    await eventually(lambda: queue.queues["real", "downlink"].active is None)
+    assert second.state == "pending"
+    assert not any("canceled before service dispatch" in line for line in output)
+    if outcome == "confirmed":
+        assert first.state == "canceled"
+        assert any("Ground confirmed cancellation" in line for line in output)
+    else:
+        assert first.state == "unknown" and "unconfirmed" in first.error
+        assert queue.queues["real", "downlink"].pause_reason == "unknown outcome"
+    assert destination.read_bytes() == b"original"
+    assert not list(tmp_path.glob(".saved.*"))
+    assert not any(r.path.endswith("/content") for r in peer.requests)
+
+
+async def test_shutdown_stops_worker_after_uncertain_station_cancellation(
+    peer, queue_factory, tmp_path
+):
+    heartbeat = asyncio.Event()
+
+    async def handler(request):
+        if request.path.endswith("/keepalive"):
+            heartbeat.set()
+        if request.method == "DELETE":
+            return 200, station_ticket("canceled", outcome_unknown=True), {}
+        if request.path.startswith("/gsm/transfers/"):
+            return 200, station_ticket("waiting_x"), {}
+
+    peer.handler = handler
+    queue, _ = queue_factory()
+    record = submit(queue, f"storage downlink pvc remote {tmp_path / 'out'}")
+    await asyncio.wait_for(heartbeat.wait(), 3)
+    await asyncio.wait_for(queue.close(queue.test_worker), 3)
+    assert queue.test_worker.done() and record.state == "unknown"
+    assert sum(r.method == "DELETE" for r in peer.requests) == 1

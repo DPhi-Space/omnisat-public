@@ -11,6 +11,7 @@ from prompt_toolkit.formatted_text import fragment_list_to_text
 
 from omnicloud_cli.status_display import status_fragments
 from omnicloud_cli.support import VERSION_HEADER, annotate, ground_request_id
+from omnicloud_cli.transfer_gate import TransferOutcomeUnknown
 
 
 class GSMRequestInterrupted(RuntimeError):
@@ -35,6 +36,8 @@ class DevModeForbiddenError(RuntimeError):
 
 
 def has_unknown_outcome(error):
+    if isinstance(error, TransferOutcomeUnknown):
+        return True
     if isinstance(error, DevModeForbiddenError):
         return not error.retry_safe
     detail = str(error)

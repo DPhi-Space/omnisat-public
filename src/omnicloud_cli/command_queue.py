@@ -29,6 +29,7 @@ from omnicloud_cli.status_display import (
     status_fragments,
     transfer_fragments,
 )
+from omnicloud_cli.transfer_gate import TransferCanceled
 from omnicloud_cli.transfer_progress import TransferProgress
 
 
@@ -491,6 +492,8 @@ class CommandQueue:
             except (ValueError, StopIteration):
                 raise ValueError("Unknown command ID.") from None
             if record.state == "active":
+                if record.context.command_canceled:
+                    raise ValueError("Cancellation is already in progress.")
                 context = (
                     self.transport.operation(record.context)
                     if record.context
@@ -503,7 +506,7 @@ class CommandQueue:
                         "Cancellation refused: a service request may already have been dispatched; "
                         "the command must finish or resolve its outcome."
                     )
-                record.state = "canceled"
+                # Leave activity active until the ticket cancellation resolves.
                 self.queues[(record.mode, record.queue_name)].task.cancel()
             elif record.state == "pending":
                 record.state = "canceled"
@@ -599,16 +602,26 @@ class CommandQueue:
                 state.task = asyncio.create_task(execute_operation())
                 try:
                     await state.task
-                except asyncio.CancelledError:
+                    # Ticket cleanup can turn task cancellation into a recorded
+                    # unknown outcome. A shutdown must still stop the worker.
+                    if asyncio.current_task().cancelling():
+                        raise asyncio.CancelledError
+                except asyncio.CancelledError as error:
                     if (
-                        record.state != "canceled"
+                        not record.context.command_canceled
                         or asyncio.current_task().cancelling()
                     ):
                         raise
-                    self.output(
-                        f"#{record.id} canceled before service dispatch. "
-                        "Local waiting stopped; any token issuance is not undone."
-                    )
+                    record.state = "canceled"
+                    if isinstance(error, TransferCanceled):
+                        self.output(
+                            f"#{record.id} Ground confirmed cancellation before onboard preparation."
+                        )
+                    else:
+                        self.output(
+                            f"#{record.id} canceled before service dispatch. "
+                            "Local waiting stopped; any token issuance is not undone."
+                        )
                 finally:
                     state.task = None
                     state.active = None
@@ -685,7 +698,7 @@ class CommandQueue:
                     "Remote operation finished with phase " + result["phase"]
                 )
         except asyncio.CancelledError:
-            if record.state != "canceled":
+            if not record.context.command_canceled:
                 raise
             if authenticating and self.clients is None:
                 self.authentication = "not authenticated"
@@ -766,7 +779,8 @@ class CommandQueue:
             if record and record.state == "active":
                 record.state = (
                     "unknown"
-                    if record.context and record.context.service_started
+                    if (record.context and record.context.service_started)
+                    or (record.mode == "real" and record.transfer is not None)
                     else "canceled"
                 )
                 self.output(

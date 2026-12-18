@@ -11,6 +11,14 @@ from omnicloud_cli.support import annotate
 from omnicloud_cli.transfer_progress import report
 
 
+class TransferOutcomeUnknown(RuntimeError):
+    """The operation may have run. Do not dispatch the next queued command."""
+
+
+class TransferCanceled(asyncio.CancelledError):
+    """Ground confirmed a station cancellation before onboard preparation."""
+
+
 class TransferGate:
     def __init__(self, http, endpoint, client):
         self.http, self.endpoint, self.client = http, endpoint.rstrip("/"), client
@@ -18,7 +26,7 @@ class TransferGate:
         self.enabled = lambda: True
 
     @staticmethod
-    def check(response, *, submission=False):
+    def check(response, *, submission=False, staged=False):
         if response.status_code in {404, 405}:
             raise annotate(
                 RuntimeError(
@@ -31,6 +39,16 @@ class TransferGate:
         response.raise_for_status()
         value = response.json()
         if value["phase"] in {"failed", "expired", "canceled"}:
+            # Older station servers do not distinguish rejection from a lost
+            # import reply. Never infer certainty from a human-readable reason.
+            unknown = value.get("outcome_unknown")
+            if unknown is True or (staged and unknown is not False):
+                raise annotate(
+                    TransferOutcomeUnknown(
+                        value.get("reason") or TransferGate.unknown_upload()
+                    ),
+                    response=response,
+                )
             raise annotate(
                 RuntimeError(
                     value.get("reason") or "Transfer ended; explicitly resubmit."
@@ -79,7 +97,8 @@ class TransferGate:
                 continue
             break
         value = self.check(response, submission=True)
-        url = base + "/" + value["id"]
+        ticket_id = value["id"]
+        url = base + "/" + ticket_id
         headers = {"X-Transfer-Receipt": value["receipt"], "X-GSM-Mode": "real"}
 
         station = value.get("transport") == "station"
@@ -92,23 +111,29 @@ class TransferGate:
                 else headers
             )
 
-        async def poll(method, suffix="", *, committed=False):
+        async def poll(method, suffix=""):
             try:
                 reply = await self.ticket_request(method, url + suffix, credentials())
-                if committed and not reply.is_success:
-                    raise RuntimeError(self.unknown_upload())
-                return self.check(reply)
-            except (httpx.HTTPError, ValueError, KeyError) as exc:
-                if committed:
-                    raise RuntimeError(self.unknown_upload()) from exc
+                if sent and not reply.is_success:
+                    raise TransferOutcomeUnknown(self.unknown_upload())
+                return self.check(reply, staged=sent)
+            except (
+                httpx.HTTPError,
+                ValueError,
+                KeyError,
+                TypeError,
+                AttributeError,
+            ) as exc:
+                if sent:
+                    raise TransferOutcomeUnknown(self.unknown_upload()) from exc
                 raise
 
-        sent = False
+        sent = canceled = False
 
         async def heartbeat():
             while True:
                 await asyncio.sleep(value.get("heartbeat_seconds", 5))
-                await poll("POST", "/keepalive", committed=sent)
+                await poll("POST", "/keepalive")
 
         try:
             async with asyncio.TaskGroup() as tasks:
@@ -128,12 +153,13 @@ class TransferGate:
                         )
                         await asyncio.sleep(1)
                         value = await poll("GET")
+                    # Heartbeats can observe an import before the PUT reply.
+                    sent = stage
                     yield url, headers, value
                     if stage:
-                        sent = True
                         # A station accepted the bytes. Only a committed import is success.
                         while True:
-                            value = await poll("GET", committed=True)
+                            value = await poll("GET")
                             if value["phase"] == "completed":
                                 break
                             report(
@@ -149,14 +175,42 @@ class TransferGate:
                     keepalive.cancel()
         except ExceptionGroup as error:
             raise error.exceptions[0] from None
+        except asyncio.CancelledError:
+            canceled = True
+            raise
         finally:
+            reply = None
             try:
-                await asyncio.wait_for(
+                reply = await asyncio.wait_for(
                     self.http.delete(url, headers=credentials()),
                     timeout=3,
                 )
             except (httpx.HTTPError, TimeoutError):
                 pass  # Abrupt disconnects fall back to the ground lease.
+            except asyncio.CancelledError:
+                if not station:
+                    raise
+                canceled = True
+            if station and canceled:
+                self.check_cancellation(reply, ticket_id)
+
+    @staticmethod
+    def check_cancellation(reply, ticket_id):
+        if reply is not None and reply.status_code == 200:
+            try:
+                value = reply.json()
+            except ValueError:
+                value = None
+            if isinstance(value, dict) and value.get("id") == ticket_id:
+                if value.get("phase") == "canceled":
+                    if value.get("outcome_unknown") is False:
+                        raise TransferCanceled
+                    raise TransferOutcomeUnknown(
+                        "Ground canceled. Onboard outcome unconfirmed."
+                    )
+        raise TransferOutcomeUnknown(
+            "Cancellation unconfirmed. Inspect remote work before retrying."
+        )
 
     async def upload(self, volume, path, total, content, progress):
         async with self.ticket(
@@ -179,9 +233,7 @@ class TransferGate:
                 )
                 response.raise_for_status()
                 if value.get("transport") == "station" and response.status_code != 202:
-                    raise RuntimeError(
-                        "Station staging was not confirmed. Inspect before retrying."
-                    )
+                    raise TransferOutcomeUnknown(self.unknown_upload())
             except httpx.HTTPStatusError as error:
                 if error.response.status_code < 500:
                     raise annotate(
@@ -193,11 +245,12 @@ class TransferGate:
                         response=error.response,
                     ) from None
                 raise annotate(
-                    RuntimeError(self.unknown_upload()), response=error.response
+                    TransferOutcomeUnknown(self.unknown_upload()),
+                    response=error.response,
                 ) from None
             except httpx.HTTPError as error:
                 raise annotate(
-                    RuntimeError(self.unknown_upload()), cause=error
+                    TransferOutcomeUnknown(self.unknown_upload()), cause=error
                 ) from None
 
     @staticmethod
