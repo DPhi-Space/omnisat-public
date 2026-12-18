@@ -91,6 +91,6 @@ rejected, expired, cancelled, or failed.
 | `cancelled` | Yes | Withdrawn with `POST /capture/cancel`. |
 
 Cancel while `queued` or `committed` (before instrument prep). After commit,
-`window` is the reserved pointing interval (longer than requested `duration_s`;
-see [imaging](../guides/imaging.md)). Orbit predictions are not a guarantee of
+`window` is the reserved pointing interval. It is longer than the
+[imaging time](../guides/imaging.md). Orbit predictions are not a guarantee of
 admission or delivery.

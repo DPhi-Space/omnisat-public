@@ -30,8 +30,7 @@ Cancel with `POST /capture/cancel` while the capture is still `queued` or
   "imaging": { "resolution": "high", "bands": ["PAN"] },
   "timing": { "kind": "asap" },
   "delivery": "offline",
-  "deadline": { "kind": "expire_at", "expire_at": "2026-12-31T00:00:00Z" },
-  "duration_s": 2.0
+  "deadline": { "kind": "expire_at" }
 }
 ```
 
@@ -47,8 +46,9 @@ Status responses may still echo unused schema fields as `null`; ignore them.
 failure). Several captures can be outstanding together.
 
 **Reserved window.** After commit, status includes `window.start` / `window.end`.
-That interval is longer than `duration_s`: camera-service adds pointing and
-command margin plus any band stagger. A `duration_s` of 1–2 s often reserves about 4–5 s of pointing.
+The SoftSat v2 profile specifies two seconds of imaging for PAN and three
+seconds for low resolution where enabled. Omit `duration_s` from the request.
+The service reserves extra time for pointing, commands and offsets between bands.
 
 **Product format.** Delivered products are **16-bit TIFF** (`content_type`:
 `image/tiff`). High-resolution PAN is a single band; low-resolution
@@ -70,7 +70,9 @@ time fields available in orbital observations and historical telemetry.
 
 ## Simulated image data
 
-Pixel values come from **Sentinel-2 L2A**, treat products as demo / engineering imagery:
+Ask the operator which image source is enabled. Synthetic test patterns can
+exercise the full delivery path. For **Sentinel-2 L2A** scenes, treat the
+products as engineering imagery and keep these limitations in mind.
 
 - When the requested footprint spans more than one Sentinel tile, these are stitched together. 
   Adjacent tiles can be from different acquisition times, so a single product is **not guaranteed to be 
@@ -82,12 +84,12 @@ Pixel values come from **Sentinel-2 L2A**, treat products as demo / engineering 
   measured 1.5 m imagery and must **not** be treated as scientifically proven
   or scientifically valid data.
 
-Here are the supported configurations:
+SoftSat v2 uses the following nominal sensor dimensions.
 
-| Resolution | Bands | GSD | Across-track swath |
-| --- | --- | --- | --- |
-| `high` | Panchromatic (`PAN`) | 1.5 m | 12.3 km |
-| `low` | Sentinel-2 L2A (`B01`, `B02`, `B03`, `B04`, `B05`, `B06`, `B07`, `B08` `B09`, `B8A`, `B11`, and `B12`) | 10 m | 19.4 km |
+| Resolution | Bands | GSD | Pixels per line | Across-track swath |
+| --- | --- | --- | --- | --- |
+| `high` | Panchromatic (`PAN`) | 1.5 m | 8,256 | 12.4 km |
+| `low` | Sentinel-2 L2A (`B01`, `B02`, `B03`, `B04`, `B05`, `B06`, `B07`, `B08`, `B09`, `B8A`, `B11`, and `B12`) | 10 m | 1,940 | 19.4 km |
 
 ## Examples
 

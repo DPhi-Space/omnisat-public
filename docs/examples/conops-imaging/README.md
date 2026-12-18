@@ -30,7 +30,7 @@ the discovery index at `/agent-content/index.json` to find each page's `path`
 under `/agent-content/`. Markdown and website pages have distinct URLs.
 Model weights are not part of that publication.
 
-Before running, confirm [imaging access](../../guides/imaging.md),
+This example targets the SoftSat v2 PAN profile. Before running, confirm [imaging access](../../guides/imaging.md),
 [GPU and LLM availability](../../guides/ai-gpu.md), and
 [storage access](../../concepts/storage.md) for your tenant. Consult the
 [capability matrix](../../reference/capability-matrix.md) for requirements.
@@ -157,7 +157,6 @@ You can add these environment variables to the `conops-driver` component:
 | --- | --- |
 | `TARGET_NAME`, `TARGET_LAT`, `TARGET_LON` | Use one target instead of choosing from the catalog. Set both coordinates together. |
 | `ACCESS_HORIZON_SECONDS` | Set how far ahead, in mission time, the capture may be scheduled. camera-service never searches more than two hours ahead. |
-| `MIN_WINDOW_SECONDS` | Set `duration_s` (image-line time). The reserved pointing window is longer by about two seconds of margin. High-resolution caps at 5 s. |
 | `POLL_SECONDS` | Set how often the job checks capture status. |
 | `WAIT_SLACK`, `WAIT_MARGIN_SECONDS` | Increase the delivery deadline when mission time is running slowly. |
 | `VLLM_URL`, `VLLM_MODEL` | Select the LLM endpoint and image-capable model used to describe the image. |
@@ -237,7 +236,7 @@ writes `<image-name>-pass.json` with only:
 - `target`, the catalog name
 - `coordinates`, as `latitude_deg` and `longitude_deg`
 - `start` and `end`, the committed capture window
-- `duration_s`, the imaging duration requested for that capture
+- `duration_s`, the nominal two-second imaging duration of the SoftSat v2 PAN profile. The example records this locally. Only the reserved window comes from capture status.
 
 Phase 6 sends the captured image to the image-capable LLM, together with the target
 name, and asks for a description of at most five sentences. The request does
@@ -250,8 +249,7 @@ context. The stored images keep their full resolution.
 ## The capture needs scene content
 
 Phases 4–6 need scene content. The workload converts the simulated
-MultiScape200 TIFF to an 8-bit PNG. The manifest uses a one-second exposure,
-verified on Stable Thor in DEV. If the simulated camera returns a blank frame,
+MultiScape200 TIFF to an 8-bit PNG. If the simulated camera returns a blank frame,
 MobileSAM can find no masks and stop the job in phase 4. When MobileSAM returns
 masks but the size filter excludes all of them, the job can still finish. Check
 `mask_count` in the run logs to verify that segmentation found usable regions. Ask the platform operator to confirm the camera produces scene
@@ -262,7 +260,7 @@ size and checksum. This example's segmentation stage needs scene content; its
 failure to find masks does not establish that product delivery failed. A valid
 simulated product does not establish physical image acquisition.
 
-Pixel content is simulated from **Sentinel-2 L2A**. High-resolution PAN is
+For simulated **Sentinel-2 L2A** scenes, the following limitations apply. High-resolution PAN is
 super-resolved demo imagery (about 1.5 m GSD), not scientifically valid data;
 low-resolution bands are on a 10 m grid with coarser Sentinel bands upsampled.
 Products are not UTM-orthorectified, and footprints that cross Sentinel tiles

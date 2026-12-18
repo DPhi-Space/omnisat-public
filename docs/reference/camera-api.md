@@ -25,9 +25,12 @@ for states and the [imaging guide](../guides/imaging.md) for a complete request.
 | `timing` | Use `kind: "asap"`. Camera-service schedules a qualifying opportunity. |
 | `delivery` | Use `"offline"` and retrieve the product after delivery. |
 | `deadline` | Send an object with `kind: "expire_at"`. Supply `expire_at` as an ISO 8601 mission timestamp or omit that timestamp to use mission time plus two hours. |
-| `duration_s` | Optional line-imaging duration in seconds. The default is one second. The maximum is five seconds for high resolution and ten for low resolution. The reserved window also includes pointing, command, and any band-stagger time. |
 
-When setting the duration, bear in mind that 1 second corresponds to roughly 7 kilometers on ground along-track.
+For **SoftSat v2**, the service sets line-imaging time to two seconds for
+high-resolution PAN and three seconds for low-resolution imaging. Omit
+`duration_s`. A new request that includes it, even as `null`, returns HTTP
+`422` with detail `duration`. Low resolution requires an enabled instrument.
+Confirm the profile available in your environment with the operator.
 
 ## Retrieve and verify a Delivered product
 

@@ -157,7 +157,6 @@ def _plan(http, catalog=CATALOG, log=_quiet):
         catalog,
         image_name="run-1",
         horizon_s=7200.0,
-        min_window_s=2.0,
         log=log,
     )
 
@@ -207,7 +206,6 @@ def test_a_target_without_a_pass_is_skipped_until_one_is_admitted():
     assert [attempt["name"] for attempt in created] == ["Soon", "Later", "Pole"]
     assert plan["name"] == "Pole"
     assert plan["capture_id"] == "capture-Pole"
-    assert plan["duration_s"] == 2.0
     assert plan["estimated_at"] is None
 
 
@@ -221,7 +219,7 @@ def test_a_refusal_that_would_refuse_every_target_ends_the_run():
     assert [attempt["name"] for attempt in created] == ["Soon"]
 
 
-def test_the_request_uses_the_one_profile_camera_service_accepts():
+def test_pan_request_leaves_duration_to_camera_service():
     http, created = _gateway()
 
     plan = _plan(http)
@@ -235,7 +233,6 @@ def test_the_request_uses_the_one_profile_camera_service_accepts():
         "delivery": "offline",
         # orbit-service's `from` -- the mission clock's "now" -- plus the horizon.
         "deadline": {"kind": "expire_at", "expire_at": "2026-05-26T12:00:00Z"},
-        "duration_s": 2.0,
     }
     assert plan["mission_time"] == MISSION_START
     assert plan["estimated_at"] == "2026-05-26T10:09:15Z"
@@ -299,7 +296,7 @@ def test_without_orbit_service_the_catalog_is_offered_in_its_own_order(orbit):
 
 WINDOW = {
     "start": "2026-05-26T10:10:00+00:00",
-    "end": "2026-05-26T10:10:02+00:00",
+    "end": "2026-05-26T10:10:05+00:00",
     "committed": True,
 }
 STATUS_URL = f"{CAMERA_API}/capture/status?capture_id=c1"
@@ -452,7 +449,6 @@ def test_a_rejected_target_is_not_offered_again():
         CATALOG,
         image_name="run-1",
         horizon_s=7200.0,
-        min_window_s=2.0,
         log=_quiet,
         skip={"Soon"},
     )
@@ -462,7 +458,7 @@ def test_a_rejected_target_is_not_offered_again():
 
 
 def test_an_unexpected_error_after_admission_still_cancels_the_capture():
-    naive_window = WINDOW | {"end": "2026-05-26T10:10:02"}
+    naive_window = WINDOW | {"end": "2026-05-26T10:10:05"}
     http, calls = _camera([_status("committed", window=naive_window)])
 
     with pytest.raises(TypeError):
@@ -648,7 +644,7 @@ def test_the_analysis_prompt_sends_the_image_and_the_target_name(tmp_path, monke
 
 def test_the_pass_record_is_the_target_and_the_capture_window(tmp_path, monkeypatch):
     monkeypatch.setattr(conops_imaging, "RUN_DIRECTORY", tmp_path)
-    plan = _admitted(duration_s=2.0)
+    plan = _admitted()
     status = _status("delivered", assets=["p1"])
 
     path = conops_imaging.characterise("capture-1", plan, status)
@@ -657,7 +653,7 @@ def test_the_pass_record_is_the_target_and_the_capture_window(tmp_path, monkeypa
         "target": "Rome",
         "coordinates": {"latitude_deg": 41.9028, "longitude_deg": 12.4964},
         "start": "2026-05-26T10:10:00+00:00",
-        "end": "2026-05-26T10:10:02+00:00",
+        "end": "2026-05-26T10:10:05+00:00",
         "duration_s": 2.0,
     }
     assert path.name == "capture-1-pass.json"
@@ -668,7 +664,7 @@ def test_a_delivered_capture_without_a_window_is_not_recorded(tmp_path, monkeypa
 
     with pytest.raises(conops_imaging.ConopsAborted, match="without a window"):
         conops_imaging.characterise(
-            "capture-1", _admitted(duration_s=2.0), _status("delivered", window=None)
+            "capture-1", _admitted(), _status("delivered", window=None)
         )
 
     assert list(tmp_path.iterdir()) == []
@@ -698,6 +694,7 @@ def test_public_manifest_matches_driver_and_build():
     assert component["gpuRequest"] == 1
     # Nothing calls into the Job any more: it polls camera-service instead.
     assert "ports" not in component
+    assert "MIN_WINDOW_SECONDS" not in environment
     assert "CAPTURE_CALLBACK_URL" not in environment
     assert "DOWNLINK_CALLBACK_URL" not in environment
     assert component["image"].endswith(

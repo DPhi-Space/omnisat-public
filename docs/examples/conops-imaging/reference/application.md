@@ -79,12 +79,6 @@ VISION_IMAGE_LONG_EDGE = 1024
 # searches more than two hours ahead, so a larger value only lengthens the deadline.
 ACCESS_HORIZON_SECONDS = float(os.getenv("ACCESS_HORIZON_SECONDS", "7200"))
 
-# The capture's `duration_s`: how long the camera images (line time). The reserved pointing
-# window is longer: camera-service adds ~2 s pointing/command margin (plus any band stagger).
-# High-resolution caps at 5 s; MultiScape200 passes at the 30 deg off-nadir limit last about
-# 90 s at most, so a value near that is refused as `unsatisfiable_geometry` for every target.
-MIN_WINDOW_SECONDS = float(os.getenv("MIN_WINDOW_SECONDS", "2"))
-
 # satellite-manager commits an admitted capture to its window within seconds; this only
 # bounds a scheduler that never answers.
 COMMIT_DEADLINE_SECONDS = 300.0
@@ -316,7 +310,6 @@ def plan_capture(
     """
     image_name = options["image_name"]
     horizon_s = options.get("horizon_s", ACCESS_HORIZON_SECONDS)
-    min_window_s = options.get("min_window_s", MIN_WINDOW_SECONDS)
     monotonic = options.get("monotonic", time.monotonic)
     log = options.get("log", print)
     skip = options.get("skip", ())
@@ -356,7 +349,6 @@ def plan_capture(
                 f"{camera_api}/capture/create",
                 {
                     "target": {"type": "point", "coordinates": [longitude, latitude]},
-                    # The only profile camera-service accepts today.
                     "imaging": {"resolution": "high", "bands": ["PAN"]},
                     "timing": {"kind": "asap"},
                     "delivery": "offline",
@@ -364,7 +356,6 @@ def plan_capture(
                         "kind": "expire_at",
                         "expire_at": None if expire_at is None else _iso(expire_at),
                     },
-                    "duration_s": min_window_s,
                 },
                 headers={"Idempotency-Key": f"{image_name}-{name}"},
             )
@@ -382,7 +373,6 @@ def plan_capture(
             "lat": latitude,
             "lon": longitude,
             "capture_id": created["capture_id"],
-            "duration_s": min_window_s,
             "mission_time": mission_time,
             "planned_at": planned_at,
             "estimated_at": (
@@ -758,8 +748,8 @@ def segment(image_path: Path, output_path: Path) -> Any:
 def characterise(image_name: str, plan: dict[str, Any], status: dict[str, Any]) -> Path:
     """Phase 5: write the target and the capture window camera-service reported.
 
-    The start and end come from the delivered capture status. `duration_s` is the imaging
-    duration that was requested for that capture.
+    Start and end describe the reserved window in the delivered capture status.
+    The SoftSat v2 PAN profile fixes the nominal imaging duration at two seconds.
     """
     phase(5, "characterise", f"capture window for {plan['name']}")
     window = status.get("window") or {}
@@ -776,7 +766,7 @@ def characterise(image_name: str, plan: dict[str, Any], status: dict[str, Any]) 
         },
         "start": start_at,
         "end": end_at,
-        "duration_s": plan["duration_s"],
+        "duration_s": 2.0,
     }
     pass_path = RUN_DIRECTORY / f"{image_name}-pass.json"
     write_file(pass_path, (json.dumps(record, indent=2) + "\n").encode())
