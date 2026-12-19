@@ -30,7 +30,7 @@ the discovery index at `/agent-content/index.json` to find each page's `path`
 under `/agent-content/`. Markdown and website pages have distinct URLs.
 Model weights are not part of that publication.
 
-Before running, confirm [imaging access](../../guides/imaging.md),
+This example targets the SoftSat v2 PAN profile. Before running, confirm [imaging access](../../guides/imaging.md),
 [GPU and LLM availability](../../guides/ai-gpu.md), and
 [storage access](../../concepts/storage.md) for your tenant. Consult the
 [capability matrix](../../reference/capability-matrix.md) for requirements.
@@ -50,7 +50,7 @@ The job has seven phases:
 | 2 `capture` | Wait for the exposure and for camera-service to deliver the product. |
 | 3 `fetch` | Fetch the product and verify its size and checksum. |
 | 4 `segment` | Use MobileSAM on the GPU to segment the image. |
-| 5 `characterise` | Write the target name, coordinates, capture start and end, and duration. |
+| 5 `characterise` | Write the target name, coordinates, reserved window and nominal scan duration. |
 | 6 `analyse` | Send the captured image and the target name to the platform LLM service and ask for a description of at most five sentences. |
 
 camera-service chooses the pass. It searches up to two hours of mission time
@@ -59,7 +59,8 @@ job at any time. See [How phase 0 chooses a target](#how-phase-0-chooses-a-targe
 
 Every wait has a deadline. If a deadline expires, the final log says what the
 job was waiting for and what camera-service last reported. If the job gives up
-before the product is delivered, it cancels the capture request.
+before delivery, it requests cancellation. The service may refuse if acquisition
+has already begun. Check the cancellation response in the job logs.
 
 The weights are not committed. Download the MobileSAM weights pinned to upstream
 commit `f706ad9c4eb7f219c00d9050e46328518ffb65d2`, then verify the file before
@@ -86,6 +87,13 @@ dphi> storage uplink default docs/examples/conops-imaging/Dockerfile Dockerfile.
 dphi> storage uplink default docs/examples/conops-imaging/conops_imaging.py conops-imaging/conops_imaging.py
 dphi> storage uplink default docs/examples/conops-imaging/configure-python.sh conops-imaging/configure-python.sh
 dphi> storage uplink default docs/examples/conops-imaging/mobile_sam.pt conops-imaging/mobile_sam.pt
+dphi> queue list uplink
+```
+
+Wait for all four uploads to finish successfully. The build and listing
+commands can otherwise run before the files arrive.
+
+```text
 dphi> storage files default conops-imaging
 ```
 
@@ -144,10 +152,10 @@ dphi> run logs YOUR_RUN_ID --component-name conops-driver
 dphi> run wait YOUR_RUN_ID --timeout 86400
 ```
 
-While phases 1 and 2 run, type `dashboard` at the interactive prompt or run
-`omnicloud-cli dashboard` from a terminal. The `3DSat`, `Yaw-Pitch-Roll`,
-pointing-error, and target visibility panels show the spacecraft turning
-toward the target.
+If you have [dashboard access](../../reference/omnicloud-cli.md#spacecraft-dashboard),
+use `dashboard` during phases 1 and 2 to follow the spacecraft’s attitude.
+Where available, satellite mode and illumination add context. Use your own
+Run logs to check which target the job chose and whether capture succeeded.
 
 ### Optional settings
 
@@ -157,7 +165,6 @@ You can add these environment variables to the `conops-driver` component:
 | --- | --- |
 | `TARGET_NAME`, `TARGET_LAT`, `TARGET_LON` | Use one target instead of choosing from the catalog. Set both coordinates together. |
 | `ACCESS_HORIZON_SECONDS` | Set how far ahead, in mission time, the capture may be scheduled. camera-service never searches more than two hours ahead. |
-| `MIN_WINDOW_SECONDS` | Set `duration_s` (image-line time). The reserved pointing window is longer by about two seconds of margin. High-resolution caps at 5 s. |
 | `POLL_SECONDS` | Set how often the job checks capture status. |
 | `WAIT_SLACK`, `WAIT_MARGIN_SECONDS` | Increase the delivery deadline when mission time is running slowly. |
 | `VLLM_URL`, `VLLM_MODEL` | Select the LLM endpoint and image-capable model used to describe the image. |
@@ -181,7 +188,8 @@ Use the exact TIFF filename returned by `storage files` to downlink it.
 
 The job always writes `<image-name>-pass.json` to tenant storage alongside
 the other results. The file contains the target name,
-coordinates, the capture start and end from camera-service, and `duration_s`.
+coordinates, the reserved pointing window from camera-service and the nominal
+scan duration in `duration_s`.
 
 ## Before you rerun it
 
@@ -237,7 +245,7 @@ writes `<image-name>-pass.json` with only:
 - `target`, the catalog name
 - `coordinates`, as `latitude_deg` and `longitude_deg`
 - `start` and `end`, the committed capture window
-- `duration_s`, the imaging duration requested for that capture
+- `duration_s`, the nominal two-second imaging duration of the SoftSat v2 PAN profile. The example records this locally. Only the reserved window comes from capture status.
 
 Phase 6 sends the captured image to the image-capable LLM, together with the target
 name, and asks for a description of at most five sentences. The request does
@@ -250,8 +258,7 @@ context. The stored images keep their full resolution.
 ## The capture needs scene content
 
 Phases 4–6 need scene content. The workload converts the simulated
-MultiScape200 TIFF to an 8-bit PNG. The manifest uses a one-second exposure,
-verified on Stable Thor in DEV. If the simulated camera returns a blank frame,
+MultiScape200 TIFF to an 8-bit PNG. If the simulated camera returns a blank frame,
 MobileSAM can find no masks and stop the job in phase 4. When MobileSAM returns
 masks but the size filter excludes all of them, the job can still finish. Check
 `mask_count` in the run logs to verify that segmentation found usable regions. Ask the platform operator to confirm the camera produces scene
@@ -262,8 +269,8 @@ size and checksum. This example's segmentation stage needs scene content; its
 failure to find masks does not establish that product delivery failed. A valid
 simulated product does not establish physical image acquisition.
 
-Pixel content is simulated from **Sentinel-2 L2A**. High-resolution PAN is
-super-resolved demo imagery (about 1.5 m GSD), not scientifically valid data;
+For simulated **Sentinel-2 L2A** scenes, the following limitations apply. High-resolution PAN is
+super-resolved demo imagery with geometry-dependent sampling, not scientifically valid data;
 low-resolution bands are on a 10 m grid with coarser Sentinel bands upsampled.
 Products are not UTM-orthorectified, and footprints that cross Sentinel tiles
 may stitch acquisitions that are not temporally consistent. Full disclaimer:

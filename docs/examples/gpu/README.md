@@ -42,5 +42,11 @@ For `vllm-camera.yaml`, uplink the script first:
 
 ```text
 dphi> storage uplink default docs/examples/gpu/gpu-vllm-camera.py examples/gpu-vllm-camera.py
+```
+
+Wait for successful upload before submitting the job. Use a new key if
+you already ran the earlier script.
+
+```text
 dphi> run create docs/examples/gpu/vllm-camera.yaml --idempotency-key gpu-vllm-camera-001
 ```

@@ -193,3 +193,21 @@ def test_downlink_progress_fits_narrow_terminals_without_repeating_band(phase):
         transfer_fragments(TransferProgress("downlink", 0, 3, "waiting_channel"), 80)
     )
     assert "waiting" in text and "X-band" not in text
+
+
+async def test_same_length_station_corruption_preserves_destination(tmp_path):
+    destination = tmp_path / "saved"
+    destination.write_bytes(b"original")
+
+    def handler(request):
+        if request.url.path.endswith("/content"):
+            return httpx.Response(200, content=b"abc")
+        return httpx.Response(
+            200, json=dict(status(), transport="station", sha256="0" * 64)
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        with pytest.raises(RuntimeError, match="checksum"):
+            await controller(http).downlink_file("pvc", "remote", destination)
+    assert destination.read_bytes() == b"original"
+    assert not list(tmp_path.glob(".saved.*"))

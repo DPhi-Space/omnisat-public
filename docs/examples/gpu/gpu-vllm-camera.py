@@ -90,7 +90,7 @@ camera_status, camera_response = post_json(
         "imaging": {"resolution": "high", "bands": ["PAN"]},
         "timing": {"kind": "asap"},
         "delivery": "offline",
-        "duration_s": 2.0,
+        "deadline": {"kind": "expire_at"},
     },
     {**authorization, "Idempotency-Key": idempotency_key},
 )

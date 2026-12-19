@@ -1,18 +1,31 @@
 import json
 import sys
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from omnicloud_cli import command_line
 
+DEVKIT_DASHBOARD = "https://ground-devkit-01.public.dphispace.com/grafana/devkit-01/d/ground-overview/satellite-overview"
+
 
 @pytest.mark.parametrize(
-    "target",
-    [[], ["--spacecraft", "thor-devkit-stable"], ["--endpoint", command_line.GROUND]],
+    ("target", "url"),
+    [
+        ([], "https://ground.public.dphispace.com/grafana/"),
+        (
+            ["--spacecraft", "thor-devkit-stable"],
+            "https://ground.public.dphispace.com/grafana/",
+        ),
+        (
+            ["--endpoint", command_line.GROUND],
+            "https://ground.public.dphispace.com/grafana/",
+        ),
+        (["--spacecraft", "thor-devkit-01"], DEVKIT_DASHBOARD),
+    ],
 )
 def test_dashboard_opens_in_one_shot_without_service_session(
-    monkeypatch, tmp_path, target
+    monkeypatch, tmp_path, target, url
 ):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setattr(sys, "argv", ["omnicloud-cli", *target, "--json", "dashboard"])
@@ -23,7 +36,7 @@ def test_dashboard_opens_in_one_shot_without_service_session(
 
     command_line.main()
 
-    browser.assert_called_once_with("https://ground.public.dphispace.com/grafana/")
+    browser.assert_called_once_with(url)
     session.assert_not_called()
 
 
@@ -34,8 +47,8 @@ def test_dashboard_opens_in_one_shot_without_service_session(
         ({}, OSError(), "https://ground.public.dphispace.com/grafana/"),
         (
             {"endpoint": "https://ground-devkit-01.public.dphispace.com"},
-            True,
-            "No dashboard is configured for the selected spacecraft.",
+            False,
+            DEVKIT_DASHBOARD,
         ),
     ],
 )
@@ -57,7 +70,25 @@ def test_dashboard_failure(
 
     assert error.value.code == 1
     assert message in capsys.readouterr().err
-    assert browser.call_count == (0 if config else 1)
+    browser.assert_called_once_with(message)
+
+
+def test_unknown_dashboard_never_opens_stable(monkeypatch):
+    browser = Mock()
+    monkeypatch.setattr(command_line.webbrowser, "open_new_tab", browser)
+    with pytest.raises(ValueError, match="No dashboard is configured"):
+        command_line._open_dashboard("https://unknown.example")
+    browser.assert_not_called()
+
+
+async def test_inline_dashboard_uses_selected_endpoint(monkeypatch):
+    browser = Mock(return_value=True)
+    monkeypatch.setattr(command_line.webbrowser, "open_new_tab", browser)
+    session = Mock(prompt_async=AsyncMock(side_effect=["dashboard", "quit"]))
+    monkeypatch.setattr(command_line, "PromptSession", Mock(return_value=session))
+    status = Mock(url="https://ground-devkit-01.public.dphispace.com", mode="dev")
+    await command_line._prompt(object(), gsm_status=status)
+    browser.assert_called_once_with(DEVKIT_DASHBOARD)
 
 
 @pytest.mark.parametrize("opened", [True, False])
@@ -218,4 +249,7 @@ def test_legacy_config_mode_requires_upgrade(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["omnicloud-cli", "--config", str(config)])
     with pytest.raises(SystemExit):
         command_line.main()
-    assert "Update the configuration mode from realistic to real." in capsys.readouterr().err
+    assert (
+        "Update the configuration mode from realistic to real."
+        in capsys.readouterr().err
+    )

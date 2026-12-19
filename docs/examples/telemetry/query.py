@@ -7,6 +7,7 @@ from pathlib import Path
 
 GATEWAY = "https://api.dphi.space"
 OUTPUT = Path("/data/results/telemetry-query.json")
+METRIC_QUERY = 'telemetry_value{name="obc.satellite.orientation.roll"}'
 
 
 def request_json(
@@ -54,24 +55,30 @@ def telemetry_query(path: str, query: str, token: str, **parameters: str) -> obj
 
 def main() -> None:
     token = workload_token()
-    log_end = datetime.now(UTC)
-    log_start = log_end - timedelta(minutes=15)
+    end = datetime.now(UTC).replace(microsecond=0)
+    metric_start = end - timedelta(minutes=2)
+    log_start = end - timedelta(minutes=15)
     result = {
-        "metricQuery": 'telemetry_value{name="obc.satellite.eps.status.battery_percent"}',
+        "metricQuery": METRIC_QUERY,
+        "metricStart": metric_start.isoformat(),
+        "metricEnd": end.isoformat(),
         "metrics": telemetry_query(
-            "metrics",
-            'telemetry_value{name="obc.satellite.eps.status.battery_percent"}',
+            "metrics/range",
+            METRIC_QUERY,
             token,
+            start=str(int(metric_start.timestamp())),
+            end=str(int(end.timestamp())),
+            step="5s",
         ),
         "logQuery": '{service="customer-controller"}',
         "logStart": log_start.isoformat(),
-        "logEnd": log_end.isoformat(),
+        "logEnd": end.isoformat(),
         "logs": telemetry_query(
             "logs/range",
             '{service="customer-controller"}',
             token,
             start=str(int(log_start.timestamp())),
-            end=str(int(log_end.timestamp())),
+            end=str(int(end.timestamp())),
             limit="20",
         ),
     }

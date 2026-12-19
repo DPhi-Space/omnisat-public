@@ -132,6 +132,11 @@ def make_workspace(monkeypatch):
             "thor-devkit-stable",
             "https://ground.public.dphispace.com/grafana/",
         ),
+        (
+            "dashboard",
+            "thor-devkit-01",
+            "https://ground-devkit-01.public.dphispace.com/grafana/devkit-01/d/ground-overview/satellite-overview",
+        ),
         ("docs", "thor-devkit-01", "https://omnisat.dphispace.com/docs"),
     ],
 )
