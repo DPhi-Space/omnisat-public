@@ -27,12 +27,18 @@ for states and the [imaging guide](../guides/imaging.md) for a complete request.
 | `deadline` | Send an object with `kind: "expire_at"`. Supply `expire_at` as an ISO 8601 mission timestamp or omit that timestamp to use mission time plus two hours. |
 
 For **SoftSat v2**, the service sets line-imaging time to two seconds for
-high-resolution PAN and three seconds for low-resolution imaging. Omit
+high-resolution PAN and three seconds per selected low-resolution band. Omit
 `duration_s`. A new request that includes it, even as `null`, returns HTTP
-`422` with detail `duration`. Low resolution requires an enabled instrument.
-Specify each low-resolution band at most once. TIFF planes follow the order
-of the requested bands. Confirm the profile available in your environment
-with the operator.
+`422` with detail `duration`. A retry using a stored key and its original
+request can still return the earlier capture. When migrating, update the
+script in storage or rebuild any image that sends the old field. Use a new
+key for each new capture.
+
+Low resolution requires an enabled instrument. Specify each band at most
+once. For example, `"bands": ["B11", "B03", "B8A"]` requests three TIFF
+planes in that order with `"resolution": "low"`. An empty list, duplicates,
+unsupported bands, mixed resolutions or a disabled LOW instrument result in
+HTTP `422`. Correct the request or check availability with your operator.
 
 ## Retrieve and verify a Delivered product
 

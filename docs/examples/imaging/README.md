@@ -17,6 +17,13 @@ Uplink the updated script before submitting a new run:
 
 ```text
 dphi> storage uplink default docs/examples/imaging/capture.py examples/imaging/capture.py
+```
+
+Wait for confirmed upload before submitting the Run. The command queue can
+advance while [a station upload](../../guides/image-builds-storage.md#real-file-transfers)
+is still waiting for import.
+
+```text
 dphi> run create docs/examples/imaging/workload.yaml --idempotency-key imaging-v2
 dphi> run logs YOUR_RUN_ID --component-name imaging-capture
 ```

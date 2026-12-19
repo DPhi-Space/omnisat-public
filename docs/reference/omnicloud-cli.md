@@ -20,22 +20,21 @@ JSON result to stdout; wait progress is written to stderr.
 
 The [wait-progress example](cli-output.md#wait-progress) shows those two outputs.
 
-Use `omnicloud-cli --spacecraft thor-devkit-01 --dev storage get default`
-to select the staff devkit. Omitting the spacecraft keeps Thor Stable as the
-default. The selected endpoint stays fixed for the CLI session. Access requires
-the matching spacecraft role issued by the public sign-in service.
+Use `--spacecraft` with the spacecraft assigned during onboarding. The default
+is Thor Stable. Your account needs access to the selected spacecraft, which
+stays fixed for the CLI session.
 
 ## Commands
 
 | Resource | Alias | Actions |
 | --- | --- | --- |
 | `activity` | — | `list` (standalone CLI) |
-| `workload` | `wl`, `w` | `list`, `get`, `create`, `update`, `start` |
+| `workload` | `wl`, `w` | `list`, `get`, `create`, `update`, `start`, `delete` |
 | `run` | `r` | `list`, `history`, `create`, `get`, `logs`, `exec`, `cancel`, `wait` |
 | `build` | `b` | `create`, `list`, `history`, `get`, `logs`, `cancel`, `wait` |
 | `image` | `i` | `list`, `import` |
 | `storage` | `s` | `create`, `get`, `list`, `summary`, `delete`, `files`, `uplink`, `downlink` |
-| `telemetry` | — | `orbit`, `stations`, `links`. All accept `--json`. Orbit and links also accept `--watch`. |
+| `telemetry` | — | `orbit`, `stations`, `links` and `watch`. All accept `--json`. Orbit and links also accept `--watch`. |
 | `billing` | `bl` | `control get`, `plan`, `usage`, `statement current`, `statement list`, `statement get`, `statement history` |
 
 Run `help RESOURCE ACTION` in the interactive shell or this command without
@@ -49,9 +48,9 @@ omnicloud-cli RESOURCE ACTION --help
 
 Run `omnicloud-cli dashboard` or type `dashboard` at the interactive prompt to
 open the selected spacecraft’s Grafana dashboard in your default browser.
-The dashboard is currently available for `thor-devkit-stable`, the default
-spacecraft. The command runs locally in either mode, and Grafana handles any
-sign-in in the browser. If the browser cannot open, the CLI prints the link for
+The CLI shortcut supports the default spacecraft. Opening the link in either
+mode starts a browser sign-in if needed. Viewing the dashboard requires both
+spacecraft and dashboard access. If the browser cannot open, the CLI prints the link for
 manual use and a one-shot invocation exits with status 1. This command has no
 JSON result.
 
@@ -77,7 +76,9 @@ for fields, reference frames, freshness and deployment requirements.
 `telemetry links` reads GEO ISL, S-band uplink, and X-band downlink separately.
 Both are foreground GSM reads and use the same ground sign-in as orbital
 telemetry. `telemetry links --watch --json` emits one JSON object per line until
-Ctrl+C. See [station and link telemetry](../guides/telemetry.md#ground-stations-and-link-observations-through-gsm)
+Ctrl+C. Stations support snapshots only. Use `telemetry watch --json` to stream
+orbit and links as independently tagged JSON lines.
+See [station and link telemetry](../guides/telemetry.md#ground-stations-and-link-observations-through-gsm)
 for payload fields, run matching, and freshness.
 
 ## Accepting work
@@ -422,7 +423,7 @@ progress. Conflicting file paths are not detected automatically.
 
 Use `queue list|pause|resume|clear [commands|uplink|downlink]`; omitting the target
 selects all three queues in the selected mode. Add `--mode dev|real|all` to
-target a different mode (`real` is also accepted). List defaults to both
+target a different mode. List defaults to both
 modes. Pause stops new dispatch, and clear cancels pending work.
 `queue cancel ID` cancels pending work or requests a stop when safe. An unknown
 outcome pauses its queue; inspect remote state before resuming. Resume does not
@@ -430,10 +431,9 @@ replay the uncertain operation.
 
 ## Interactive terminal
 
-`run exec` is currently unavailable through the service and therefore unavailable in the
-standard customer connection workflow. Support is tracked in
-[terminal support tracking issue](https://github.com/DPhi-Space/omnisat-ground/issues/6).
-The following syntax applies only to existing developer access that uses a separate developer connection:
+`run exec` is unavailable through the standard customer connection in both
+REAL and DEV. The following syntax applies only to users with a separate
+developer connection and terminal access.
 
 ```bash
 omnicloud-cli run exec RUN-ID
@@ -715,7 +715,7 @@ Use `queue cancel ID` for dispatch-safety checks and refusal explanations.
 
 `TARGET` is `commands`, `uplink`, or `downlink`; omitting it selects all three
 queues in the selected mode for pause, resume, and clear. These commands and list
-accept `--mode dev|real|all` (`real` aliases `real`). List defaults to both
+accept `--mode dev|real|all` for mode selection. List defaults to both
 modes, retains submission order, and includes captured mode and queue type.
 Cancel uses a session-wide operation ID regardless of the selected mode.
 
@@ -744,8 +744,7 @@ pauses that queue without discarding credentials. To use REAL, cancel the
 pending DEV operation and submit it again after switching mode. Alternatively,
 have the operator enable DEV and use `queue resume`. A mode
 refusal after earlier requests completed leaves an unknown outcome; inspect
-that outcome before retrying. Stable Thor development endpoints always allow
-DEV; normal sign-in and tenant permissions still apply.
+that outcome before retrying. Normal sign-in and tenant permissions still apply.
 
 YAML workload/build inputs are captured in memory at
 submission. Editing or deleting the source later cannot change queued work. Streams,
@@ -823,13 +822,16 @@ new width and preserves the viewed response block where possible.
 
 **Station profile (v2)**
 
+[Update the CLI before switching profiles](../guides/image-builds-storage.md#real-file-transfers).
 Keep the source file unchanged and the CLI open. Ground coordinates the request
 over GEO ISL, then stages your file at the station when it reaches the front
 of the queue. S-band can continue during a GEO outage and resume at the same
 station on another pass. The default limit is 500,000,000 bytes.
-The initial `sending` percentage measures staging at Ground. The later
-`S` percentage measures radio progress. `waiting_s` means waiting for usable
-S-band contact and `confirming` can include waiting for GEO ISL to return.
+`waiting_idrs` means preparation needs GEO ISL. `waiting_equipment` means
+the equipment is busy or unavailable. The initial upload percentage measures
+staging at the station. The later `S` percentage measures radio progress.
+`waiting_s` means waiting for usable S-band contact and `confirming` can
+include waiting for GEO ISL to return.
 
 Wait for confirmed import before starting a job that uses the file. A full
 radio transfer can still be waiting for GEO, destination validation or a write.
@@ -876,8 +878,10 @@ stages the file or directory archive on the spacecraft. The default limit is
 1,000,000,000 bytes including archive overhead. Once prepared, the transfer can
 finish with GEO offline. A station must receive one complete X-band transmission.
 During `waiting_x`, Ground is waiting for a complete receipt. If the attempt
-fails, submit a new request from byte zero. The CLI verifies
-the bytes before replacing your local file. Cleanup can wait until GEO returns.
+has no receipt, confirmation can wait for GEO. After an explicit missed-receipt
+error, submit a new request from byte zero. `fetching` tracks bytes moving to
+Ground after reception. The CLI checks the size and checksum before replacing
+your local file. Cleanup can wait until GEO returns.
 
 **Earlier pilot profile**
 
@@ -934,13 +938,13 @@ and once per minute from ground orbital telemetry. It does not tick locally.
 `SIM —` means no current sample is available; the clock yields to command status
 and transfer progress when the terminal is too narrow.
 
-## Upgrade mode settings and relay telemetry queries
+## Upgrade mode settings and link checks {#upgrade-mode-settings-and-relay-telemetry-queries}
 
 Upgrade the CLI when your operator switches GSM to the new mode contract. In
 existing CLI configuration files, change the old mode value `realistic` to
 `real`. Use `--mode real` in scripts and `mode real` in the interactive CLI.
 
-GEO ISL is the geostationary intersatellite link. Update telemetry queries to
-use the `geo_isl` subsystem segment for new samples. For example, query
-`obc.subsystem.state.geo_isl.state` for the relay state. Samples recorded
-before the cutover keep their original identifiers.
+For the geostationary relay, use `telemetry links --json` and check
+`links.geo_isl.freshness` before reading `links.geo_isl.available`. A null
+value means there is no current evidence. Workload telemetry does not expose
+the spacecraft’s internal relay state.

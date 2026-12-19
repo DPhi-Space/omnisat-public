@@ -43,20 +43,32 @@ Status responses may still echo unused schema fields as `null`; ignore them.
 
 **Lifecycle.** Each `capture_id` moves independently through
 `queued → committed → executing → processing → delivered` (or a terminal
-failure). Several captures can be outstanding together.
+failure). Several requests can be outstanding together. Each needs its own
+pointing window. Plan for one scan at a time, including when mixing PAN and
+LOW. A job processing an earlier image can run during a later scan if compute
+capacity is available.
 
 **Reserved window.** After commit, status includes `window.start` / `window.end`.
 The SoftSat v2 profile specifies two seconds of imaging for PAN and three
-seconds for low resolution where enabled. Omit `duration_s` from the request.
-The service reserves extra time for pointing, commands and offsets between bands.
+seconds **per requested band** for LOW where enabled. Omit `duration_s` from
+the request. LOW bands start at different times and can overlap. For example,
+all 12 bands span about 6.3 seconds from the first band to the last. The
+service reserves additional time for pointing and commands. Readout and
+processing take extra time after the scan.
 
-**Product format.** Delivered products are **16-bit TIFF** (`content_type`:
-`image/tiff`). High-resolution PAN is a single band; low-resolution
-products include the requested bands. Choose the file extension from
-`content_type` (typically `.tif`).
+**Product format.** The SoftSat v2 profile delivers unsigned 16-bit TIFF
+samples (`image/tiff`). PAN stores 12-bit values in a single plane of 9,434
+lines × 8,256 columns. LOW stores 2,100 lines × 1,940 columns per requested
+band, in request order. You can request any valid subset. The full 12-band profile
+has been exercised with simulated scenes. Online delivery has not been
+verified for every band combination, target or workload. Plan separate
+requests for PAN and LOW.
 
 **Verification.** Compare downloaded byte length and SHA-256 to the metadata
 before keeping the file. A blank simulated frame can still be a valid product.
+If a request fails, inspect its status and `reason_code`. A new acquisition
+needs a new key. If you lost the submission response, retry the same request
+with its original key first.
 
 ## Image timestamps
 
@@ -78,7 +90,9 @@ products as engineering imagery and keep these limitations in mind.
   Adjacent tiles can be from different acquisition times, so a single product is **not guaranteed to be 
   temporally consistent**.
 - Delivered products are **not orthorectified onto a UTM grid**. They follow the
-  instrument pushbroom geometry.
+  instrument pushbroom geometry. The `footprint` metadata can be empty.
+  The requested point and nominal swath alone cannot establish the area
+  covered by each band or the position of a feature in the image.
 - High-resolution detail is produced by a **super-resolution model** applied to
   Sentinel-2 data, then resampled to the commanded scene. It is **not**
   measured 1.5 m imagery and must **not** be treated as scientifically proven
@@ -88,7 +102,9 @@ These are approximate sampling distances at nadir. The PAN example assumes
 a 550 km altitude and a 1.41° field of view. LOW uses a 580 km reference
 range. Actual ground coverage varies with attitude and range. For geographic
 PAN images the simulator samples a 2.5 m reconstructed grid at detector
-positions. Detector spacing does not imply equivalent optical detail.
+positions. LOW also samples a common grid from source bands with different native
+resolutions. Neither spacing establishes the optical detail, spectral
+calibration or geolocation accuracy of the delivered image.
 
 | Resolution | Bands | GSD | Pixels per line | Across-track swath |
 | --- | --- | --- | --- | --- |

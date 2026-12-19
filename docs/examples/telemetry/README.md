@@ -7,9 +7,9 @@ See rendered [uplink](../../reference/cli-output.md#uplink-result),
 [downlink](../../reference/cli-output.md#downlink-result) examples for the CLI
 wrappers used below. Historical API result data remains in the downlinked file.
 
-This finite workload queries the historical spacecraft roll angle and Customer
-Controller logs from the previous 15 minutes. It writes the unmodified API
-responses, query strings, and log time bounds to
+This job queries spacecraft roll over the last two minutes at five-second
+steps and Customer Controller logs over the last 15 minutes. Both ranges use
+wall-clock UTC. The job saves the API responses, queries and time bounds to
 `/data/results/telemetry-query.json`.
 
 Use a Tenant account with DEV access, permission to uplink and downlink files
@@ -22,11 +22,11 @@ code, open the verification URL and complete the browser sign-in described in
 [Getting started](../../getting-started.md#install-and-sign-in).
 
 ```bash
-omnicloud-cli --dev storage uplink default \
+./run.sh --dev storage uplink default \
   docs/examples/telemetry/query.py examples/telemetry/query.py
 ```
 
-For the remaining steps, open an interactive session with `omnicloud-cli --dev`.
+For the remaining steps, open an interactive session with `./run.sh --dev`.
 You can also use that session to uplink the application instead of the one-shot
 command above.
 
@@ -34,7 +34,8 @@ command above.
 dphi> storage uplink default docs/examples/telemetry/query.py examples/telemetry/query.py
 ```
 
-Submit and observe the workload:
+Wait for upload confirmation before submitting the workload. If you ran an
+earlier version, upload the new script and choose a fresh Run key.
 
 ```text
 dphi> run create docs/examples/telemetry/workload.yaml --idempotency-key telemetry-query-001
@@ -48,5 +49,11 @@ After the run reaches `Succeeded`, retrieve the result:
 dphi> storage downlink default results/telemetry-query.json ./telemetry-query.json
 ```
 
-An empty metric or log result is valid. It means the query found no matching
-samples or log entries. The workload can still succeed.
+Read the roll samples in each `metrics.data.result` series under `values`
+as timestamp and value pairs. Older versions of the example queried battery
+percentage, which is outside the customer metric set, and returned an instant
+result with a single `value`.
+
+An empty metric or log result is valid. History can lag by tens of seconds.
+If the simulator has just started, try again later with a new Run key. A
+successful Run confirms that the job saved the responses, even if both are empty.

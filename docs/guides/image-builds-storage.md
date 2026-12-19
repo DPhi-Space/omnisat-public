@@ -9,7 +9,8 @@ This guide follows one complete workflow: uplink source, build an image, run
 that image, write a result to `/data`, and downlink the result.
 
 The files are under `docs/examples/build-storage/`. Run these commands from the
-repository root in an interactive `omnicloud-cli` session.
+repository root in an interactive `omnicloud-cli` session. Before a REAL uplink,
+check the [station profile and client requirements](#real-file-transfers).
 
 ## 1. Inspect storage
 
@@ -48,6 +49,13 @@ Uplink the Dockerfile and application into one remote directory:
 ```text
 dphi> storage uplink default docs/examples/build-storage/Dockerfile builds/demo/Dockerfile
 dphi> storage uplink default docs/examples/build-storage/app.py builds/demo/app.py
+dphi> queue list uplink
+```
+
+Wait for both uploads to finish successfully before listing the directory or
+starting the build. Commands run independently of the uplink queue.
+
+```text
 dphi> storage files default builds/demo
 ```
 
@@ -201,32 +209,53 @@ or installation command is required for the current customer workflow.
 
 ### REAL file transfers
 
-On the v2 radio profile, use the same commands as in DEV.
+**Before your operator enables the SoftSat v2 station profile**, finish pending
+transfers and update every CLI checkout used by you or your scripts. An
+older client can wait indefinitely for permission to send while the station
+waits for your file.
+
+Use the revision your operator confirms supports station transfers. Follow
+the [standard update instructions](../getting-started.md#install-and-sign-in)
+only once that revision is available on `main`. If your operator supplies a
+separate checkout, run `bash scripts/setup.sh` there. Check `git rev-parse HEAD`
+in the directory you launch from and restart with `./run.sh`. The startup
+notice compares your checkout with `main` but cannot verify compatibility
+with the station.
+
+The commands are the same in REAL and DEV. DEV goes directly to the same
+tenant storage when authorized. Switching modes affects future commands only.
 
 ```text
 storage uplink default input.json inputs/input.json
 storage downlink default outputs/result.tif result.tif
 ```
 
-Leave the CLI running. Your request can wait for several contacts. Ground coordinates
-new work over GEO ISL (shown as `waiting_idrs` or `IDRS` during preparation).
-The S and X queues run independently and can continue without
-GEO once prepared. A predicted pass cannot guarantee usable airtime. Scheduled
+In REAL mode, leave the CLI running. Your request can wait for several
+contacts. Ground coordinates new work over GEO ISL (shown as `waiting_idrs`
+or `IDRS` during preparation). The S and X queues run independently and can
+continue without GEO once prepared. A predicted pass cannot guarantee usable airtime. Scheduled
 activities and battery recovery can interrupt station pointing.
 
-- **Uplink** stages one nonempty file, up to 500,000,000 bytes, at the station.
-  An interrupted S transfer resumes at that station. The spacecraft checks your
-  destination and permissions at import. Wait for confirmation before starting a
-  dependent job. A failed import requires a new submission. If the result is
-  unknown, inspect the destination before deciding whether to retry.
-- **Downlink** stages the file or directory archive onboard. The limit is
-  1,000,000,000 bytes including archive overhead. One X attempt must arrive intact.
-  After a missed reception, request a new attempt from the beginning. The CLI
-  checks the received size and checksum before replacing a local file.
+- **Uplink** stages one nonempty file at the station. The default limit is
+  500 MB (500,000,000 bytes). While the ticket is active, S-band can resume
+  at the same station after a contact interruption. Import needs GEO again,
+  even after radio progress reaches 100%. The spacecraft checks the destination
+  and permissions at import. Wait for confirmation before starting a dependent
+  job. A failed import requires a new submission. If the result is unknown,
+  inspect the destination before deciding whether to retry.
+- **Downlink** stages the file or directory archive onboard. The default limit
+  is 1 GB (1,000,000,000 bytes) including archive overhead. One X attempt
+  must arrive intact. If there is no receipt, Ground may need GEO to confirm
+  the failure. After an explicit missed-receipt error, repeat `storage downlink`
+  for a new ticket starting at byte zero. The CLI checks the received size
+  and checksum before replacing a local file.
 - **Cancellation** with `queue cancel ID` asks Ground to stop a waiting transfer.
   Check the result. If onboard work may have started or the reply is lost,
-  the CLI pauses that queue. Inspect the outcome before resuming. Cleanup
-  or confirmation can wait for GEO.
+  the interactive CLI pauses that queue. Inspect `queue list` and the affected
+  files. If the outcome is still uncertain, contact support before submitting
+  another transfer. Once resolved, use `queue resume uplink` or
+  `queue resume downlink` in the original mode. Pending work continues
+  without replaying that transfer. Cleanup or confirmation can wait for GEO.
 
 The simulated gross rates are 800 kbit/s for S and 350 Mbit/s for X.
 A 10 MB upload needs at least 100 seconds of usable S airtime, plus staging,

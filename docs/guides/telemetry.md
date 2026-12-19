@@ -13,8 +13,7 @@ is required.
 After setup, sign in through the browser when prompted and run the following command.
 
 ```bash
-  omnicloud-cli --endpoint https://ground.public.dphispace.com \
-  telemetry orbit
+./run.sh telemetry orbit
 ```
 
 Inside the authenticated CLI workspace:
@@ -26,10 +25,10 @@ telemetry orbit --json
 telemetry orbit --watch --json
 ```
 
-The default command prints one snapshot. Watch polls once per second in a
-foreground view; Ctrl+C stops it and returns to the prompt, or exits a standalone
-watch successfully. Telemetry reads are separate from the onboard command queue:
-an onboard command waiting for contact does not block orbital access. Already
+The default command prints one snapshot. Watch waits one second between
+requests, so slow responses can delay updates. Ctrl+C stops the foreground
+view and returns to the prompt or exits a standalone watch successfully.
+An onboard command waiting for contact does not block orbital access. Already
 queued onboard work can continue while the foreground view is open.
 
 `--json` prints one JSON object for a snapshot and one object per line during
@@ -39,7 +38,7 @@ watch. It can also precede the resource name for standalone commands.
 | --- | --- |
 | `observation.run_id` | Simulator run identity; observations from different runs are never combined. |
 | `observation.simulation_time` | Source observation time, RFC 3339 UTC; this is simulation time, not workstation time. |
-| `observation.frame` | Check this before comparing vectors. SGP4 emits TEME and newer simulation runs can use J2000. |
+| `observation.frame` | Check this before comparing vectors. The earlier SGP4 profile uses TEME and SoftSat v2 uses J2000. |
 | `observation.position_km` | Cartesian `x`, `y`, `z` position in km. |
 | `observation.velocity_km_s` | Cartesian `x`, `y`, `z` velocity in km/s in the same frame. |
 | `observation.latitude_deg`, `longitude_deg`, `altitude_km` | Ground location: angles in degrees and altitude in km. |
@@ -48,8 +47,10 @@ watch. It can also precede the resource name for standalone commands.
 
 Ground position and vectors share a source timestamp and run identity.
 Mission UTC can be historical. The interactive SIM footer samples it once
-a minute and clears on an unavailable or stale response. Use watch for
-second-by-second observations. Compare only points in the same run and frame.
+a minute. It shows `SIM —` if the poll fails, reports stale or unavailable
+data, or the sample is more than 65 seconds old. It can still show an earlier
+sample between polls. Use watch to check freshness and compare only points
+in the same run and frame.
 An observation is stale immediately on feed disconnection, or after five seconds
 without a newer complete observation by default. Duplicate observations do not
 refresh freshness. A paused simulation can therefore show stale data even while
@@ -63,9 +64,9 @@ the last displayed observation is marked stale and polling continues. Login or
 authorization failures stop the command; a failed one-shot request exits with an
 error. A successful stale or unavailable snapshot is still a valid response.
 
-All authenticated customers on the same GSM endpoint see the same satellite's
-orbital state. Normal customer token validation and the expected Tenant ID still
-apply. This is simulator truth for observation, not received flight telemetry,
+Public Ground reads require sign-in, a single Tenant and access to the selected
+spacecraft. Customers authorized for that spacecraft see the same orbital
+state. This is simulator truth for observation, not received flight telemetry,
 subsystem health, an orbit prediction, or historical metrics.
 
 ## Ground stations and link observations through GSM
@@ -75,12 +76,12 @@ outside the onboard queue and work outside satellite contact. They require a
 GSM deployment that supports the corresponding ground telemetry routes.
 
 ```bash
-omnicloud-cli telemetry stations --json
-omnicloud-cli telemetry links --json
-omnicloud-cli telemetry links --watch --json
+./run.sh telemetry stations --json
+./run.sh telemetry links --json
+./run.sh telemetry links --watch --json
 ```
 
-`stations` returns `run_id`, `status`, and `stations`. Each station has
+`stations` is a snapshot only. It returns `run_id`, `status`, and `stations`. Each station has
 `station_id`, `name`, `latitude_deg`, `longitude_deg`, `altitude_m`, and
 `band_capabilities`. Available catalogues can be empty. An unavailable
 catalogue has a null station list. A station with unknown band capabilities
@@ -112,7 +113,7 @@ predicted visibility alone cannot establish that it has an active link.
 ## Watch orbit and links together
 
 ```bash
-omnicloud-cli telemetry watch --json
+./run.sh telemetry watch --json
 ```
 
 Use this command when an application needs both feeds. It signs in once
@@ -120,6 +121,9 @@ and polls the two existing GSM endpoints independently. Each flushed JSON
 line has a `resource` field (`orbit` or `links`) and a `snapshot` field
 with the same payload as the corresponding single-resource watch. The two
 resources can arrive in either order. Join them by run ID as described above.
+The requests have separate timeouts. In this combined watch the link request
+timeout is capped at five seconds. The orbit request uses the configured
+`--request-timeout` (120 seconds by default).
 
 When a feed encounters an error outside its normal stale or unavailable
 snapshot handling, the line has an `error` object with `code` and `message`
@@ -169,17 +173,28 @@ image alignment, use the image's `acquired_at` and a mission timestamp from the
 same simulator run. Current orbital observations expose mission time as
 `observation.simulation_time`. Historical telemetry can carry mission time
 separately in an `observed_at_epsec` series. Convert the values to the same time
-representation before comparing them. See
+representation before comparing them. Historical metric names alone cannot
+identify a simulation run or vector frame. Split the history at restarts and
+profile changes before comparing vectors. See
 [Image timestamps](imaging.md#image-timestamps).
 
 Metrics are currently retained for 15 days. Log retention is not defined by
 this documentation, and logs can be lost before collection during runtime
 rotation or node loss. Store important reports in `/data` and retrieve them.
 
-With `telemetry.read`, a workload can query its Tenant’s metrics and logs
-and selected public spacecraft measurements, including roll. Ground link
-observations and the CLI’s REAL or DEV setting belong to the Ground interface.
-The legacy snapshot endpoint requires administrator access.
+## Who can see what
+
+- A workload with `telemetry.read` can query public measurements within its
+  Tenant and the shared spacecraft measurements published for customers.
+  SoftSat v2 exposes navigation, attitude (including roll in degrees), timing
+  and validity. Workload log queries are limited to the workload's Tenant.
+  The legacy snapshot endpoint requires administrator access.
+- Ground shows link observations in the CLI. The Ground dashboard can also
+  show satellite mode and illumination where enabled. Viewing it requires
+  dashboard and spacecraft access. A mode such as station tracking identifies
+  what the spacecraft is doing without identifying a customer or target.
+- The CLI's REAL and DEV modes select the communication path. Neither setting
+  grants access to engineering data or changes the satellite's operating mode.
 
 ## Predicted ground visibility
 
@@ -190,14 +205,17 @@ connectivity or transfer capacity. Forecast requests reuse the session token-ref
 handler. Unavailable forecasts show a reason beside the band queue.
 On the v2 radio profile, Ground uses current orbit observations and the active
 station catalogue. Visibility estimates remain available without GEO contact while
-observations stay fresh. Legacy deployments require GEO ISL to refresh a forecast
-in REAL mode and may show cached forecasts outside contact.
+observations stay fresh. Earlier pilot deployments can use cached forecasts
+or refresh them through the onboard Orbit Service.
 A missing or expired forecast shows an unavailable indicator. Narrow terminals
 shorten the details.
 
-A predicted window means the spacecraft is geometrically visible from a ground
-station. It does not guarantee that the radio is powered, correctly pointed, or
-available for your request. Both bands can share the same visibility window.
+On the SBand and XBand rows, `●` means inside a predicted window, `○` means
+outside a window or no predicted pass, and `◌` means no usable forecast.
+Use `telemetry links` for observed availability. A predicted window means
+the spacecraft is geometrically visible from a ground station. A radio may
+still lack power, be pointed elsewhere or be busy. Both bands can share the
+same visibility window.
 Earlier requests in each queue may use the available capacity. On v2, a large
 S upload may span several visits to the same station. X requires a complete
 reception in a single attempt.
