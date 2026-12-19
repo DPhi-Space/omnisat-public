@@ -58,7 +58,7 @@ from omnicloud_cli.transfer_progress import TransferCallback
 from omnicloud_cli.upstream_notice import show_upstream_notice
 
 console = OutputConsole()
-_DEFAULT_GSM_URL = "https://ground.public.dphispace.com"
+_DEVKIT_GROUND = "https://ground-devkit-01.public.dphispace.com"
 _DEFAULT_CONTROLLER_URL = "https://api.dphi.space/customer-controller"
 _DEFAULT_DOWNLINK_URL = "https://api.dphi.space/downlink"
 _DEFAULT_BILLING_MANAGER_URL = "https://api.dphi.space/billing-manager"
@@ -2791,11 +2791,11 @@ async def _prompt(
     parser = _command_parser()
     known_run_ids = set(_cached_ids(tenant, "run"))
     known_build_ids = set(_cached_ids(tenant, "build"))
-    completion_endpoint = getattr(gsm_status, "url", GROUND)
+    session_endpoint = getattr(gsm_status, "url", GROUND)
 
     def import_hints() -> dict:
         return import_completion.hints(
-            completion_endpoint,
+            session_endpoint,
             import_completion.identity_for_token(getattr(client, "access_token", None)),
         )
 
@@ -2887,7 +2887,7 @@ async def _prompt(
                 _open_browser(_DOCS_URL)
                 continue
             if args.command == "dashboard":
-                _open_dashboard()
+                _open_dashboard(session_endpoint)
                 continue
             if args.command == "exec":
                 console.print(
@@ -2921,7 +2921,7 @@ async def _prompt(
             _remember_run_ids(result, known_run_ids, tenant=tenant)
             _remember_build_ids(result, known_build_ids, tenant=tenant)
             import_completion.remember(
-                args, result, completion_endpoint, getattr(client, "access_token", None)
+                args, result, session_endpoint, getattr(client, "access_token", None)
             )
             if args.command == "billing":
                 _render_billing(result, args, as_json=False)
@@ -3332,9 +3332,12 @@ async def _run_session(
 
 _SPACECRAFT_ENDPOINTS = {
     "thor-devkit-stable": GROUND,
-    "thor-devkit-01": "https://ground-devkit-01.public.dphispace.com",
+    "thor-devkit-01": _DEVKIT_GROUND,
 }
-_DASHBOARD_URLS = {GROUND: "https://ground.public.dphispace.com/grafana/"}
+_DASHBOARD_URLS = {
+    GROUND: f"{GROUND}/grafana/",
+    _DEVKIT_GROUND: f"{_DEVKIT_GROUND}/grafana/devkit-01/d/ground-overview/satellite-overview",
+}
 _DOCS_URL = "https://omnisat.dphispace.com/docs"
 
 

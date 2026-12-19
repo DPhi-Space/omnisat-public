@@ -48,8 +48,8 @@ omnicloud-cli RESOURCE ACTION --help
 
 Run `omnicloud-cli dashboard` or type `dashboard` at the interactive prompt to
 open the selected spacecraft’s Grafana dashboard in your default browser.
-The CLI shortcut supports the default spacecraft. Opening the link in either
-mode starts a browser sign-in if needed. Viewing the dashboard requires both
+The shortcut follows the selected spacecraft in both DEV and REAL. Opening
+the link starts a browser sign-in if needed. Viewing the dashboard requires both
 spacecraft and dashboard access. If the browser cannot open, the CLI prints the link for
 manual use and a one-shot invocation exits with status 1. This command has no
 JSON result.
