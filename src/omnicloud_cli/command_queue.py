@@ -897,7 +897,13 @@ async def inline_queue_prompt(options, status, transport, session_options):
                         )
                     else:
                         command = parser.parse_args(words)
-                        if command.command == "telemetry":
+                        if command.command == "dashboard":
+                            cli._open_dashboard(
+                                options.gsm_url, getattr(options, "dashboard_path", None)
+                            )
+                        elif command.command == "docs":
+                            cli._open_browser(cli._DOCS_URL)
+                        elif command.command == "telemetry":
                             await cli._run_telemetry(
                                 options,
                                 command,

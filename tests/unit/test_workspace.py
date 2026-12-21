@@ -1416,3 +1416,15 @@ async def test_customer_telemetry_snapshots_bypass_onboard_queue(
         view.response_text()
         assert "Simulated ground stations" in view.ansi
         assert "Communication links" in view.ansi
+
+
+def test_workspace_uses_additional_spacecraft_dashboard(make_workspace, monkeypatch):
+    browser = Mock(return_value=True)
+    monkeypatch.setattr(cli.webbrowser, "open_new_tab", browser)
+    with create_pipe_input() as pipe:
+        view = make_workspace(pipe, Terminal())
+        view.queue.options.gsm_url = "https://ground-example.public.dphispace.com"
+        view.queue.options.dashboard_path = "/grafana/example/"
+        view.handle("dashboard")
+        assert view.queue.records == []
+    browser.assert_called_once_with("https://ground-example.public.dphispace.com/grafana/example/")
