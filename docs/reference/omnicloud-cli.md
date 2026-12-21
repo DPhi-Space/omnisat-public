@@ -801,6 +801,11 @@ Connection waiting is separate from HTTP I/O timeouts. `--request-timeout SECOND
 `request_timeout` controls the gateway HTTP timeout floor (default 120 seconds),
 retaining longer operation-specific values. Progress goes to stderr.
 
+For ordinary REAL requests, Ground allows up to 40 seconds overall, including
+up to 15 seconds for authorization. An individual upstream I/O operation
+can time out after 10 seconds without progress. Raising the CLI timeout
+does not extend these limits. File transfers have a separate lifecycle.
+
 For one-shot execution, a timeout before dispatch reports `Command not sent` and exits nonzero.
 `Outcome unknown` means execution may have occurred but the response may have
 been lost; the CLI exits nonzero and does not replay it. Definite authorization

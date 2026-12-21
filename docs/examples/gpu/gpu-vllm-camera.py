@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 import uuid
 from pathlib import Path
 from urllib.parse import urlencode
@@ -94,12 +95,14 @@ camera_status, camera_response = post_json(
     },
     {**authorization, "Idempotency-Key": idempotency_key},
 )
-if camera_status != 202 or camera_response.get("status") != "queued":
+if camera_status != 202:
     raise RuntimeError(f"camera create was not accepted: {camera_response}")
 capture_id = camera_response["capture_id"]
 print(f"camera capture_id={capture_id} status={camera_response['status']}", flush=True)
 
-# Withdraw the smoke-test request so it does not consume a later pass.
+# Scheduling can commit the request before the create response arrives.
+if camera_response["status"] not in {"queued", "committed"}:
+    raise RuntimeError(f"Capture {capture_id} cannot be withdrawn in state {camera_response['status']}")
 cancel_status, cancel_response = post_json(
     f"{CAMERA_API}/capture/cancel",
     {"capture_id": capture_id},
@@ -109,6 +112,25 @@ print(
     f"camera cancel status={cancel_status} response={cancel_response}",
     flush=True,
 )
+
+if cancel_status != 202 or cancel_response.get("capture_id") != capture_id:
+    raise RuntimeError(f"Withdrawal was not accepted for {capture_id}")
+
+# A pending withdrawal can still be refused once preparation starts.
+request = Request(f"{CAMERA_API}/capture/status?capture_id={capture_id}", headers=authorization)
+for _ in range(15):
+    with urlopen(request, timeout=5) as response:
+        current = json.load(response)
+    if current["capture_id"] != capture_id or current.get("cancellation_status") == "refused":
+        raise RuntimeError(f"Withdrawal unconfirmed for {capture_id}")
+    if current["status"] == "cancelled":
+        print(f"camera capture_id={capture_id} cancelled", flush=True)
+        break
+    if current["status"] not in {"queued", "committed"}:
+        raise RuntimeError(f"Capture {capture_id} advanced to {current['status']}")
+    time.sleep(1)
+else:
+    raise RuntimeError(f"Withdrawal pending for {capture_id}. Check status before retrying.")
 
 result = {
     "gpu": {"device": device_name, "tensor_sum": tensor_sum},

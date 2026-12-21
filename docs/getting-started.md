@@ -61,8 +61,8 @@ path, not a separate sandbox. The same tenant permissions apply in both modes.
 This guide uses **REAL**, which is the default.
 
 If your operator is enabling the **SoftSat v2 station profile**, update your
-CLI before the switch. An older client can wait indefinitely before sending
-the first byte. See [Upgrading for station transfers](guides/image-builds-storage.md#real-file-transfers)
+CLI before the switch. The new Ground service rejects incompatible REAL file
+requests before creating a transfer ticket. See [Upgrading for station transfers](guides/image-builds-storage.md#real-file-transfers)
 for how to check your client and handle interrupted transfers.
 
 :::danger Volatile test environment: keep your own copies
@@ -108,6 +108,20 @@ The setup script:
 4. **Offers optional clipboard setup** on Ubuntu, Debian, and WSLg when a graphical clipboard is available.
 5. **Starts the client straight away.** You don't need to type anything else
    to start it this first time.
+
+### Check the spacecraft
+
+Setup opens Thor Stable. If your operator assigned another spacecraft,
+type `exit` before sending a command. Start each session with the assigned
+name. For a packaged destination, use `./run.sh --spacecraft NAME`. For an
+additional profile supplied by your operator, use the trusted file too.
+
+```bash
+./run.sh --trusted-profiles PATH --spacecraft NAME
+```
+
+Keep these options on one-shot commands as well. Adding `--dev` changes
+the connection mode and keeps the same spacecraft.
 
 ### Sign in
 

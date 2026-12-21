@@ -17,6 +17,11 @@ on `default`, and permission to submit Workload Runs. The workload identity
 needs `telemetry.read`. The roll query can return public spacecraft samples.
 The log query can return only Customer Controller entries for your Tenant.
 
+The commands below target Thor Stable by default. For another destination,
+add `--spacecraft NAME` and, for a profile supplied by your operator,
+`--trusted-profiles PATH` before `--dev` on every launch.
+[Check the spacecraft](../../getting-started.md#check-the-spacecraft) before uploading.
+
 From the repository root, uplink the application. If the CLI shows a device
 code, open the verification URL and complete the browser sign-in described in
 [Getting started](../../getting-started.md#install-and-sign-in).

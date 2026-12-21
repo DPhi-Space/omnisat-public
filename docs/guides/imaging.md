@@ -14,7 +14,7 @@ Base path: `https://api.dphi.space/camera/api/v1`.
 
 | Step | Call |
 | --- | --- |
-| 1 | `POST /capture/create` with `Idempotency-Key` → `202` `{ "capture_id", "status": "queued" }` |
+| 1 | `POST /capture/create` with `Idempotency-Key` → `202` with `capture_id` and current `status`. The request may already be `committed`. |
 | 2 | Poll `GET /capture/status?capture_id=…` until `delivered` (or a terminal status) |
 | 3 | `GET /asset/read?product_id=…` for metadata |
 | 4 | `GET /asset/read?product_id=…&download=true` for image bytes |
