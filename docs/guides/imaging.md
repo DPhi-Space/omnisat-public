@@ -19,8 +19,9 @@ Base path: `https://api.dphi.space/camera/api/v1`.
 | 3 | `GET /asset/read?product_id=…` for metadata |
 | 4 | `GET /asset/read?product_id=…&download=true` for image bytes |
 
-Cancel with `POST /capture/cancel` while the capture is still `queued` or
-`committed`. Status meanings are in [Imaging lifecycle](../reference/lifecycles.md#imaging).
+Request cancellation early with `POST /capture/cancel`. A capture can still
+show `committed` after preparation has started, when cancellation can be
+refused. Poll status to confirm the outcome. Status meanings are in [Imaging lifecycle](../reference/lifecycles.md#imaging).
 
 ## Request body (supported profile)
 
@@ -50,9 +51,11 @@ capacity is available.
 
 **Reserved window.** After commit, status includes `window.start` / `window.end`.
 The SoftSat v2 profile specifies two seconds of imaging for PAN and three
-seconds **per requested band** for LOW where enabled. The
-service reserves additional time for pointing and commands. Readout and
-processing take extra time after the scan.
+seconds **per requested band** for LOW where enabled. The scheduler reserves
+165 mission seconds before each scan for pointing and command dispatch.
+Submit early. Preparation can begin before the target becomes visible, and
+even nearby targets need separate reservations. Readout and processing take
+extra time after the scan.
 
 **Product format.** The SoftSat v2 profile delivers unsigned 16-bit TIFF
 samples (`image/tiff`). PAN stores 12-bit values in a single plane of 9,434
@@ -62,7 +65,7 @@ has been exercised with simulated scenes. Plan separate
 requests for PAN and LOW.
 
 **Verification.** Compare downloaded byte length and SHA-256 to the metadata
-before keeping the file. A blank frame can still be a valid product (e.g. satellite over the ocean).
+before keeping the file. A featureless frame over the ocean can still be a valid product.
 If a request fails, inspect its status and `reason_code`. A new acquisition
 needs a new key. If you lost the submission response, retry the same request
 with its original key first.
@@ -79,11 +82,11 @@ time fields available in orbital observations and historical telemetry.
 
 ## Simulated image data
 
-Simulated image data is derived from **Sentinel-2 L2A** scenes. Treat the
+Geographic imagery is derived from **Sentinel-2 L2A** scenes. Treat the
 products as engineering imagery and keep these limitations in mind.
 
-- When the requested footprint spans more than one Sentinel tile, these are stitched together. 
-  Adjacent tiles can be from different acquisition times, so a single product is **not guaranteed to be 
+- When the requested footprint spans more than one Sentinel tile, these are stitched together.
+  Adjacent tiles can be from different acquisition times, so a single product is **not guaranteed to be
   temporally consistent**.
 - Delivered products are **not georeferenced and orthorectified onto a UTM grid**. They follow the
   instrument pushbroom geometry. The `footprint` metadata can be empty.
@@ -93,8 +96,9 @@ products as engineering imagery and keep these limitations in mind.
   Sentinel-2 data, then resampled to the commanded scene. It is **not**
   measured high resolution imagery and must **not** be treated as scientifically proven
   or scientifically valid data.
-- When requesting multiple source bands with different native resolutions, they are resampled to a 
-  common grid of 10 m resolution.
+- LOW bands with different native resolutions are resampled to a common
+  10 m grid. The table gives approximate sampling at nadir. Actual ground
+  coverage varies with viewing angle and range.
 
 | Resolution | Bands | GSD | Pixels per line | Across-track swath |
 | --- | --- | --- | --- | --- |

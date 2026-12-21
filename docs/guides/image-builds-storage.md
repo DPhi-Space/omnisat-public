@@ -243,8 +243,9 @@ activities and battery recovery can interrupt station pointing.
   and permissions at import. Wait for confirmation before starting a dependent
   job. A failed import requires a new submission. If the result is unknown,
   inspect the destination before deciding whether to retry.
-- **Downlink** stages the file or directory archive onboard. The default limit
-  is 1 GB (1,000,000,000 bytes) including archive overhead. One X attempt
+- **Downlink** stages a nonempty file or a directory archive onboard. A
+  zero-byte file can be refused during preparation. The default limit is
+  1 GB (1,000,000,000 bytes) including archive overhead. One X attempt
   must arrive intact. If there is no receipt, Ground may need GEO to confirm
   the failure. After an explicit missed-receipt error, repeat `storage downlink`
   for a new ticket starting at byte zero. The CLI checks the received size

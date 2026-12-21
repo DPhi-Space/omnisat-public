@@ -94,9 +94,8 @@ CAPTURE_FAILED = ("failed", "expired", "cancelled", "rejected")
 # (admission closed, stale observation, ...) would refuse the next target too.
 NO_PASS_REASONS = ("no_qualifying_pass", "unsatisfiable_geometry")
 
-# camera-service's 30 deg off-nadir imaging limit, expressed as the elevation orbit-service
-# searches by at the ~540 km orbit. Measured: camera-service's committed windows started
-# within 1 s of orbit-service's >=57 deg edge.
+# Use elevation to rank upcoming passes. Camera Service separately checks
+# the off-nadir limit, and the scheduler reserves time to point the spacecraft.
 MIN_ELEVATION_DEG = 57
 # The most targets one orbit-service pass search accepts.
 ORBIT_TARGETS_PER_REQUEST = 100
@@ -871,8 +870,8 @@ def run_driver() -> None:
     print(f"gateway {GATEWAY}", flush=True)
 
     catalog = requested_catalog()
-    # camera-service admits any pass it can see, but satellite-manager also needs time to
-    # prepare inside the pass and can still reject it; the next target may fit.
+    # A visible pass can still leave too little time to prepare before the scan.
+    # Try the next target if the scheduler rejects this one.
     rejected = set()
     while True:
         phase(0, "plan", f"ordering {len(catalog)} targets by their next pass")

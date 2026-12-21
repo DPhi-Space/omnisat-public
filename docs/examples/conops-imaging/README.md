@@ -216,10 +216,10 @@ POST /orbit/api/v1/passes/search
  "min_elevation_deg": 57, "limit_per_target": 1}
 ```
 
-orbit-service searches the next 24 hours from the current mission time. An
-elevation of 57 degrees is the MultiScape200's 30-degree off-nadir limit seen
-from the target at the spacecraft's altitude. A request carries at most 100
-targets, so a larger catalog is searched in several requests.
+The example searches the next 24 hours of mission time in batches of up to
+100 targets. It uses 57° elevation at the target to rank passes. Camera Service
+checks a separate angle at the spacecraft, with a default limit of 20° off
+nadir. A predicted pass can therefore start well before a usable imaging window.
 
 The job then requests a capture of each target, soonest pass first, until
 camera-service accepts one. A target with no pass in the next 24 hours is
@@ -228,9 +228,9 @@ requested last. camera-service answers `422 no_qualifying_pass` or
 the job moves on to the next. Any other refusal, such as `admission_closed` or
 `observation_stale`, stops the job because it would refuse every target.
 
-orbit-service only decides the order of the requests. camera-service computes
-the pass itself, so a wrong or missing prediction costs a few refused requests,
-never a wrong capture. If orbit-service is unavailable, or the tenant lacks
+The predicted passes only determine request order. Satellite Manager reserves
+time to point before each scan and can reject a request even after Camera
+Service accepts it. If orbit-service is unavailable, or the tenant lacks
 `orbit.passes.read`, the job requests the catalog in its listed order and
 camera-service applies its default two-hour deadline.
 
