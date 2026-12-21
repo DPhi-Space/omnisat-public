@@ -6,10 +6,17 @@ See [Call OmniCloud APIs from a workload](../guides/workload-api.md) for the
 supported authentication pattern.
 
 Customer workstations connect through the service HTTPS address supplied during
-onboarding, using bearer authentication and the paths below. Onboard workloads
-use the onboard gateway at `https://api.dphi.space`; this is distinct from the
-workstation connection through the service. These OpenAPI documents are generated from current service
-code and filtered to approved customer routes:
+onboarding and authenticate with a bearer token. Onboard workloads use the
+onboard gateway at `https://api.dphi.space`.
+
+**Workstation file transfers in REAL mode require a station ticket.** Use
+[`storage uplink` and `storage downlink`](../guides/image-builds-storage.md#real-file-transfers)
+with the CLI supplied for your spacecraft. Direct file reads and writes through
+Ground return HTTP 409 in REAL mode. Listing a directory still uses the file
+listing route and requires connectivity. The direct file routes below apply to
+onboard workloads and authorized DEV sessions.
+
+The OpenAPI documents describe the underlying service routes available to customers.
 
 - [Workloads, builds, images, and storage volumes](pathname:///openapi/customer-controller.json)
 - [Storage file transfer](pathname:///openapi/storage.json)
@@ -39,8 +46,8 @@ for the imaging contract.
 | One storage volume | `GET, DELETE /customer-controller/api/v1/storage/volumes/{name}` |
 | Storage summary | `GET /customer-controller/api/v1/storage/summary` |
 | List files | `GET /downlink/api/v1/files/{volume}` |
-| Downlink file | `GET /downlink/api/v1/files/{volume}/{relativePath}` |
-| Uplink file | `PUT /downlink/api/v1/files/{volume}/{relativePath}` |
+| Downlink file (onboard or DEV) | `GET /downlink/api/v1/files/{volume}/{relativePath}` |
+| Uplink file (onboard or DEV) | `PUT /downlink/api/v1/files/{volume}/{relativePath}` |
 | Telemetry | `GET /telemetry/api/v1/telemetry/...` |
 | Create capture | `POST /camera/api/v1/capture/create` |
 | Capture status | `GET /camera/api/v1/capture/status?capture_id=` |
