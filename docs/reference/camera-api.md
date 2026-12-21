@@ -34,7 +34,7 @@ request can still return the earlier capture. When migrating, update the
 script in storage or rebuild any image that sends the old field. Use a new
 key for each new capture.
 
-Low resolution requires an enabled instrument. Specify each band at most
+Low resolution requires to specify each band at most
 once. For example, `"bands": ["B11", "B03", "B8A"]` requests three TIFF
 planes in that order with `"resolution": "low"`. An empty list, duplicates,
 unsupported bands, mixed resolutions or a disabled LOW instrument result in

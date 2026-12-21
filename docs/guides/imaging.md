@@ -50,9 +50,7 @@ capacity is available.
 
 **Reserved window.** After commit, status includes `window.start` / `window.end`.
 The SoftSat v2 profile specifies two seconds of imaging for PAN and three
-seconds **per requested band** for LOW where enabled. Omit `duration_s` from
-the request. LOW bands start at different times and can overlap. For example,
-all 12 bands span about 6.3 seconds from the first band to the last. The
+seconds **per requested band** for LOW where enabled. The
 service reserves additional time for pointing and commands. Readout and
 processing take extra time after the scan.
 
@@ -60,12 +58,11 @@ processing take extra time after the scan.
 samples (`image/tiff`). PAN stores 12-bit values in a single plane of 9,434
 lines × 8,256 columns. LOW stores 2,100 lines × 1,940 columns per requested
 band, in request order. You can request any valid subset. The full 12-band profile
-has been exercised with simulated scenes. Online delivery has not been
-verified for every band combination, target or workload. Plan separate
+has been exercised with simulated scenes. Plan separate
 requests for PAN and LOW.
 
 **Verification.** Compare downloaded byte length and SHA-256 to the metadata
-before keeping the file. A blank simulated frame can still be a valid product.
+before keeping the file. A blank frame can still be a valid product (e.g. satellite over the ocean).
 If a request fails, inspect its status and `reason_code`. A new acquisition
 needs a new key. If you lost the submission response, retry the same request
 with its original key first.
@@ -82,29 +79,22 @@ time fields available in orbital observations and historical telemetry.
 
 ## Simulated image data
 
-Ask the operator which image source is enabled. Synthetic test patterns can
-exercise the full delivery path. For **Sentinel-2 L2A** scenes, treat the
+Simulated image data is derived from **Sentinel-2 L2A** scenes. Treat the
 products as engineering imagery and keep these limitations in mind.
 
 - When the requested footprint spans more than one Sentinel tile, these are stitched together. 
   Adjacent tiles can be from different acquisition times, so a single product is **not guaranteed to be 
   temporally consistent**.
-- Delivered products are **not orthorectified onto a UTM grid**. They follow the
+- Delivered products are **not georeferenced and orthorectified onto a UTM grid**. They follow the
   instrument pushbroom geometry. The `footprint` metadata can be empty.
   The requested point and nominal swath alone cannot establish the area
   covered by each band or the position of a feature in the image.
 - High-resolution detail is produced by a **super-resolution model** applied to
   Sentinel-2 data, then resampled to the commanded scene. It is **not**
-  measured 1.5 m imagery and must **not** be treated as scientifically proven
+  measured high resolution imagery and must **not** be treated as scientifically proven
   or scientifically valid data.
-
-These are approximate sampling distances at nadir. The PAN example assumes
-a 550 km altitude and a 1.41° field of view. LOW uses a 580 km reference
-range. Actual ground coverage varies with attitude and range. For geographic
-PAN images the simulator samples a 2.5 m reconstructed grid at detector
-positions. LOW also samples a common grid from source bands with different native
-resolutions. Neither spacing establishes the optical detail, spectral
-calibration or geolocation accuracy of the delivered image.
+- When requesting multiple source bands with different native resolutions, they are resampled to a 
+  common grid of 10 m resolution.
 
 | Resolution | Bands | GSD | Pixels per line | Across-track swath |
 | --- | --- | --- | --- | --- |
