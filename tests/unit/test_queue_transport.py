@@ -781,3 +781,70 @@ async def test_station_poll_loss_reconciles_before_next_transfer(
     await eventually(lambda: second.state == "failed")
     assert len(submissions) == 2
     assert not (tmp_path / "result").exists()
+
+
+@pytest.mark.parametrize("failure", ["session_write", "refresh_rejected", "still_401"])
+async def test_unconfirmed_import_pauses_upload_and_preserves_auth_failure(
+    peer, queue_factory, tmp_path, monkeypatch, failure
+):
+    source = tmp_path / "input"
+    source.write_bytes(b"abc")
+    puts = []
+    save = PublicLogin.save
+
+    def fail_once(login, token):
+        monkeypatch.setattr(PublicLogin, "save", save)
+        raise OSError("session storage unavailable")
+
+    async def handler(request):
+        if request.path == "/gsm/transfers/uplink":
+            return 200, station_ticket("staging", heartbeat_seconds=60), {}
+        if request.method == "PUT":
+            puts.append(request.body)
+            return 202, {}, {}
+        if request.method == "DELETE":
+            return 409, {}, {}
+        if request.path == "/gsm/transfers/ticket" and request.method == "GET":
+            if len(puts) == 1:
+                if failure == "session_write":
+                    monkeypatch.setattr(PublicLogin, "save", fail_once)
+                return 401, {}, {}
+            return 200, station_ticket("completed"), {}
+        if (
+            failure == "refresh_rejected"
+            and len(puts) == 1
+            and "/public-oidc/" in request.path
+        ):
+            return 400, {"error": "invalid_grant"}, {}
+
+    monkeypatch.setattr(
+        PublicLogin, "clear", lambda self: self.path.unlink(missing_ok=True)
+    )
+    peer.handler = handler
+    queue, _ = queue_factory()
+    command = f"storage uplink pvc {source} same-path"
+    first, second = submit(queue, command), submit(queue, command)
+    await eventually(lambda: first.state in {"failed", "unknown"})
+    assert first.state == "unknown" and second.state == "pending"
+    assert puts == [b"abc"]
+    assert queue.queues["real", "uplink"].pause_reason == "unknown outcome"
+    if failure != "session_write":
+        assert queue.needs_credentials
+        assert "login" in first.error and "Inspect" in first.error
+        down = f"storage downlink pvc remote {tmp_path / 'out'}"
+        others = [submit(queue), submit(queue, down)]
+        queue.toggle_mode()
+        others.extend([submit(queue), submit(queue, down), submit(queue, command)])
+        await asyncio.sleep(0)
+        assert all(item.state == "pending" for item in others)
+        with pytest.raises(ValueError, match="Correct credentials"):
+            queue.control(["resume", "--mode", "all"])
+        queue.begin_login()
+        await queue.update_credentials(None)
+        queue.login_pending = False
+        assert queue.queues["real", "uplink"].pause_reason == "unknown outcome"
+        assert second.state == "pending"
+        failure = "recovered"
+    queue.control(["resume", "uplink", "--mode", "real"])
+    await eventually(lambda: second.state == "completed")
+    assert puts == [b"abc", b"abc"]

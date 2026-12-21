@@ -124,6 +124,7 @@ class TransferGate:
                 return self.check(reply, staged=sent)
             except (
                 httpx.HTTPError,
+                OSError,
                 ValueError,
                 KeyError,
                 TypeError,
@@ -180,7 +181,9 @@ class TransferGate:
                 finally:
                     keepalive.cancel()
         except ExceptionGroup as error:
-            raise error.exceptions[0] from None
+            # A failed import poll can also require signing in again.
+            failure = error.exceptions[0]
+            raise failure from failure.__cause__
         except asyncio.CancelledError:
             canceled = True
             raise

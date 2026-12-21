@@ -29,7 +29,7 @@ from omnicloud_cli.status_display import (
     status_fragments,
     transfer_fragments,
 )
-from omnicloud_cli.transfer_gate import TransferCanceled
+from omnicloud_cli.transfer_gate import TransferCanceled, TransferOutcomeUnknown
 from omnicloud_cli.transfer_progress import TransferProgress
 
 
@@ -727,16 +727,19 @@ class CommandQueue:
             httpx.HTTPError,
             OSError,
         ) as error:
-            auth_error = isinstance(error, AuthenticationError) or (
-                isinstance(error, httpx.HTTPStatusError)
+            cause = (
+                error.__cause__ if isinstance(error, TransferOutcomeUnknown) else error
+            )
+            auth_error = isinstance(cause, AuthenticationError) or (
+                isinstance(cause, httpx.HTTPStatusError)
                 and (
-                    error.response.status_code == 401
+                    cause.response.status_code == 401
                     or (
                         (
-                            "/keycloak/" in error.request.url.path
-                            or error.request.url.path == "/gsm/auth/token"
+                            "/keycloak/" in cause.request.url.path
+                            or cause.request.url.path == "/gsm/auth/token"
                         )
-                        and error.response.status_code in (400, 403)
+                        and cause.response.status_code in (400, 403)
                     )
                 )
             )
@@ -748,6 +751,8 @@ class CommandQueue:
                 record.error = (
                     "Authentication failed. Use login and resume to sign in again."
                 )
+                if unknown:
+                    record.error += " Inspect the remote outcome before resuming."
             else:
                 record.error = cli._format_error(error)
             record.state = "unknown" if unknown else "failed"
