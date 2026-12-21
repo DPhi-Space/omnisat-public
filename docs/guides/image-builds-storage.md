@@ -209,6 +209,11 @@ or installation command is required for the current customer workflow.
 
 ### REAL file transfers
 
+Use the updated CLI supplied for your spacecraft. Older clients may wait
+without sending the file or receive an upgrade message when requesting a REAL
+transfer. After updating, check the destination before retrying an earlier
+attempt. DEV transfers use the direct path.
+
 **Before your operator enables the SoftSat v2 station profile**, finish pending
 transfers and update every CLI checkout used by you or your scripts. An
 older client can wait indefinitely for permission to send while the station

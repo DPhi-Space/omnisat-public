@@ -37,6 +37,7 @@ async def test_receipt_heartbeat_during_onboard_refresh_and_streamed_send(tmp_pa
         calls.append(request)
         if request.url.path.endswith("/uplink"):
             assert request.headers["authorization"] == "Bearer old"
+            assert request.headers["x-gsm-transfer"] == "station"
             return httpx.Response(200, json=status())
         assert request.headers["x-transfer-receipt"] == "secret"
         if request.url.path.endswith("/keepalive"):

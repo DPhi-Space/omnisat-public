@@ -24,6 +24,19 @@ Use `--spacecraft` with the spacecraft assigned during onboarding. The default
 is Thor Stable. Your account needs access to the selected spacecraft, which
 stays fixed for the CLI session.
 
+If onboarding supplied an additional spacecraft profile, select it explicitly
+for each session. Use only the trusted JSON file provided by your operator.
+
+```sh
+omnicloud-cli --trusted-profiles PATH --spacecraft SPACECRAFT
+```
+
+The file maps each additional spacecraft name to its approved HTTPS Ground
+`endpoint` and a `dashboard_path` under `/grafana/` on that same host. A profile
+cannot override a packaged destination or change the sign-in service. Ordinary
+`--config` and `--endpoint` settings are limited to packaged destinations.
+Missing or invalid selections stop the command before sign-in.
+
 ## Commands
 
 | Resource | Alias | Actions |

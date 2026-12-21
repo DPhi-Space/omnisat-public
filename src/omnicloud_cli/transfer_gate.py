@@ -83,6 +83,7 @@ class TransferGate:
                 headers={
                     "Authorization": "Bearer " + self.client.access_token,
                     "X-GSM-Mode": "real",
+                    "X-GSM-Transfer": "station",
                 },
                 json=payload,
             )

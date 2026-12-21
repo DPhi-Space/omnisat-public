@@ -658,7 +658,10 @@ class Workspace:
                     if command.command == "docs":
                         cli._open_browser(cli._DOCS_URL)
                     elif command.command == "dashboard":
-                        cli._open_dashboard(self.queue.options.gsm_url)
+                        cli._open_dashboard(
+                            self.queue.options.gsm_url,
+                            getattr(self.queue.options, "dashboard_path", None),
+                        )
                     elif command.command == "telemetry":
                         if self.orbit_task is not None:
                             raise ValueError("A telemetry view is already active.")

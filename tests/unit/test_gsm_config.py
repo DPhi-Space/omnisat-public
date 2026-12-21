@@ -253,3 +253,82 @@ def test_legacy_config_mode_requires_upgrade(tmp_path, monkeypatch, capsys):
         "Update the configuration mode from realistic to real."
         in capsys.readouterr().err
     )
+
+
+def test_trusted_selection_is_local_to_one_invocation(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = tmp_path / "profiles.json"
+    endpoint = "https://ground-example.public.dphispace.com"
+    path.write_text(
+        json.dumps(
+            {"example": {"endpoint": endpoint, "dashboard_path": "/grafana/example/"}}
+        )
+    )
+    options = ["--trusted-profiles", str(path), "--spacecraft", "example"]
+    browser = Mock(return_value=True)
+    monkeypatch.setattr(command_line.webbrowser, "open_new_tab", browser)
+    monkeypatch.setattr(sys, "argv", ["cli", *options, "dashboard"])
+    command_line.main()
+    browser.assert_called_once_with(endpoint + "/grafana/example/")
+    run = AsyncMock(return_value=0)
+    monkeypatch.setattr(command_line, "_run", run)
+    monkeypatch.setattr(sys, "argv", ["cli", *options, "workload", "list"])
+    command_line.main()
+    selected = run.await_args.args[0]
+    assert (selected.gsm_url, selected.spacecraft, selected.mode) == (
+        endpoint,
+        "example",
+        "real",
+    )
+    for extra in (
+        options[:2],
+        options[2:],
+        ["--endpoint", endpoint],
+        ["--trusted-profiles", str(path), "--spacecraft", "other"],
+    ):
+        monkeypatch.setattr(sys, "argv", ["cli", *extra, "workload", "list"])
+        with pytest.raises(SystemExit):
+            command_line.main()
+    run.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"endpoint": "https://arbitrary.invalid"},
+        {"endpoint": "http://ground-example.public.dphispace.com"},
+        {"endpoint": "https://ground-example.public.dphispace.com.evil.test"},
+        {"endpoint": "https://ground-example.public.dphispace.com@evil.test"},
+        {"endpoint": "https://ground-devkit-01.public.dphispace.com"},
+        {"dashboard_path": "//other.test/grafana/"},
+        {"dashboard_path": "/grafana/../login"},
+        {"dashboard_path": "/grafana/%2f"},
+        {"issuer": "https://login.invalid"},
+    ],
+)
+def test_invalid_trusted_target_never_authenticates(monkeypatch, tmp_path, bad):
+    path = tmp_path / "profiles.json"
+    profile = {
+        "endpoint": "https://ground-example.public.dphispace.com",
+        "dashboard_path": "/grafana/",
+    } | bad
+    path.write_text(json.dumps({"example": profile}))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "cli",
+            "--spacecraft",
+            "example",
+            "--trusted-profiles",
+            str(path),
+            "workload",
+            "list",
+        ],
+    )
+    run = AsyncMock()
+    monkeypatch.setattr(command_line, "_run", run)
+    with pytest.raises(SystemExit):
+        command_line.main()
+    run.assert_not_called()
