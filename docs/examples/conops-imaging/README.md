@@ -16,10 +16,10 @@ Everything you need is in `docs/examples/conops-imaging/`:
 
 | File | Purpose |
 | --- | --- |
-| [`conops_imaging.py`](reference/application.md) | Runs the workflow. |
-| [`Dockerfile`](reference/dockerfile.md) | Builds the application on the OmniCloud PyTorch base image. |
-| [`image-build.yaml`](reference/image-build.md) | Describes how to build the container image. |
-| [`workload.yaml`](reference/workload.md) | Describes the GPU job. Replace `tenant-a` before submitting it. |
+| [`conops_imaging.py`](conops_imaging.py) | Runs the workflow. |
+| [`Dockerfile`](Dockerfile) | Builds the application on the OmniCloud PyTorch base image. |
+| [`image-build.yaml`](image-build.yaml) | Describes how to build the container image. |
+| [`workload.yaml`](workload.yaml) | Describes the GPU job. Replace `tenant-a` before submitting it. |
 | `configure-python.sh` | Installs and verifies the Python dependencies. |
 | `mobile_sam.pt` | MobileSAM model weights, downloaded separately before the build. |
 

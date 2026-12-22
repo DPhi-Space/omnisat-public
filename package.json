@@ -7,7 +7,9 @@
     "content:check": "node scripts/content.cjs",
     "test:content": "node --test tests/docs/content.test.mjs",
     "test:mcp": "node tests/docs/http.mjs",
+    "predocs:start": "npm run content:generate",
     "docs:start": "docusaurus start",
+    "predocs:build": "npm run content:generate",
     "docs:build": "npm run content:check && docusaurus build",
     "docs:serve": "docusaurus serve"
   },

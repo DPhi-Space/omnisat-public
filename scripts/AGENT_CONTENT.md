@@ -9,16 +9,18 @@ Run from the repository root with Node 22:
 
 ```bash
 npm ci
-npm run content:check
 npm run docs:build
+npm run content:check
 npm run test:content
 npm run test:mcp
 docker build -t omnisat-docs:mcp-local-test .
 bash scripts/test-docs-container.sh omnisat-docs:mcp-local-test
 ```
 
-After editing an approved example source, run `npm run content:generate` and
-include its updated reference page in the change. The build checks freshness,
+Approved example reference pages are generated automatically by `npm run docs:start`
+and `npm run docs:build`. To regenerate manually, run `npm run content:generate`.
+Keep changes to the original sources and publication manifest in Git. Generated
+reference pages are ignored. The build checks freshness,
 extracts approved rendered pages through plugin 2.7.2, and generates both the
 MCP bundle and `/agent-content/index.json` from that corpus. Markdown exports
 are build artifacts; do not commit a second copy under `static/`.
