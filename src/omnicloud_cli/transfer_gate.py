@@ -121,7 +121,17 @@ class TransferGate:
                 reply = await self.ticket_request(method, url + suffix, credentials())
                 if sent or preparation_possible:
                     reply.raise_for_status()
-                return self.check(reply, staged=sent)
+                status = self.check(reply, staged=sent)
+                if sent and method == "GET" and status["phase"] != "completed":
+                    report(
+                        progress,
+                        direction,
+                        status["earned_bytes"],
+                        status["total_bytes"],
+                        status["phase"],
+                        queue_position=status["queue_position"],
+                    )
+                return status
             except (
                 httpx.HTTPError,
                 OSError,
@@ -132,10 +142,11 @@ class TransferGate:
             ) as exc:
                 if sent:
                     raise TransferOutcomeUnknown(self.unknown_upload()) from exc
-                lost_status = preparation_possible
+                lost_status = exc if preparation_possible else None
                 raise
 
-        sent = canceled = lost_status = preparation_possible = False
+        sent = canceled = preparation_possible = False
+        lost_status = None
 
         async def heartbeat():
             while True:
@@ -169,14 +180,6 @@ class TransferGate:
                             value = await poll("GET")
                             if value["phase"] == "completed":
                                 break
-                            report(
-                                progress,
-                                direction,
-                                value["earned_bytes"],
-                                value["total_bytes"],
-                                value["phase"],
-                                queue_position=value["queue_position"],
-                            )
                             await asyncio.sleep(1)
                 finally:
                     keepalive.cancel()
@@ -201,10 +204,12 @@ class TransferGate:
                     raise
                 canceled = True
             if station and (canceled or lost_status):
-                self.check_cancellation(reply, ticket_id, canceled=canceled)
+                self.check_cancellation(
+                    reply, ticket_id, canceled=canceled, cause=lost_status
+                )
 
     @staticmethod
-    def check_cancellation(reply, ticket_id, *, canceled):
+    def check_cancellation(reply, ticket_id, *, canceled, cause):
         if reply is not None and reply.status_code == 200:
             try:
                 value = reply.json()
@@ -222,10 +227,10 @@ class TransferGate:
                 if phase == "canceled":
                     raise TransferOutcomeUnknown(
                         "Ground canceled. Onboard outcome unconfirmed."
-                    )
+                    ) from cause
         raise TransferOutcomeUnknown(
             "Cancellation unconfirmed. Inspect remote work before retrying."
-        )
+        ) from cause
 
     async def upload(self, volume, path, total, content, progress):
         async with self.ticket(
@@ -250,6 +255,8 @@ class TransferGate:
                 if value.get("transport") == "station" and response.status_code != 202:
                     raise TransferOutcomeUnknown(self.unknown_upload())
             except httpx.HTTPStatusError as error:
+                if error.response.status_code == 401:
+                    raise  # Require login without replaying the upload.
                 if error.response.status_code < 500:
                     raise annotate(
                         RuntimeError(

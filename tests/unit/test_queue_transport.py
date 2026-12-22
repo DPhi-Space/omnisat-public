@@ -848,3 +848,44 @@ async def test_unconfirmed_import_pauses_upload_and_preserves_auth_failure(
     queue.control(["resume", "uplink", "--mode", "real"])
     await eventually(lambda: second.state == "completed")
     assert puts == [b"abc", b"abc"]
+
+
+@pytest.mark.parametrize("failure", ["staging", "keepalive", "partial_status"])
+async def test_station_failure_preserves_queue_and_login_state(
+    peer, queue_factory, tmp_path, failure
+):
+    source = tmp_path / "input"
+    source.write_bytes(b"abc")
+    puts = []
+
+    async def handler(request):
+        if request.path == "/gsm/transfers/uplink":
+            if failure == "keepalive":
+                return 200, station_ticket("queued"), {}
+            return 200, station_ticket("staging", heartbeat_seconds=60), {}
+        if request.method == "PUT":
+            puts.append(request.body)
+            return (401 if failure == "staging" else 202), {}, {}
+        if request.path.endswith("/keepalive") or request.method == "DELETE":
+            return 401, {}, {}
+        if request.path == "/gsm/transfers/ticket":
+            return 200, {"phase": "importing"}, {}
+
+    peer.handler = handler
+    queue, _ = queue_factory()
+    command = f"storage uplink pvc {source} same-path"
+    first, second = submit(queue, command), submit(queue, command)
+    await eventually(
+        lambda: first.state in {"failed", "unknown"} or queue.test_worker.done()
+    )
+    assert not queue.test_worker.done()
+    assert first.state == ("failed" if failure == "staging" else "unknown")
+    if failure != "partial_status":
+        assert queue.needs_credentials
+        other = submit(queue)
+        await asyncio.sleep(0)
+        assert other.state == "pending"
+    else:
+        assert queue.queues["real", "uplink"].pause_reason == "unknown outcome"
+    assert second.state == "pending"
+    assert puts == ([] if failure == "keepalive" else [b"abc"])
