@@ -1266,3 +1266,21 @@ async def test_activity_tracks_captured_mode_waits_and_run_acceptance(
     finally:
         await queue.close(worker)
         queue.activity.close()
+
+
+async def test_inline_shell_opens_selected_dashboard_without_dispatch(setup_queue, monkeypatch):
+    queue, _, _ = setup_queue
+    queue.status.invalidate = lambda: None
+    queue.options.gsm_url = "https://ground-example.public.dphispace.com"
+    queue.options.dashboard_path = "/grafana/example/"
+    browser = Mock(return_value=True)
+    monkeypatch.setattr(cli.webbrowser, "open_new_tab", browser)
+    monkeypatch.setattr(cq.CommandQueue, "submit", lambda *_: pytest.fail("unexpected dispatch"))
+    with create_pipe_input() as pipe:
+        session = PromptSession(input=pipe, output=DummyOutput())
+        monkeypatch.setattr(cq, "PromptSession", lambda **_: session)
+        pipe.send_text("dashboard\nquit\n")
+        await asyncio.wait_for(
+            cq.inline_queue_prompt(queue.options, queue.status, queue.transport, {}), 2
+        )
+    browser.assert_called_once_with(queue.options.gsm_url + queue.options.dashboard_path)

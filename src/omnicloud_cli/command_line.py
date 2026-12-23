@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import readline
 import shlex
 import signal
@@ -58,7 +59,7 @@ from omnicloud_cli.transfer_progress import TransferCallback
 from omnicloud_cli.upstream_notice import show_upstream_notice
 
 console = OutputConsole()
-_DEFAULT_GSM_URL = "https://ground.public.dphispace.com"
+_DEVKIT_GROUND = "https://ground-devkit-01.public.dphispace.com"
 _DEFAULT_CONTROLLER_URL = "https://api.dphi.space/customer-controller"
 _DEFAULT_DOWNLINK_URL = "https://api.dphi.space/downlink"
 _DEFAULT_BILLING_MANAGER_URL = "https://api.dphi.space/billing-manager"
@@ -474,6 +475,8 @@ def _import_shell_completer(*, archive: bool = False):
         prefix: str, *, parsed_args: argparse.Namespace, **_: object
     ) -> list[str]:
         selected = getattr(parsed_args, "spacecraft", None)
+        if selected and selected not in _SPACECRAFT_ENDPOINTS:
+            return []  # Never fall back to another spacecraft's cached identifiers.
         endpoint = _SPACECRAFT_ENDPOINTS.get(selected) or getattr(
             parsed_args, "gsm_url", None
         )
@@ -2791,11 +2794,11 @@ async def _prompt(
     parser = _command_parser()
     known_run_ids = set(_cached_ids(tenant, "run"))
     known_build_ids = set(_cached_ids(tenant, "build"))
-    completion_endpoint = getattr(gsm_status, "url", GROUND)
+    session_endpoint = getattr(gsm_status, "url", GROUND)
 
     def import_hints() -> dict:
         return import_completion.hints(
-            completion_endpoint,
+            session_endpoint,
             import_completion.identity_for_token(getattr(client, "access_token", None)),
         )
 
@@ -2887,7 +2890,7 @@ async def _prompt(
                 _open_browser(_DOCS_URL)
                 continue
             if args.command == "dashboard":
-                _open_dashboard()
+                _open_dashboard(session_endpoint)
                 continue
             if args.command == "exec":
                 console.print(
@@ -2921,7 +2924,7 @@ async def _prompt(
             _remember_run_ids(result, known_run_ids, tenant=tenant)
             _remember_build_ids(result, known_build_ids, tenant=tenant)
             import_completion.remember(
-                args, result, completion_endpoint, getattr(client, "access_token", None)
+                args, result, session_endpoint, getattr(client, "access_token", None)
             )
             if args.command == "billing":
                 _render_billing(result, args, as_json=False)
@@ -2979,8 +2982,8 @@ def _confirm_delete(args: argparse.Namespace) -> None:
         raise RuntimeError("Deletion cancelled; no DELETE request was submitted")
 
 
-def _open_dashboard(endpoint: str | None = None) -> None:
-    url = _DASHBOARD_URLS.get(endpoint or GROUND)
+def _open_dashboard(endpoint: str | None = None, dashboard_path: str | None = None) -> None:
+    url = endpoint + dashboard_path if endpoint and dashboard_path else _DASHBOARD_URLS.get(endpoint or GROUND)
     if url is None:
         raise ValueError("No dashboard is configured for the selected spacecraft.")
     _open_browser(url)
@@ -3000,7 +3003,7 @@ async def _run(args: argparse.Namespace) -> int:
         _open_browser(_DOCS_URL)
         return 0
     if args.command == "dashboard":
-        _open_dashboard(getattr(args, "gsm_url", None))
+        _open_dashboard(getattr(args, "gsm_url", None), getattr(args, "dashboard_path", None))
         return 0
     if args.command == "logout":
         async with httpx.AsyncClient(trust_env=False) as client:
@@ -3009,7 +3012,7 @@ async def _run(args: argparse.Namespace) -> int:
     if args.command == "activity":
         from omnicloud_cli.activity import list_activity, render_activity
 
-        spacecraft = _spacecraft_name(args.gsm_url)
+        spacecraft = args.spacecraft
         records = list_activity(spacecraft, all_spacecraft=args.all_spacecraft)
         render_activity(records, as_json=args.json, console=console)
         return 0
@@ -3332,9 +3335,12 @@ async def _run_session(
 
 _SPACECRAFT_ENDPOINTS = {
     "thor-devkit-stable": GROUND,
-    "thor-devkit-01": "https://ground-devkit-01.public.dphispace.com",
+    "thor-devkit-01": _DEVKIT_GROUND,
 }
-_DASHBOARD_URLS = {GROUND: "https://ground.public.dphispace.com/grafana/"}
+_DASHBOARD_URLS = {
+    GROUND: f"{GROUND}/grafana/",
+    _DEVKIT_GROUND: f"{_DEVKIT_GROUND}/grafana/devkit-01/d/ground-overview/satellite-overview",
+}
 _DOCS_URL = "https://omnisat.dphispace.com/docs"
 
 
@@ -3342,6 +3348,46 @@ def _spacecraft_name(endpoint):
     return next(
         (name for name, url in _SPACECRAFT_ENDPOINTS.items() if url == endpoint), None
     )
+
+
+def _unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate field in trusted spacecraft profiles.")
+        result[key] = value
+    return result
+
+
+def _trusted_profile(path: str, selected: str) -> tuple[str, str]:
+    """An explicit onboarding file can select additional managed Ground origins."""
+    try:
+        profiles = json.loads(Path(path).expanduser().read_text(encoding="utf-8"), object_pairs_hook=_unique_fields)
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        raise ValueError("Cannot read trusted spacecraft profiles.") from None
+    if not isinstance(profiles, dict) or selected not in profiles:
+        raise ValueError("Selected spacecraft is missing from trusted profiles.")
+    origins = set(_SPACECRAFT_ENDPOINTS.values())
+    for name, profile in profiles.items():
+        if (
+            name in _SPACECRAFT_ENDPOINTS
+            or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", name)
+            or not isinstance(profile, dict)
+            or set(profile) != {"endpoint", "dashboard_path"}
+        ):
+            raise ValueError("Invalid or reserved spacecraft profile.")
+        endpoint, dashboard = profile["endpoint"], profile["dashboard_path"]
+        if (
+            not isinstance(endpoint, str)
+            or not re.fullmatch(r"https://ground-[a-z0-9](?:[a-z0-9-]{0,54}[a-z0-9])?\.public\.dphispace\.com", endpoint)
+            or endpoint in origins
+            or not isinstance(dashboard, str)
+            or not re.fullmatch(r"/grafana/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]*", dashboard)
+        ):
+            raise ValueError("Untrusted or duplicate spacecraft destination.")
+        origins.add(endpoint)
+    profile = profiles[selected]
+    return profile["endpoint"], profile["dashboard_path"]
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -3362,7 +3408,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--config", help="JSON configuration file")
     target = parser.add_mutually_exclusive_group()
-    target.add_argument("--spacecraft", choices=tuple(_SPACECRAFT_ENDPOINTS))
+    parser.add_argument("--trusted-profiles", metavar="PATH", help="Additional spacecraft profiles from onboarding (requires --spacecraft)")
+    target.add_argument("--spacecraft", help="Select a packaged spacecraft (" + ", ".join(_SPACECRAFT_ENDPOINTS) + ") or a trusted profile")
     target.add_argument(
         "--endpoint",
         dest="gsm_url",
@@ -3478,15 +3525,24 @@ def main() -> None:
         )
         if not parsed.gsm_url and endpoint == "https://ground.dphispace.com":
             endpoint = GROUND
-        if parsed.spacecraft:
-            endpoint = _SPACECRAFT_ENDPOINTS[parsed.spacecraft]
-        endpoint = endpoint.rstrip("/")
-        if endpoint not in _SPACECRAFT_ENDPOINTS.values():
-            raise ValueError(
-                "Customer sign-in requires "
-                + GROUND
-                + " or another reviewed spacecraft endpoint."
-            )
+        parsed.dashboard_path = None
+        if parsed.trusted_profiles is not None:
+            if not parsed.spacecraft:
+                parser.error("--trusted-profiles requires --spacecraft")
+            endpoint, parsed.dashboard_path = _trusted_profile(parsed.trusted_profiles, parsed.spacecraft)
+        else:
+            if parsed.spacecraft is not None:
+                if parsed.spacecraft not in _SPACECRAFT_ENDPOINTS:
+                    parser.error("Unknown spacecraft. Select a packaged or trusted profile.")
+                endpoint = _SPACECRAFT_ENDPOINTS[parsed.spacecraft]
+            endpoint = endpoint.rstrip("/")
+            parsed.spacecraft = _spacecraft_name(endpoint)
+            if not parsed.spacecraft:
+                raise ValueError(
+                    "Customer sign-in requires "
+                    + GROUND
+                    + " or another reviewed spacecraft endpoint."
+                )
         parsed.gsm_url = endpoint
         parsed.mode = parsed.mode or config.get("mode", "real")
         parsed.layout = parsed.layout or config.get("layout", "right")
@@ -3495,21 +3551,6 @@ def main() -> None:
         )
         parsed.connection_timeout = parsed.connection_timeout or timeout
         parsed.request_timeout = parsed.request_timeout or request_timeout
-        if parsed.gsm_url:
-            url = urlparse(parsed.gsm_url)
-            if (
-                url.scheme not in ("http", "https")
-                or not url.netloc
-                or url.username
-                or url.password
-                or url.query
-                or url.fragment
-                or url.path not in ("", "/")
-            ):
-                raise ValueError(
-                    "Service endpoint must be an HTTP(S) origin without credentials, path, query or fragment."
-                )
-            parsed.gsm_url = parsed.gsm_url.rstrip("/")
         if (
             parsed.command is None
             and not parsed.json
@@ -3523,7 +3564,7 @@ def main() -> None:
             from omnicloud_cli.activity import ActivityRecorder, operation_name
 
             if parsed.command is None or operation_name(parsed):
-                recorder = ActivityRecorder(_spacecraft_name(parsed.gsm_url))
+                recorder = ActivityRecorder(parsed.spacecraft)
                 parsed.activity_recorder = recorder
         try:
             exit_code = asyncio.run(_run(parsed))

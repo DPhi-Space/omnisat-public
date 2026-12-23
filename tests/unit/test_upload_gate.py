@@ -37,6 +37,7 @@ async def test_receipt_heartbeat_during_onboard_refresh_and_streamed_send(tmp_pa
         calls.append(request)
         if request.url.path.endswith("/uplink"):
             assert request.headers["authorization"] == "Bearer old"
+            assert request.headers["x-gsm-transfer"] == "station"
             return httpx.Response(200, json=status())
         assert request.headers["x-transfer-receipt"] == "secret"
         if request.url.path.endswith("/keepalive"):
@@ -205,14 +206,50 @@ async def test_waiting_ticket_refresh_preserves_receipt(expired_request):
         return httpx.Response(200, json=status())
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-        client = CustomerControllerClient(http, access_token="expired", refresh_access_token=refresh)
+        client = CustomerControllerClient(
+            http, access_token="expired", refresh_access_token=refresh
+        )
 
         async def apply_ground_identity(request):
             request.headers["Authorization"] = f"Bearer {client.access_token}"
 
         http.event_hooks["request"].append(apply_ground_identity)
         gate = UploadGate(http, "https://ground", client)
-        async with gate.ticket("uplink", {"size": 3}, lambda _: None) as (url, _, ready):
+        async with gate.ticket("uplink", {"size": 3}, lambda _: None) as (
+            url,
+            _,
+            ready,
+        ):
             assert url.endswith("/ticket")
             assert ready["queue_position"] == 1
     assert len(accepted) == len(refreshed) == 1
+
+
+@pytest.mark.parametrize("lost", [False, True])
+async def test_station_staging_is_not_delivery(tmp_path, lost):
+    source = tmp_path / "file"
+    source.write_bytes(b"abc")
+    requests = []
+
+    def handler(request):
+        requests.append(request.method)
+        assert request.headers["authorization"] == "Bearer valid"
+        if request.method == "PUT":
+            assert request.content == b"abc"
+            return httpx.Response(202)
+        if request.method == "GET" and lost:
+            return httpx.Response(404)
+        phase = "completed" if "PUT" in requests else "staging"
+        return httpx.Response(200, json=dict(status(phase), transport="station"))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        client = CustomerControllerClient(
+            http, access_token="valid", downlink_base_url="https://ground/downlink"
+        )
+        client._transfer_gate = UploadGate(http, "https://ground", client)
+        if lost:
+            with pytest.raises(RuntimeError, match="Inspect before"):
+                await client.uplink_file("pvc", source, "file")
+        else:
+            assert (await client.uplink_file("pvc", source, "file"))["bytes"] == 3
+    assert requests == ["POST", "PUT", "GET", "DELETE"]

@@ -1,6 +1,6 @@
 # Call OmniCloud APIs from a Workload
 
-Your login password belongs only in your local CLI session. Never put it
+Enter your login password only on the sign-in page in your browser. Never put it
 in workload YAML, source code, or a container image.
 
 :::info

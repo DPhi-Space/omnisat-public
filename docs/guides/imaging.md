@@ -14,13 +14,14 @@ Base path: `https://api.dphi.space/camera/api/v1`.
 
 | Step | Call |
 | --- | --- |
-| 1 | `POST /capture/create` with `Idempotency-Key` → `202` `{ "capture_id", "status": "queued" }` |
+| 1 | `POST /capture/create` with `Idempotency-Key` → `202` with `capture_id` and current `status`. The request may already be `committed`. |
 | 2 | Poll `GET /capture/status?capture_id=…` until `delivered` (or a terminal status) |
 | 3 | `GET /asset/read?product_id=…` for metadata |
 | 4 | `GET /asset/read?product_id=…&download=true` for image bytes |
 
-Cancel with `POST /capture/cancel` while the capture is still `queued` or
-`committed`. Status meanings are in [Imaging lifecycle](../reference/lifecycles.md#imaging).
+Request cancellation early with `POST /capture/cancel`. A capture can still
+show `committed` after preparation has started, when cancellation can be
+refused. Poll status to confirm the outcome. Status meanings are in [Imaging lifecycle](../reference/lifecycles.md#imaging).
 
 ## Request body (supported profile)
 
@@ -30,8 +31,7 @@ Cancel with `POST /capture/cancel` while the capture is still `queued` or
   "imaging": { "resolution": "high", "bands": ["PAN"] },
   "timing": { "kind": "asap" },
   "delivery": "offline",
-  "deadline": { "kind": "expire_at", "expire_at": "2026-12-31T00:00:00Z" },
-  "duration_s": 2.0
+  "deadline": { "kind": "expire_at" }
 }
 ```
 
@@ -44,19 +44,31 @@ Status responses may still echo unused schema fields as `null`; ignore them.
 
 **Lifecycle.** Each `capture_id` moves independently through
 `queued → committed → executing → processing → delivered` (or a terminal
-failure). Several captures can be outstanding together.
+failure). Several requests can be outstanding together. Each needs its own
+pointing window. Plan for one scan at a time, including when mixing PAN and
+LOW. A job processing an earlier image can run during a later scan if compute
+capacity is available.
 
 **Reserved window.** After commit, status includes `window.start` / `window.end`.
-That interval is longer than `duration_s`: camera-service adds pointing and
-command margin plus any band stagger. A `duration_s` of 1–2 s often reserves about 4–5 s of pointing.
+The SoftSat v2 profile specifies two seconds of imaging for PAN and three
+seconds **per requested band** for LOW where enabled. The scheduler reserves
+165 mission seconds before each scan for pointing and command dispatch.
+Submit early. Preparation can begin before the target becomes visible, and
+even nearby targets need separate reservations. Readout and processing take
+extra time after the scan.
 
-**Product format.** Delivered products are **16-bit TIFF** (`content_type`:
-`image/tiff`). High-resolution PAN is a single band; low-resolution
-products include the requested bands. Choose the file extension from
-`content_type` (typically `.tif`).
+**Product format.** The SoftSat v2 profile delivers unsigned 16-bit TIFF
+samples (`image/tiff`). PAN stores 12-bit values in a single plane of 9,434
+lines × 8,256 columns. LOW stores 2,100 lines × 1,940 columns per requested
+band, in request order. You can request any valid subset. The full 12-band profile
+has been exercised with simulated scenes. Plan separate
+requests for PAN and LOW.
 
 **Verification.** Compare downloaded byte length and SHA-256 to the metadata
-before keeping the file. A blank simulated frame can still be a valid product.
+before keeping the file. A featureless frame over the ocean can still be a valid product.
+If a request fails, inspect its status and `reason_code`. A new acquisition
+needs a new key. If you lost the submission response, retry the same request
+with its original key first.
 
 ## Image timestamps
 
@@ -70,24 +82,28 @@ time fields available in orbital observations and historical telemetry.
 
 ## Simulated image data
 
-Pixel values come from **Sentinel-2 L2A**, treat products as demo / engineering imagery:
+Geographic imagery is derived from **Sentinel-2 L2A** scenes. Treat the
+products as engineering imagery and keep these limitations in mind.
 
-- When the requested footprint spans more than one Sentinel tile, these are stitched together. 
-  Adjacent tiles can be from different acquisition times, so a single product is **not guaranteed to be 
+- When the requested footprint spans more than one Sentinel tile, these are stitched together.
+  Adjacent tiles can be from different acquisition times, so a single product is **not guaranteed to be
   temporally consistent**.
-- Delivered products are **not orthorectified onto a UTM grid**. They follow the
-  instrument pushbroom geometry.
+- Delivered products are **not georeferenced and orthorectified onto a UTM grid**. They follow the
+  instrument pushbroom geometry. The `footprint` metadata can be empty.
+  The requested point and nominal swath alone cannot establish the area
+  covered by each band or the position of a feature in the image.
 - High-resolution detail is produced by a **super-resolution model** applied to
   Sentinel-2 data, then resampled to the commanded scene. It is **not**
-  measured 1.5 m imagery and must **not** be treated as scientifically proven
+  measured high resolution imagery and must **not** be treated as scientifically proven
   or scientifically valid data.
+- LOW bands with different native resolutions are resampled to a common
+  10 m grid. The table gives approximate sampling at nadir. Actual ground
+  coverage varies with viewing angle and range.
 
-Here are the supported configurations:
-
-| Resolution | Bands | GSD | Across-track swath |
-| --- | --- | --- | --- |
-| `high` | Panchromatic (`PAN`) | 1.5 m | 12.3 km |
-| `low` | Sentinel-2 L2A (`B01`, `B02`, `B03`, `B04`, `B05`, `B06`, `B07`, `B08` `B09`, `B8A`, `B11`, and `B12`) | 10 m | 19.4 km |
+| Resolution | Bands | GSD | Pixels per line | Across-track swath |
+| --- | --- | --- | --- | --- |
+| `high` | Panchromatic (`PAN`) | 1.64 m | 8,256 | 13.5 km |
+| `low` | Sentinel-2 L2A (`B01`, `B02`, `B03`, `B04`, `B05`, `B06`, `B07`, `B08`, `B09`, `B8A`, `B11`, and `B12`) | 10 m | 1,940 | 19.4 km |
 
 ## Examples
 

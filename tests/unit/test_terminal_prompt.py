@@ -306,10 +306,10 @@ async def snapshot(*args):
     calls += 1
     if calls == 4 and os.environ.get('ORBIT_FINISH') == 'error':
         raise RuntimeError('test orbital feed failure')
-    os.write(int(os.environ['TEST_SIGNALS']), b'U')
+    run, frame = ('run-1', 'TEME') if calls < 3 else ('run-2', 'J2000')
     return dict(status='stale' if calls == 2 else 'current', age_seconds=0,
-        observation=dict(run_id='run-1', simulation_time='2026-11-09T12:00:00Z',
-        frame='TEME', position_km=dict(x=1,y=2,z=3), velocity_km_s=dict(x=4,y=5,z=6),
+        observation=dict(run_id=run, simulation_time='2026-11-09T12:00:00Z',
+        frame=frame, position_km=dict(x=1,y=2,z=3), velocity_km_s=dict(x=4,y=5,z=6),
         latitude_deg=46, longitude_deg=6, altitude_km=550))
 cli.PublicLogin.authenticate = authenticate
 OrbitClient.snapshot = snapshot
@@ -348,10 +348,15 @@ def test_orbital_watch_suspends_workspace_once_and_restores_it(monkeypatch, fini
             terminal.raw.count(leave),
         )
         terminal.send("telemetry orbit --watch\r")
-        terminal.until(lambda: terminal.signals.count(b"U") >= 3)
+        # Wait for the rendered frame, since receiving a sample precedes the redraw.
+        terminal.until(lambda: "TEME" in "\n".join(terminal.screen.display))
+        terminal.until(lambda: "STALE" in "\n".join(terminal.screen.display))
+        terminal.until(lambda: "J2000" in "\n".join(terminal.screen.display))
+        screen = "\n".join(terminal.screen.display)
+        assert "run-2" in screen and "CURRENT" in screen
+        assert "run-1" not in screen and "TEME" not in screen
         assert terminal.raw.count(enter) == initial_enter
         assert terminal.raw.count(leave) == initial_leave + 1
-        assert "TEME" in "\n".join(terminal.screen.display)
         if finish == "cancel":
             os.kill(terminal.process.pid, signal.SIGINT)
         terminal.until(lambda: terminal.raw.count(enter) == initial_enter + 1)

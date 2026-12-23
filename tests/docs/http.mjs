@@ -157,7 +157,7 @@ export async function acceptance(origin) {
     const route = index.documents.find(d => d.id === ref.document).websitePath;
     assert(linked.some(url => url.pathname === route), `Source not discoverable: ${route}`);
   }
-  for (const phrase of ['f706ad9c4eb7f219c00d9050e46328518ffb65d2', '6dbb90523a35330fedd7f1d3dfc66f995213d81b29a5ca8108dbcdd4e37d6c2f', 'do not guarantee capture', 'does not establish physical image acquisition', 'storage downlink', 'cancels the capture request']) assert(workflowText.includes(phrase), phrase);
+  for (const phrase of ['f706ad9c4eb7f219c00d9050e46328518ffb65d2', '6dbb90523a35330fedd7f1d3dfc66f995213d81b29a5ca8108dbcdd4e37d6c2f', 'do not guarantee capture', 'does not establish physical image acquisition', 'storage downlink', 'requests cancellation', 'The service may refuse']) assert(workflowText.includes(phrase), phrase);
   for (const ref of manifest.generatedReferences) {
     const entry = index.documents.find(d => d.id === ref.document);
     assert.equal(entry.sourcePath, ref.source);

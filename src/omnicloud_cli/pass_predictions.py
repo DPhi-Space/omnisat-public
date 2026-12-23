@@ -183,6 +183,8 @@ class PassPredictions:
                 days = (end.date() - start.date()).days
                 rollover = f" (+{days}d)" if days else ""
                 text = f"{start:%m-%d %H:%M} -> {end:%H:%M}{rollover} UTC"
+                if value.get("basis") == "geometric_visibility":
+                    text = "visibility " + text
                 station = "".join(c for c in window["station"] if c.isprintable())
         prefix = " " * indent + f"{label} "
         detail = " " + text if text else ""
