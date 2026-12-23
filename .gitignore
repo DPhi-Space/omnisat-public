@@ -16,3 +16,9 @@ build/
 
 /tmp/
 /results
+
+# Generated example reference pages
+/docs/examples/conops-imaging/reference/application.md
+/docs/examples/conops-imaging/reference/dockerfile.md
+/docs/examples/conops-imaging/reference/image-build.md
+/docs/examples/conops-imaging/reference/workload.md
