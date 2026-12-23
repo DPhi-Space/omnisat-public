@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile, readdir, mkdtemp, mkdir, writeFile, rm, symlink} from 'node:fs/promises';
+import {readFile, readdir, mkdtemp, mkdir, writeFile, rm, symlink, stat, utimes} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
@@ -11,6 +11,7 @@ import {createWebRequestHandler} from 'docusaurus-plugin-mcp-server/adapters';
 import {launch} from './http.mjs';
 const require = createRequire(import.meta.url);
 const {inside, validateManifest, approvedDocuments, validateBundle} = require('../../scripts/publication.cjs');
+const {prepareDocumentation} = require('../../scripts/content.cjs');
 const manifest = require('../../publication-manifest.json');
 assert.deepEqual(require('../../runtime/package.json').dependencies, require('../../package.json').dependencies, 'Build/runtime dependency pins differ');
 const bundle = JSON.parse(await readFile('build/mcp/bundle.json'));
@@ -69,6 +70,68 @@ test('publication validation rejects duplicate, unlisted, draft, missing, and es
   const dir = await mkdtemp(path.join(tmpdir(), 'docs-paths-'));
   try {await symlink(path.join(root, 'package.json'), path.join(dir, 'escape')); assert.throws(() => inside(dir, 'escape'));}
   finally {await rm(dir, {recursive: true, force: true});}
+});
+
+test('reference generation creates missing directories, refreshes sources and is idempotent', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'docs-generation-'));
+  const ref = {document: 'examples/reference/app', source: 'docs/examples/app.py', title: 'App', language: 'python'};
+  const fixture = {version: 1, documents: ['intro', ref.document], generatedReferences: [ref]};
+  const sidebars = {docs: fixture.documents};
+  const source = path.join(root, ref.source);
+  const target = path.join(root, 'docs', ref.document + '.md');
+  const intro = path.join(root, 'docs/intro.md');
+  const prepare = (generate = true) => prepareDocumentation(root, fixture, sidebars, generate);
+  try {
+    await mkdir(path.dirname(source), {recursive: true});
+    await writeFile(source, 'print("first")\n\n');
+    await writeFile(intro, '# Intro\n');
+    assert.throws(() => prepare(false));
+    await assert.rejects(stat(path.dirname(target)), {code: 'ENOENT'});
+    prepare();
+    assert.deepEqual(blocks(await readFile(target, 'utf8')), ['print("first")\n\n']);
+    prepare(false);
+    await utimes(target, 1000, 1000);
+    const before = (await stat(target)).mtimeMs;
+    prepare();
+    assert.equal((await stat(target)).mtimeMs, before);
+    await writeFile(source, 'print("second")\n');
+    assert.throws(() => prepare(false), /Stale reference/);
+    assert.equal((await stat(target)).mtimeMs, before);
+    prepare();
+    assert.deepEqual(blocks(await readFile(target, 'utf8')), ['print("second")\n']);
+    await rm(source);
+    assert.throws(() => prepare());
+    await writeFile(source, 'print("third")\n');
+    await rm(intro);
+    assert.throws(() => prepare());
+    assert.deepEqual(blocks(await readFile(target, 'utf8')), ['print("second")\n']);
+    await writeFile(intro, '# Intro\n');
+    const unsafe = {...ref, document: '../escape'};
+    assert.throws(() => prepareDocumentation(root, {...fixture, documents: ['intro', unsafe.document], generatedReferences: [unsafe]}, {docs: ['intro', unsafe.document]}, true));
+    await rm(path.dirname(target), {recursive: true});
+    await symlink(root, path.dirname(target));
+    assert.throws(() => prepare(), /Symlink/);
+    await rm(path.dirname(target));
+    await mkdir(path.dirname(target));
+    await symlink(path.join(root, 'outside.md'), target);
+    assert.throws(() => prepare(), /Symlink/);
+    await assert.rejects(stat(path.join(root, 'outside.md')), {code: 'ENOENT'});
+  } finally {
+    await rm(root, {recursive: true, force: true});
+  }
+});
+
+test('CONOPS source links work in the checkout and resolve to published reference routes', async () => {
+  const readme = 'docs/examples/conops-imaging/README.md';
+  const markdown = await readFile(readme, 'utf8');
+  const html = await readFile('build/docs/examples/conops-imaging.html', 'utf8');
+  for (const ref of manifest.generatedReferences) {
+    const relative = path.relative(path.dirname(readme), ref.source);
+    assert(markdown.includes(`](${relative})`));
+    assert((await stat(path.resolve(path.dirname(readme), relative))).isFile());
+    assert(html.includes(`href="/docs/${ref.document}"`));
+  }
+  assert(html.includes('href="/docs/reference/cli-output#published-build"'));
 });
 
 test('fresh extraction reflects corrections and removes withdrawn pages; sentinel never enters MCP', async () => {
