@@ -57,6 +57,69 @@ def test_published_one_shot_commands_match_the_public_parser(examples):
         assert examples.render(name, fixture) == (PARTIALS / f"_{name}.md").read_text()
 
 
+def test_documented_idempotency_actions_match_cli_help():
+    reference = (ROOT / "docs/reference/omnicloud-cli.md").read_text()
+    section = reference.split("These actions accept `--idempotency-key`:", 1)[1]
+    bullets = section.strip().split("\n\n", 1)[0].splitlines()
+    documented = [line.split("`")[1] for line in bullets]
+
+    def accepting_commands(parser, words=()):
+        commands = cli._subcommands(parser)
+        if commands is None:
+            if "--idempotency-key" in parser.format_help():
+                yield " ".join(words)
+            return
+        # Each alias points to the same parser as its canonical command.
+        seen = set()
+        for name, child in commands.choices.items():
+            if child not in seen:
+                seen.add(child)
+                yield from accepting_commands(child, (*words, name))
+
+    assert sorted(documented) == sorted(accepting_commands(cli._parser()))
+
+
+def test_workload_delete_accepts_confirmation_but_rejects_retry_key(capsys):
+    parser = cli._parser()
+    guide = (ROOT / "docs/guides/workloads.md").read_text()
+    command = "omnicloud-cli workload delete report"
+    assert f"\n{command}\n" in guide
+    assert f"\n{command} --yes\n" in guide
+    words = shlex.split(command)[1:] + ["--yes"]
+    assert parser.parse_args(words).yes
+    with pytest.raises(SystemExit) as error:
+        parser.parse_args([*words, "--idempotency-key", "report-delete"])
+    assert error.value.code == 2
+    assert "--idempotency-key" in capsys.readouterr().err
+
+
+@pytest.mark.asyncio
+async def test_image_import_key_applies_only_to_submission():
+    parser = cli._parser()
+    client = AsyncMock()
+    reference = (ROOT / "docs/reference/omnicloud-cli.md").read_text()
+    submit = next(
+        shlex.split(line)[1:]
+        for line in reference.splitlines()
+        if line.startswith("dphi> image import ") and "--idempotency-key" in line
+    )
+    args = parser.parse_args(submit)
+    await cli._execute(client, args)
+    client.create_image_import.assert_awaited_once()
+    assert (
+        client.create_image_import.await_args.kwargs["idempotency_key"]
+        == args.idempotency_key
+    )
+
+    client.reset_mock()
+    lookup = ["image", "import", "get", "imp-example"]
+    with pytest.raises(ValueError, match="unsupported options for image import get"):
+        await cli._execute(
+            client, parser.parse_args([*lookup, "--idempotency-key", "lookup"])
+        )
+    assert not client.mock_calls
+
+
 @pytest.fixture
 def offline(monkeypatch, tmp_path):
     controller = AsyncMock()
