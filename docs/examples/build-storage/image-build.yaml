@@ -1,6 +1,6 @@
 volume: default
-dockerfilePath: builds/demo/Dockerfile
-contextPath: builds/demo
+dockerfilePath: build-demo/7f3a91bc/source/Dockerfile
+contextPath: build-demo/7f3a91bc/source
 image:
   repository: demo/hello
   tag: v1

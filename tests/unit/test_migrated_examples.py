@@ -1,4 +1,5 @@
 import os
+import runpy
 import subprocess
 from pathlib import Path
 
@@ -85,17 +86,47 @@ def test_named_mount_example_shares_volume_at_configured_path():
     assert "/output/artifact.txt" in reader["command"][-1]
 
 
-def test_build_storage_example_preserves_omitted_default_mount():
-    manifest = yaml.safe_load((EXAMPLES / "build-storage/workload.yaml").read_text())
-    build = yaml.safe_load((EXAMPLES / "build-storage/image-build.yaml").read_text())
+def test_build_storage_walkthrough_uses_one_default_volume_directory():
+    demo = EXAMPLES / "build-storage"
+    guide = (ROOT / "docs/guides/image-builds-storage.md").read_text()
+    build = yaml.safe_load((demo / "image-build.yaml").read_text())
+    manifest = yaml.safe_load((demo / "workload.yaml").read_text())
+    (component,) = manifest["spec"]["components"]
+    directory = next(e["value"] for e in component["env"] if e["name"] == "DEMO_DIR")
 
     assert build["volume"] == "default"
-    for component in manifest["spec"]["components"]:
-        assert "mounts" not in component
-    assert (
-        "/data/results/build-demo.txt"
-        in (EXAMPLES / "build-storage/app.py").read_text()
-    )
+    assert "mounts" not in component
+    assert build["contextPath"] == f"{directory}/source"
+    assert build["dockerfilePath"] == f"{directory}/source/Dockerfile"
+    for filename in ["Dockerfile", "app.py"]:
+        local = (demo / filename).relative_to(ROOT)
+        assert f"storage uplink default {local} {directory}/source/{filename}" in guide
+    assert f"message.txt {directory}/inputs/message.txt" in guide
+    assert f"storage downlink default {directory}/results/build-demo.txt " in guide
+    assert f"/data/{directory}/inputs/message.txt" in guide
+    assert f"/data/{directory}/results/build-demo.txt" in guide
+
+
+@pytest.mark.parametrize("directory", ["", ".", "..", "/data", "demo/../other"])
+def test_build_storage_job_rejects_unscoped_paths(tmp_path, monkeypatch, directory):
+    copy_message = runpy.run_path(str(EXAMPLES / "build-storage/app.py"))["copy_message"]
+    monkeypatch.setenv("DEMO_DIR", directory)
+    with pytest.raises(ValueError, match="DEMO_DIR"):
+        copy_message(tmp_path)
+
+
+def test_build_storage_job_keeps_two_runs_separate(tmp_path, monkeypatch):
+    copy_message = runpy.run_path(str(EXAMPLES / "build-storage/app.py"))["copy_message"]
+    messages = {"build-demo/first": b"first\r\n", "build-demo/second": b"second\n"}
+    for directory, content in messages.items():
+        source = tmp_path / directory / "inputs/message.txt"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(content)
+        monkeypatch.setenv("DEMO_DIR", directory)
+        copy_message(tmp_path)
+
+    for directory, content in messages.items():
+        assert (tmp_path / directory / "results/build-demo.txt").read_bytes() == content
 
 
 def test_migrated_examples_do_not_publish_retired_connection_patterns():

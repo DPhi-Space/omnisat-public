@@ -418,9 +418,9 @@ example(
 )
 example(
     "build-accepted",
-    "build create docs/examples/build-storage/image-build.yaml --idempotency-key demo-image-v1",
+    "build create docs/examples/build-storage/image-build.yaml --idempotency-key demo-image-7f3a91bc",
     {
-        "idempotencyKey": "demo-image-v1",
+        "idempotencyKey": "demo-image-7f3a91bc",
         "build": {
             "buildId": BUILD,
             "phase": "Pending",
@@ -511,18 +511,25 @@ example(
     "storage delete results --yes",
     {"name": "results", "phase": "Deleting"},
 )
+DEMO_DIR = "build-demo/7f3a91bc"
+DEMO_RESULTS = f"{DEMO_DIR}/results"
+DEMO_BYTES = len(b"Hello from build-demo/7f3a91bc\n")
 example(
     "storage-files",
-    "storage files default results",
-    {"files": [{"path": "results/build-demo.txt", "size": 37}]},
-    file_tree_root="results",
+    f"storage files default {DEMO_RESULTS}",
+    {"files": [{"path": f"{DEMO_RESULTS}/build-demo.txt", "size": DEMO_BYTES}]},
+    file_tree_root=DEMO_RESULTS,
 )
 example("storage-empty", "storage files default results", {"files": []})
-for action, operation, local in [
-    ("uplink", "uplink", "./input.txt"),
-    ("downlink", "downlink", "./build-demo.txt"),
+for action, local, remote, size in [
+    ("uplink", "./input.txt", f"{DEMO_DIR}/inputs/input.txt", 37),
+    (
+        "downlink",
+        "./build-demo-7f3a91bc/build-demo.txt",
+        f"{DEMO_RESULTS}/build-demo.txt",
+        DEMO_BYTES,
+    ),
 ]:
-    remote = "inputs/input.txt" if action == "uplink" else "results/build-demo.txt"
     command = (
         f"storage {action} default {local} {remote}"
         if action == "uplink"
@@ -532,11 +539,11 @@ for action, operation, local in [
         f"storage-{action}",
         command,
         {
-            "operation": operation,
+            "operation": action,
             "pvc": "default",
             "remotePath": remote,
             "localPath": local,
-            "bytes": 37,
+            "bytes": size,
         },
     )
 example("queue", "queue list", custom="queue")
@@ -562,7 +569,7 @@ example("queue-authentication", "workload list", custom="authentication")
 example("queue-mode-refusal", "workload list", custom="mode-refusal")
 example(
     "transfer-progress",
-    "storage uplink default ./input.txt inputs/input.txt",
+    f"storage uplink default ./input.txt {DEMO_DIR}/inputs/input.txt",
     custom="transfer",
     width=60,
 )

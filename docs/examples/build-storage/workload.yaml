@@ -2,5 +2,8 @@ spec:
   components:
     - name: artifact-demo
       mode: job
-      # Example for tenant-a. Replace the complete value with build.image.
-      image: registry.dphi.space/tenant-a/demo/hello:v1
+      # Use your published repository and digest from build get.
+      image: registry.dphi.space/tenant-a/demo/hello@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      env:
+        - name: DEMO_DIR
+          value: build-demo/7f3a91bc

@@ -3,7 +3,7 @@
 Interactive messages or footer states shown as a sequence.
 
 ```text
-dphi> storage uplink default ./input.txt inputs/input.txt
+dphi> storage uplink default ./input.txt build-demo/7f3a91bc/inputs/input.txt
 ↑UL [█████░░░░░] 50% 2 KiB/4 KiB
 ↑UL [█░░░░░░░░░] confirming 4 KiB/4 KiB
 ↑UL [██████████] 100% 4 KiB/4 KiB
