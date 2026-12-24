@@ -113,8 +113,11 @@ These actions accept `--idempotency-key`:
 - `run create`
 - `build create`
 
-`workload create` saves a definition and starts its first run. `workload update`
-replaces the saved specification but does not start a run.
+`workload create` accepts a named definition and its first Run together.
+While the definition is being saved, `workload get NAME` can report HTTP 409
+with a pending message. Use the Run ID from the receipt to
+[check the submission and retry the lookup](../guides/workloads.md#if-the-definition-is-still-pending).
+`workload update` replaces the saved specification for future Runs.
 
 ## Import an uplinked Docker image
 

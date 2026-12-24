@@ -55,15 +55,50 @@ See the [wait result](../reference/cli-output.md#wait-result) and
 
 ## Create a reusable definition
 
-`workload create` performs two actions together: it saves the named definition
-**and starts its first run**.
+Submit a named definition and its first Run together. Keep the Run ID and
+idempotency key from the acceptance receipt. You can inspect the Run by ID
+while the service is still saving the definition.
 
 ```text
 dphi> workload create report docs/examples/minimal-workload.yaml --idempotency-key report-v1
 ```
 
-Do not immediately run `workload start` after this command unless you want a
-second, independent run. Observe the first Run ID returned by `workload create`.
+### If the definition is still pending
+
+Replace `YOUR_RUN_ID` with the ID from the receipt. Check the original Run
+and the saved definition separately:
+
+```text
+dphi> run get YOUR_RUN_ID
+dphi> workload get report
+```
+
+A `409 Conflict` that says **definition creation is pending** means the
+service accepted the request and is still preparing the definition. The CLI
+reports an error for this lookup. The first successful lookup of a fresh
+definition normally shows revision `1`. Its first Run can still be `Pending`.
+
+- Retry only `workload get report`. For example, wait 1, 2, 4 and 8 seconds,
+  then keep the interval at 8 seconds. Stop after 30 seconds including request
+  time. This is a suggested retry budget. Capacity and REAL contact waits can
+  take longer.
+- On older deployments, a `404` immediately after acceptance can occur during
+  the same delay. Apply the bounded retry only if you have a matching receipt.
+  Otherwise check the name, Tenant and spacecraft.
+- If the Run fails or is canceled, inspect its status and conditions with
+  `run get YOUR_RUN_ID`. A failed first Run can leave a saved definition.
+  Concurrent submissions for one name can also leave a definition belonging
+  to a different submission. Use your receipt to identify your own Run.
+- If contact drops or the budget expires, keep the receipt. Check the same
+  Run ID again when contact returns. If the definition remains unavailable,
+  give support the name, Run ID and timestamps of both lookups.
+
+Avoid repeating `workload create` to recover a delayed lookup. If the original
+submission itself had an uncertain outcome, follow the
+[idempotency guidance](#choose-idempotency-keys). Use `workload start` only
+when you want a second, independent Run.
+
+### Start, update or delete a saved definition
 
 To start another run later from the current definition:
 
