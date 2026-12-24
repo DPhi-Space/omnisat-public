@@ -66,6 +66,10 @@ import QueueAuthentication from '../_partials/cli-output/_queue-authentication.m
 import QueueModeRefusal from '../_partials/cli-output/_queue-mode-refusal.md';
 import TransferProgress from '../_partials/cli-output/_transfer-progress.md';
 
+Run `$` examples in your local shell and `dphi>` examples in the interactive
+workspace. Omit the prompt when copying. Your signed-in session supplies your
+identity and Tenant.
+
 ## Monthly usage and overage
 
 CPU has used 13.00 of 10.00 included core-hours, leaving 3.00 overage and 2.00
@@ -221,9 +225,9 @@ Inspect the component exit code and suggested remediation before retrying.
 
 ## Wait progress
 
-In one-shot mode, phase changes are written to stderr and the final result to
-stdout. This combined view shows the messages in arrival order; repeated
-observations of the same phase do not add another progress line.
+The default output shows each phase change once, followed by the final result.
+For automation, add `--json` before `run wait` to send progress to stderr and
+the final JSON result to stdout.
 
 <WaitProgress />
 

@@ -13,6 +13,10 @@ than the generated `docs/_partials/cli-output/_*.md` files. The check command
 compares expected output in memory and exits nonzero if a partial is missing or
 stale; it does not write files. Run it when changing CLI output.
 
+Mark shell invocations with `one_shot=True` and place global options before
+the command. The renderer parses these with the top-level CLI parser. Other
+fixtures default to the interactive prompt and its command grammar.
+
 Examples use 180 columns, or 240 for wide reservation tables and Statements,
 without ANSI sequences. Excerpts call the same section renderer as the full
 command and explicitly identify omitted output. Queue errors exercise the

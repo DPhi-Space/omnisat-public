@@ -18,7 +18,8 @@ communication channels. DEV mode also uses service and requires operator permiss
 Use a complete one-shot command for automation. `--json` then writes the final
 JSON result to stdout; wait progress is written to stderr.
 
-The [wait-progress example](cli-output.md#wait-progress) shows those two outputs.
+The [wait-progress example](cli-output.md#wait-progress) shows the default
+human-readable output and explains how to separate the two streams with `--json`.
 
 Use `--spacecraft` with the spacecraft assigned during onboarding. The default
 is Thor Stable. Your account needs access to the selected spacecraft, which

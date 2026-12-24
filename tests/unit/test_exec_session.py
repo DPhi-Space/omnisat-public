@@ -4,6 +4,7 @@ import json
 import os
 import signal
 import ssl
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -180,15 +181,23 @@ async def test_close_codes_report_reason_and_session_id(
 ):
     stdin, stdout, _, fake_termios, fake_tty = terminal
 
+    session_id = "example-session"
+
     async def handler(websocket):
         await websocket.recv()
-        await websocket.send(json.dumps({"type": "session", "id": "s-1"}))
+        await websocket.send(json.dumps({"type": "session", "id": session_id}))
         await websocket.close(code, reason)
 
     assert await run_against(handler, stdin, stdout) == 1
     error = capsys.readouterr().err
     assert expected in error
-    assert "(session s-1)" in error
+    assert f"(session {session_id})" in error
+    if code == 4000:
+        partial = (
+            Path(__file__).parents[2]
+            / "docs/_partials/cli-output/_exec-session-ended.md"
+        )
+        assert f"\n{error.strip()}\n```" in partial.read_text()
     assert len(error.strip().splitlines()) == 1
     assert_restored(fake_termios, fake_tty, stdin.fileno())
 
