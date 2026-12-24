@@ -8,9 +8,9 @@ import StorageDownlink from '../_partials/cli-output/_storage-downlink.md';
 This guide follows one complete workflow: uplink source, build an image, run
 that image, write a result to `/data`, and downlink the result.
 
-The files are under `docs/examples/build-storage/`. Run these commands from the
-repository root in an interactive `omnicloud-cli` session. Before a REAL uplink,
-check the [station profile and client requirements](#real-file-transfers).
+Run the interactive `omnicloud-cli` commands from the repository root. Keep the
+same mode throughout. Before a REAL uplink, check the
+[station profile and client requirements](#real-file-transfers).
 
 ## 1. Inspect storage
 
@@ -44,19 +44,50 @@ workloads, and current Workload Definition references are protected. See the
 Review the [build dependency guidance](../concepts/images.md#build-dependencies)
 when preparing a workload for flight.
 
-Uplink the Dockerfile and application into one remote directory:
+:::warning A DEV uplink can replace a remote file
+A one-shot DEV `storage uplink` can replace an existing remote file without a
+prompt or warning. Keep the original locally and choose a fresh directory for
+each Run. REAL overwrite behavior is unverified.
+:::
+
+Choose an identifier **before** uploading. The service assigns the Run ID
+later. In a separate local shell at the repository root, run `openssl rand -hex 4`.
+Replace the sample `7f3a91bc` everywhere below and in both example YAML files
+with your result. The interactive CLI uses the paths you type literally.
+
+Check the remote directory first:
 
 ```text
-dphi> storage uplink default docs/examples/build-storage/Dockerfile builds/demo/Dockerfile
-dphi> storage uplink default docs/examples/build-storage/app.py builds/demo/app.py
+dphi> storage files default build-demo/7f3a91bc
+```
+
+Continue only if the CLI reports `Path not found` (HTTP 404) for that directory.
+If the directory exists, even if it is empty, choose another identifier.
+Resolve any other error before uploading.
+
+In the local shell, create a fresh directory and a small input file. Stop if
+`mkdir` reports that the directory already exists.
+
+```bash
+mkdir build-demo-7f3a91bc &&
+  printf 'Hello from build-demo/7f3a91bc\n' > build-demo-7f3a91bc/message.txt
+```
+
+In the CLI, upload the source files and the message. Only `source/` goes into
+the build context. The workload will read the message from `inputs/` at runtime.
+
+```text
+dphi> storage uplink default docs/examples/build-storage/Dockerfile build-demo/7f3a91bc/source/Dockerfile
+dphi> storage uplink default docs/examples/build-storage/app.py build-demo/7f3a91bc/source/app.py
+dphi> storage uplink default ./build-demo-7f3a91bc/message.txt build-demo/7f3a91bc/inputs/message.txt
 dphi> queue list uplink
 ```
 
-Wait for both uploads to finish successfully before listing the directory or
-starting the build. Commands run independently of the uplink queue.
+Wait for all three uploads to finish successfully before listing the directory
+or starting the build. Commands run independently of the uplink queue.
 
 ```text
-dphi> storage files default builds/demo
+dphi> storage files default build-demo/7f3a91bc
 ```
 
 ## 3. Start the image build
@@ -65,28 +96,36 @@ Use `docs/examples/build-storage/image-build.yaml` to submit the build:
 
 ```yaml
 volume: default
-dockerfilePath: builds/demo/Dockerfile
-contextPath: builds/demo
+dockerfilePath: build-demo/7f3a91bc/source/Dockerfile
+contextPath: build-demo/7f3a91bc/source
 image:
   repository: demo/hello
   tag: v1
 ```
 
 `dockerfilePath` and `contextPath` are relative to the remote `default` volume.
-They match the paths from the uplink step. Pass the local YAML file to
-`build create`:
+Check that both match the uploaded source directory.
+
+Use `demo-image-7f3a91bc` for the build and `demo-run-7f3a91bc` for the
+Run, substituting your identifier in both idempotency keys. For a new Run,
+choose a fresh identifier. If a submission has an uncertain outcome, follow
+the [same-key retry guidance](workloads.md#choose-idempotency-keys).
+
+Submit the local build manifest:
 
 <BuildAccepted />
 
+Use the Build ID from your acceptance receipt for `YOUR_BUILD_ID`.
+
 ```text
-dphi> build wait 01K9A000000000000000000002
+dphi> build wait YOUR_BUILD_ID
 ```
 
 If the build fails, inspect it before continuing:
 
 ```text
-dphi> build get 01K9A000000000000000000002
-dphi> build logs 01K9A000000000000000000002
+dphi> build get YOUR_BUILD_ID
+dphi> build logs YOUR_BUILD_ID
 ```
 
 A successful build reports an image reference and immutable digest:
@@ -114,35 +153,40 @@ The `image list --repository` filter remains tenant-relative, so use
 
 ## 4. Put the image in the workload
 
-The included workload is configured with the example tenant `tenant-a`:
+Open `docs/examples/build-storage/workload.yaml`. Set `DEMO_DIR` to the same
+volume-relative directory you used for the uploads. The default mount makes
+`build-demo/7f3a91bc/inputs/message.txt` available at
+`/data/build-demo/7f3a91bc/inputs/message.txt`.
+
+Pin the image to the successful build. Take its full `image` value, remove
+the trailing `:v1`, then append `@` and its complete `digest` including
+`sha256:`. Replace the entire example image below with your own reference.
 
 ```yaml
 spec:
   components:
     - name: artifact-demo
       mode: job
-      image: registry.dphi.space/tenant-a/demo/hello:v1
+      image: registry.dphi.space/tenant-a/demo/hello@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      env:
+        - name: DEMO_DIR
+          value: build-demo/7f3a91bc
 ```
 
-Open `docs/examples/build-storage/workload.yaml` and replace its complete
-`image` value with the `image` field returned by your successful build. This is
-important even when the repository and tag are unchanged, because your Tenant
-ID is part of the published image path.
+The digest keeps this Run on the same image even if another build publishes
+the same tag. When you change sources, wait for the new build to succeed and
+use its digest. Registry access is required at startup.
 
-After changing sources, wait for a new Image Build to succeed before submitting
-a new Run. You can reuse the same tag: new workload containers resolve it through
-the registry on every start, including restarts. Registry availability is required;
-cached layers may still be reused after resolution. Moving a tag does not restart
-running containers. Use `repository@sha256:...` with the successful build's digest
-when you need a fixed image identity across starts.
-
-Existing native Jobs and Deployments created before this freshness fix retain
-their previous pull policy after an upgrade. Submit a new Run to use the fix.
+If you use a tag instead, new workload containers resolve the tag at each
+start, including restarts. Moving the tag leaves running containers on their
+current image. Submit a new Run to pick up the new image.
 
 ## 5. Run the image
 
+Use the Run ID from `run create` for `YOUR_RUN_ID`.
+
 ```text
-dphi> run create docs/examples/build-storage/workload.yaml --idempotency-key demo-run-v1
+dphi> run create docs/examples/build-storage/workload.yaml --idempotency-key demo-run-7f3a91bc
 dphi> run wait YOUR_RUN_ID
 dphi> run logs YOUR_RUN_ID
 ```
@@ -157,33 +201,39 @@ request a GPU. Its startup checks may print:
 WARNING: The NVIDIA Driver was not detected. GPU functionality will not be available.
 ```
 
-This example only writes a text file and does not need a GPU. Keep the workload
+This example only copies a text file and does not need a GPU. Keep the workload
 CPU-only; check that the Run reaches `Succeeded` and retrieve its output below.
 For a GPU application, request `gpuRequest: true` on the workload component and
 verify CUDA access, as shown in the [GPU guide](ai-gpu.md#request-gpu-capacity).
 
 :::
 
-The application creates `/data/results/build-demo.txt`. Wait for `Succeeded`
-before treating it as final output.
+The application copies the input bytes to
+`/data/build-demo/7f3a91bc/results/build-demo.txt` and logs the path.
+Wait for the Run to reach `Succeeded` before downloading the result.
 
 ## 6. Downlink the artifact
 
 ```text
-dphi> storage files default results
-dphi> storage downlink default results/build-demo.txt ./build-demo.txt
+dphi> storage files default build-demo/7f3a91bc/results
+dphi> storage downlink default build-demo/7f3a91bc/results/build-demo.txt ./build-demo-7f3a91bc/build-demo.txt
 ```
 
 The [stored-file tree](../reference/cli-output.md#stored-files) shows the remote
-path and size. A completed downlink returns:
+path and size. Wait for the downlink to finish successfully. A successful
+download atomically replaces any existing file at the local destination.
 
 <StorageDownlink />
 
-Open `build-demo.txt` locally. It should contain:
+In your local shell, compare the input and result:
 
-```text
-artifact built and run by OmniCloud
+```bash
+sha256sum build-demo-7f3a91bc/message.txt build-demo-7f3a91bc/build-demo.txt
 ```
+
+Both hashes should match. On macOS, use `shasum -a 256` in place of
+`sha256sum`. If the hashes differ, check the Run logs and `DEMO_DIR` before
+uploading again. Keep both local files for comparison.
 
 ## Build safety
 
@@ -226,8 +276,8 @@ The commands are the same in REAL and DEV. DEV goes directly to the same
 tenant storage when authorized. Switching modes affects future commands only.
 
 ```text
-storage uplink default input.json inputs/input.json
-storage downlink default outputs/result.tif result.tif
+storage uplink default input.json build-demo/7f3a91bc/inputs/input.json
+storage downlink default build-demo/7f3a91bc/results/result.tif result-7f3a91bc.tif
 ```
 
 In REAL mode, leave the CLI running. Your request can wait for several

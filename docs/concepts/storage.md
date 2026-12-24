@@ -29,7 +29,16 @@ flowchart LR
 **Diagram in words:** your workstation transfers files to and from a test environment volume.
 The image builder reads a build context there, and mounted workloads access it at `/data`.
 
-Use these interactive commands:
+:::warning Choose a fresh remote path for each Run
+A one-shot DEV `storage uplink` can replace an existing remote file without
+asking or warning you. REAL overwrite behavior is unverified.
+Keep a local copy and use a new directory for each Run. The
+[build walkthrough](../guides/image-builds-storage.md#2-uplink-the-build-context)
+shows how to choose a directory before you have a Run ID.
+:::
+
+Use these interactive commands. The first group illustrates named volume
+management. File transfers below use the existing `default` volume.
 
 ```text
 dphi> storage create results 1Gi
@@ -37,9 +46,27 @@ dphi> storage get results
 dphi> storage list --limit 10
 dphi> storage list --limit 10 --cursor YOUR_NEXT_CURSOR
 dphi> storage summary
-dphi> storage files default
-dphi> storage uplink default ./input.txt inputs/input.txt
-dphi> storage downlink default results/output.txt ./output.txt
+```
+
+Choose a fresh identifier in place of `7f3a91bc` in both transfers. Inspect
+the remote directory before uploading. If it already exists, choose another.
+
+```text
+dphi> storage files default build-demo/7f3a91bc
+```
+
+Continue only if the lookup reports `Path not found` (HTTP 404). Resolve any
+other error before uploading.
+
+```text
+dphi> storage uplink default ./input.txt build-demo/7f3a91bc/inputs/input.txt
+dphi> queue list uplink
+```
+
+After the uplink succeeds, download the file to check it:
+
+```text
+dphi> storage downlink default build-demo/7f3a91bc/inputs/input.txt ./input-7f3a91bc.txt
 ```
 
 The local paths may be absolute or use `~`. Remote paths are always relative
