@@ -161,10 +161,19 @@ EXAMPLES = {}
 
 
 def example(
-    name, command, result=None, *, width=180, excerpt=None, custom=None, **render
+    name,
+    command,
+    result=None,
+    *,
+    width=180,
+    excerpt=None,
+    custom=None,
+    one_shot=False,
+    **render,
 ):
     EXAMPLES[name] = dict(
         command=command,
+        one_shot=one_shot,
         result=deepcopy(result),
         width=width,
         excerpt=excerpt,
@@ -174,7 +183,7 @@ def example(
 
 
 example("billing-usage", "billing usage", USAGE)
-example("billing-usage-json", "billing usage --json", USAGE)
+example("billing-usage-json", "--json billing usage", USAGE, one_shot=True)
 example("billing-details", "billing usage --verbose", USAGE, excerpt="Details")
 example(
     "compute-reservations",
@@ -532,9 +541,9 @@ for action, operation, local in [
     )
 example("queue", "queue list", custom="queue")
 example("help", "help storage", custom="help")
-example("wait-progress", f"run wait {RUN}", SUCCEEDED, custom="wait")
-example("request-error", "storage get missing-volume", custom="error")
-example("exec-session-ended", f"run exec {RUN}", custom="exec")
+example("wait-progress", f"run wait {RUN}", SUCCEEDED, custom="wait", one_shot=True)
+example("request-error", "storage get missing-volume", custom="error", one_shot=True)
+example("exec-session-ended", f"run exec {RUN}", custom="exec", one_shot=True)
 example(
     "gpu-logs",
     f"run logs {RUN} --component-name gpu-check",
