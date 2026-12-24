@@ -80,16 +80,58 @@ dphi> workload start report --idempotency-key report-run-003
 
 Updating a definition never changes a run that OmniCloud has already accepted.
 
-Delete a saved definition with `workload delete NAME`. Use `--yes` in scripts or
-queued commands. Previously accepted Runs and their billing records remain
+## Delete a saved definition
+
+Keep the original Run ID from `workload create`. In a terminal, check the
+name, revision and specification against the definition you intend to remove:
+
+```bash
+omnicloud-cli --json workload get report
+```
+
+To delete that definition, run the following command and confirm at the prompt:
+
+```bash
+omnicloud-cli workload delete report
+```
+
+For scripts, use this form instead. In the interactive queue, enter
+`workload delete report --yes` at the `dphi>` prompt.
+
+```bash
+omnicloud-cli workload delete report --yes
+```
+
+`--yes` only skips confirmation. Deletion takes no `--idempotency-key` and
+targets the current definition by name.
+
+Previously accepted Runs and their billing records remain
 available under their existing IDs. Deleting the definition removes its
 references from Storage Volume deletion checks. Other definitions and active
 Pods still protect their volumes. An accepted Run whose Pod has yet to start
 may still need a referenced volume.
 
-If the first Run is still materializing, wait for it to be created and retry.
-A concurrent change may also require inspecting the latest definition before
-retrying.
+### If deletion is interrupted
+
+Reconnect to the same spacecraft, Tenant and mode. Use a separate terminal
+if the command queue is paused. Check the name and the original Run ID:
+
+```bash
+omnicloud-cli --json workload get report
+omnicloud-cli run get YOUR_RUN_ID
+```
+
+- A confirmed `404` for the previously saved definition means the name was
+  absent at lookup time. Stop there. The original Run should still be readable.
+- If the first Run is still materializing, wait for it to be created and check
+  again. After a concurrent change, inspect the latest specification and revision.
+- If the lookup is inconclusive, the definition changed or someone may have
+  reused the name, stop. A replacement can also start at revision `1`. The
+  original Run ID identifies the Run, not the current owner of the name.
+
+Only issue another delete after confirming that the current definition is
+yours and you still intend to remove it. If the queue paused, `queue resume`
+allows subsequent commands to proceed without replaying the deletion.
 
 ## Use an imported image
 

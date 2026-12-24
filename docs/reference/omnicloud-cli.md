@@ -103,19 +103,26 @@ and idempotency keys returned by submission commands.
 
 An [acceptance receipt](../concepts/glossary.md) records the phase at submission.
 Within the idempotency retention window, a same-key retry can return the original
-ID and phase, including `Pending` after the work has finished. Use `run get` or
-`build get` with the returned ID to read the current state.
+ID and phase, including `Pending` after the work has finished. Use `run get`,
+`build get` or `image import get` with the returned ID to read the current state.
 
 These actions accept `--idempotency-key`:
 
+- `image import` (submission only, with `VOLUME ARCHIVE REPOSITORY:TAG`)
 - `workload create`
 - `workload start`
-- `workload delete NAME [--yes]`
 - `run create`
 - `build create`
 
 `workload create` saves a definition and starts its first run. `workload update`
 replaces the saved specification but does not start a run.
+
+## Delete a saved Workload Definition
+
+Use `workload delete NAME` in a one-shot terminal command to confirm deletion
+at the prompt. Scripts and queued commands require `workload delete NAME --yes`.
+The flag skips confirmation. Deletion does not accept `--idempotency-key`.
+If the reply is lost, [check the definition before retrying](../guides/workloads.md#delete-a-saved-definition).
 
 ## Import an uplinked Docker image
 
